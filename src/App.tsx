@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CatalogStep } from './components/CatalogStep';
+import { CustomerInfoStep } from './components/CustomerInfoStep';
 import { PaymentStep } from './components/PaymentStep';
 import { RulesStep } from './components/RulesStep';
 import { SettingsModal } from './components/SettingsModal';
@@ -26,7 +27,7 @@ import {
   validateCustomerInfo,
 } from './utils/orderLogic';
 
-const STORAGE_KEY = 'buri_tabadi_storefront_v2';
+const STORAGE_KEY = 'buri_tabadi_storefront_v3';
 
 interface PersistedState {
   settings: ShopSettings;
@@ -35,7 +36,6 @@ interface PersistedState {
   customer: CustomerInfo;
   cart: Record<string, number>;
   readRuleIndices: number[];
-  agreedRules: boolean;
   orderHistory: SubmittedOrder[];
 }
 
@@ -52,8 +52,7 @@ function readInitialState(): PersistedState {
       ? { name: 'Minh Anh', contact: '0912345678', note: '' }
       : { name: '', contact: '', note: '' },
     cart: {},
-    readRuleIndices: autostart ? [0, 1, 2] : [0],
-    agreedRules: autostart,
+    readRuleIndices: autostart ? [0, 1, 2] : [],
     orderHistory: [],
   };
 
@@ -75,13 +74,9 @@ function readInitialState(): PersistedState {
         Array.isArray(parsed.ruleDeck) && parsed.ruleDeck.length > 0
           ? parsed.ruleDeck
           : BURI_RULE_DECK,
-      customer: { ...fallback.customer, ...(parsed.customer || {}) },
+      customer: { ...fallback.customer, ...(parsed.customer || {}), note: '' },
       cart: parsed.cart && typeof parsed.cart === 'object' ? parsed.cart : {},
-      readRuleIndices:
-        Array.isArray(parsed.readRuleIndices) && parsed.readRuleIndices.length > 0
-          ? parsed.readRuleIndices
-          : [0],
-      agreedRules: Boolean(parsed.agreedRules),
+      readRuleIndices: Array.isArray(parsed.readRuleIndices) ? parsed.readRuleIndices : [],
       orderHistory: Array.isArray(parsed.orderHistory) ? parsed.orderHistory : [],
     };
   } catch {
@@ -95,7 +90,7 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('autostart') === '1';
 
-  const [step, setStep] = useState<OrderStep>(isAutostart ? 2 : 1);
+  const [step, setStep] = useState<OrderStep>(isAutostart ? 3 : 1);
   const [settings, setSettings] = useState<ShopSettings>(initial.settings);
   const [products, setProducts] = useState<ProductItem[]>(initial.products);
   const [ruleDeck, setRuleDeck] = useState<RulePage[]>(initial.ruleDeck);
@@ -103,7 +98,6 @@ export default function App() {
   const [cart, setCart] = useState<Record<string, number>>(initial.cart);
   const [ruleIndex, setRuleIndex] = useState<number>(0);
   const [readRuleIndices, setReadRuleIndices] = useState<number[]>(initial.readRuleIndices);
-  const [agreedRules, setAgreedRules] = useState<boolean>(initial.agreedRules);
   const [orderCode, setOrderCode] = useState<string>(() => createOrderCode());
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const [orderHistory, setOrderHistory] = useState<SubmittedOrder[]>(initial.orderHistory);
@@ -115,10 +109,10 @@ export default function App() {
     [products, cart, settings.weightFeePerKg]
   );
 
-  const rulesCompleted = canUnlockAgreement(readRuleIndices) && agreedRules;
+  const canAccessStep2 = canUnlockAgreement(readRuleIndices);
   const customerValid = Object.keys(validateCustomerInfo(customer)).length === 0;
-  const canAccessStep2 = rulesCompleted && customerValid;
-  const canAccessStep3 = canAccessStep2 && cartSummary.totalQty > 0;
+  const canAccessStep3 = canAccessStep2 && customerValid;
+  const canAccessStep4 = canAccessStep3 && cartSummary.totalQty > 0;
 
   useEffect(() => {
     try {
@@ -129,14 +123,13 @@ export default function App() {
         customer,
         cart,
         readRuleIndices,
-        agreedRules,
         orderHistory,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings, products, ruleDeck, customer, cart, readRuleIndices, agreedRules, orderHistory]);
+  }, [settings, products, ruleDeck, customer, cart, readRuleIndices, orderHistory]);
 
   useEffect(() => {
     document.body.dataset.step = String(step);
@@ -154,7 +147,15 @@ export default function App() {
 
   const handleSelectRulePage = (idx: number) => {
     setRuleIndex(idx);
-    setReadRuleIndices((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+  };
+
+  const handleToggleRuleRead = (idx: number, checked: boolean) => {
+    setReadRuleIndices((prev) => {
+      if (checked) {
+        return prev.includes(idx) ? prev : [...prev, idx];
+      }
+      return prev.filter((item) => item !== idx);
+    });
   };
 
   const handleSelectStep = (target: OrderStep) => {
@@ -165,7 +166,7 @@ export default function App() {
     }
     if (target === 2) {
       if (!canAccessStep2) {
-        showToast('Vui lòng đọc hết Trang 1/3 → 3/3, tick đồng ý và điền tên + liên hệ trước.');
+        showToast('Bạn nhớ đọc và tick "Đã đọc" ở cuối cả 3 trang lưu ý trước nha.');
         return;
       }
       setStep(2);
@@ -174,14 +175,27 @@ export default function App() {
     }
     if (target === 3) {
       if (!canAccessStep2) {
-        showToast('Vui lòng hoàn thành Bước 1 (Lưu ý & thông tin khách) trước.');
+        showToast('Bạn nhớ đọc và tick "Đã đọc" ở cuối cả 3 trang lưu ý trước nha.');
+        return;
+      }
+      if (!customerValid) {
+        showToast('Bạn điền tên và thông tin liên hệ trước khi chọn sản phẩm nha.');
+        return;
+      }
+      setStep(3);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (target === 4) {
+      if (!canAccessStep3) {
+        showToast('Vui lòng hoàn thành các bước Lưu ý và Thông tin khách trước.');
         return;
       }
       if (cartSummary.totalQty === 0 && !submittedOrder) {
         showToast('Hãy chọn ít nhất 1 mẫu sản phẩm trước khi sang thanh toán QR.');
         return;
       }
-      setStep(3);
+      setStep(4);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -220,7 +234,7 @@ export default function App() {
     setSubmittedOrder(null);
     setCart({});
     setOrderCode(createOrderCode());
-    setStep(2);
+    setStep(3);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -239,7 +253,8 @@ export default function App() {
         brandName={settings.brandName}
         currentStep={step}
         canAccessStep2={canAccessStep2}
-        canAccessStep3={canAccessStep3 || Boolean(submittedOrder)}
+        canAccessStep3={canAccessStep3}
+        canAccessStep4={canAccessStep4 || Boolean(submittedOrder)}
         cartQty={cartSummary.totalQty}
         onSelectStep={handleSelectStep}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -253,12 +268,9 @@ export default function App() {
             ruleDeck={ruleDeck}
             ruleIndex={ruleIndex}
             readRuleIndices={readRuleIndices}
-            agreedRules={agreedRules}
-            customer={customer}
             onSelectRulePage={handleSelectRulePage}
-            onToggleAgreed={setAgreedRules}
-            onChangeCustomer={setCustomer}
-            onProceedToCatalog={() => {
+            onToggleRuleRead={handleToggleRuleRead}
+            onProceedToInfo={() => {
               setStep(2);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
@@ -266,6 +278,22 @@ export default function App() {
         )}
 
         {step === 2 && (
+          <CustomerInfoStep
+            batchLabel={settings.batchLabel}
+            customer={customer}
+            onChangeCustomer={setCustomer}
+            onBackToRules={() => {
+              setStep(1);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onProceedToCatalog={() => {
+              setStep(3);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        )}
+
+        {step === 3 && (
           <CatalogStep
             batchLabel={settings.batchLabel}
             weightFeePerKg={settings.weightFeePerKg}
@@ -276,7 +304,7 @@ export default function App() {
             onUpdateQty={handleUpdateQty}
             onClearCart={handleClearCart}
             onProceedToPayment={() => {
-              setStep(3);
+              setStep(4);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBackToRules={() => {
@@ -286,7 +314,7 @@ export default function App() {
           />
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <PaymentStep
             orderCode={orderCode}
             customer={customer}
@@ -295,11 +323,11 @@ export default function App() {
             submittedOrder={submittedOrder}
             onChangePaymentMode={handleChangePaymentMode}
             onBackToCatalog={() => {
-              setStep(2);
+              setStep(3);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            onBackToRules={() => {
-              setStep(1);
+            onBackToInfo={() => {
+              setStep(2);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -310,8 +338,8 @@ export default function App() {
         )}
       </div>
 
-      {/* Quiet Footer (hidden on Step 2 where sticky cart bar sits cleanly at bottom) */}
-      {step !== 2 && (
+      {/* Quiet Footer (hidden on Step 3 where sticky cart bar sits cleanly at bottom) */}
+      {step !== 3 && (
         <footer className="border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center text-xs font-semibold text-[#825B50] flex items-center justify-center gap-2">
           <img
             src={BURI_LOGO_IMAGE}

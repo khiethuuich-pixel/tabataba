@@ -37,7 +37,7 @@ interface PaymentStepProps {
   submittedOrder: SubmittedOrder | null;
   onChangePaymentMode: (mode: PaymentGateMode) => void;
   onBackToCatalog: () => void;
-  onBackToRules: () => void;
+  onBackToInfo: () => void;
   onOpenSettings: () => void;
   onOrderConfirmed: (order: SubmittedOrder) => void;
   onStartNewOrder: () => void;
@@ -52,7 +52,7 @@ export function PaymentStep({
   submittedOrder,
   onChangePaymentMode,
   onBackToCatalog,
-  onBackToRules,
+  onBackToInfo,
   onOpenSettings,
   onOrderConfirmed,
   onStartNewOrder,
@@ -396,7 +396,7 @@ export function PaymentStep({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-dashed border-[#F5CBD8]">
         <div>
           <p className="text-xs sm:text-sm font-semibold text-[#825B50] flex items-center flex-wrap gap-2">
-            <span>Bước 3 / 3</span>
+            <span>Bước 4 / 4</span>
             <span aria-hidden="true">·</span>
             <span>
               Mã đơn: <strong className="font-mono text-[#D43F6B]">{orderCode}</strong>
@@ -430,7 +430,7 @@ export function PaymentStep({
               </h2>
               <button
                 type="button"
-                onClick={onBackToRules}
+                onClick={onBackToInfo}
                 className="text-xs font-bold text-[#D43F6B] hover:underline cursor-pointer"
               >
                 Chỉnh sửa

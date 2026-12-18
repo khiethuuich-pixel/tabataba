@@ -1,4 +1,4 @@
-export type OrderStep = 1 | 2 | 3;
+export type OrderStep = 1 | 2 | 3 | 4;
 
 export type PaymentGateMode = 'strict_manual' | 'webhook_auto';
 
