@@ -1,0 +1,98 @@
+export type OrderStep = 1 | 2 | 3;
+
+export type PaymentGateMode = 'strict_manual' | 'webhook_auto';
+
+export type SortOption = 'default' | 'price_asc' | 'price_desc' | 'weight_desc' | 'weight_asc';
+
+export interface ProductItem {
+  id: string;
+  code: string;
+  name: string;
+  group: string;
+  weight: number; // grams
+  price: number; // VND
+  textureNote?: string;
+  imageUrl?: string;
+  inStock?: boolean;
+}
+
+export interface GroupMeta {
+  name: string;
+  order: number;
+  textureDescription: string;
+  imageSrc: string;
+  surfaceTint: string;
+}
+
+export interface RuleEntry {
+  heading: string;
+  text: string;
+}
+
+export interface RulePage {
+  id: string;
+  index: number;
+  tabLabel: string;
+  pagerLabel: string;
+  title: string;
+  subtitle: string;
+  isAppendix?: boolean;
+  items: RuleEntry[];
+}
+
+export interface CustomerInfo {
+  name: string;
+  contact: string;
+  note: string;
+}
+
+export interface ShopSettings {
+  brandName: string;
+  batchLabel: string;
+  sheetId: string;
+  sheetTab: string;
+  gasUrl: string;
+  bankId: string;
+  bankAccount: string;
+  bankHolder: string;
+  pageSize: number;
+  weightFeePerKg: number;
+  paymentMode: PaymentGateMode;
+}
+
+export interface CartLineItem {
+  product: ProductItem;
+  qty: number;
+  lineTotal: number;
+  lineWeight: number;
+}
+
+export interface CartSummary {
+  items: CartLineItem[];
+  totalQty: number;
+  totalWeightGram: number;
+  totalWeightKg: number;
+  subtotalVnd: number;
+  estimatedWeightFeeVnd: number;
+}
+
+export interface PaymentGateResult {
+  unlocked: boolean;
+  status: 'idle' | 'underpaid' | 'missing_proof' | 'verified';
+  paidAmount: number;
+  shortfallVnd: number;
+  overpaidVnd: number;
+  message: string;
+}
+
+export interface SubmittedOrder {
+  orderCode: string;
+  submittedAt: string;
+  customer: CustomerInfo;
+  summary: CartSummary;
+  paidAmount: number;
+  transactionRef: string;
+  paymentMode: PaymentGateMode;
+  sheetSynced: boolean;
+  syncNote: string;
+}

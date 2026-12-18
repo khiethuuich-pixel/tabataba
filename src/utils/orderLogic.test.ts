@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AI_CHI_YU_YUAN_NIE_CATALOG, DEFAULT_SHOP_SETTINGS } from '../data/catalog';
+import {
+  buildVietQrEmvPayload,
+  buildVietQrUrl,
+  calculateCartSummary,
+  canUnlockAgreement,
+  countCoreRulesRead,
+  createOrderCode,
+  evaluatePaymentGate,
+  filterAndSortProducts,
+  formatOrderRowsForSheet,
+  paginateItems,
+  parseCatalogImport,
+  validateCustomerInfo,
+} from './orderLogic';
+
+test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups', () => {
+  assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG.length, 58);
+  assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[0].code, 'MẪU 01');
+  assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[57].code, 'MẪU 58');
+});
+
+test('sequential rule gate unlocks only after reading pages 1/3, 2/3, and 3/3', () => {
+  assert.equal(canUnlockAgreement([0]), false);
+  assert.equal(canUnlockAgreement([0, 1]), false);
+  assert.equal(canUnlockAgreement([0, 1, 3]), false); // reading appendix does not bypass page 3
+  assert.equal(canUnlockAgreement([0, 1, 2]), true);
+  assert.equal(countCoreRulesRead([0, 2, 3]), 2);
+});
+
+test('customer info validation blocks empty or short inputs', () => {
+  const emptyErr = validateCustomerInfo({ name: '', contact: '', note: '' });
+  assert.ok(emptyErr.name);
+  assert.ok(emptyErr.contact);
+
+  const okErr = validateCustomerInfo({ name: 'Minh Anh', contact: '0912345678', note: '' });
+  assert.equal(Object.keys(okErr).length, 0);
+});
+
+test('dynamic pagination hides pagination for small groups and paginates large groups', () => {
+  const suaBo = filterAndSortProducts(AI_CHI_YU_YUAN_NIE_CATALOG, {
+    group: 'Sữa bò',
+    search: '',
+    sortBy: 'default',
+    onlySelected: false,
+    cart: {},
+  });
+  assert.equal(suaBo.length, 4);
+  const smallPage = paginateItems(suaBo, 1, 12);
+  assert.equal(smallPage.needsPagination, false);
+  assert.equal(smallPage.totalPages, 1);
+  assert.equal(smallPage.pageItems.length, 4);
+
+  const phoMaiDua = filterAndSortProducts(AI_CHI_YU_YUAN_NIE_CATALOG, {
+    group: 'Phô mai dừa tươi',
+    search: '',
+    sortBy: 'default',
+    onlySelected: false,
+    cart: {},
+  });
+  assert.equal(phoMaiDua.length, 15);
+  const largePage1 = paginateItems(phoMaiDua, 1, 12);
+  assert.equal(largePage1.needsPagination, true);
+  assert.equal(largePage1.totalPages, 2);
+  assert.equal(largePage1.pageItems.length, 12);
+  const largePage2 = paginateItems(phoMaiDua, 2, 12);
+  assert.equal(largePage2.pageItems.length, 3);
+});
+
+test('cart summary computes quantities, weights, subtotal, and estimated weight fee', () => {
+  const summary = calculateCartSummary(
+    AI_CHI_YU_YUAN_NIE_CATALOG,
+    { M38: 2, M01: 1 },
+    25000
+  );
+  assert.equal(summary.totalQty, 3);
+  assert.equal(summary.totalWeightGram, 320); // 100*2 + 120
+  assert.equal(summary.totalWeightKg, 0.32);
+  assert.equal(summary.subtotalVnd, 283000); // 91000*2 + 101000
+  assert.equal(summary.estimatedWeightFeeVnd, 8000);
+});
+
+test('VietQR URL and EMVCo NAPAS 247 payload encode bank, account, exact amount, and order code', () => {
+  const code = createOrderCode(new Date('2026-12-18T10:00:00Z'), 1234);
+  assert.equal(code, 'BT1812-2234');
+  const url = buildVietQrUrl(DEFAULT_SHOP_SETTINGS, 283000, code);
+  assert.ok(url.includes('img.vietqr.io/image/MBB-090123456789-compact2.png'));
+  assert.ok(url.includes('amount=283000'));
+  assert.ok(url.includes('addInfo=BT1812-2234'));
+
+  const emv = buildVietQrEmvPayload(DEFAULT_SHOP_SETTINGS, 283000, code);
+  assert.ok(emv.startsWith('000201010212'));
+  assert.ok(emv.includes('A000000727'));
+  assert.ok(emv.includes('970422')); // MB Bank BIN
+  assert.ok(emv.includes('090123456789'));
+  assert.ok(emv.includes('5303704')); // VND currency
+  assert.ok(emv.includes('5406283000')); // Exact amount
+  assert.ok(emv.includes('BT1812-2234'));
+  assert.match(emv.slice(-8), /^6304[0-9A-F]{4}$/);
+});
+
+test('strict payment gate blocks underpayment and missing proof, unlocks on full transfer + proof', () => {
+  const underpaid = evaluatePaymentGate({
+    mode: 'strict_manual',
+    orderTotal: 283000,
+    paidAmountInput: '200000',
+    transactionRef: 'FT999999',
+    hasBillFile: true,
+    webhookVerified: false,
+  });
+  assert.equal(underpaid.unlocked, false);
+  assert.equal(underpaid.status, 'underpaid');
+  assert.equal(underpaid.shortfallVnd, 83000);
+
+  const missingProof = evaluatePaymentGate({
+    mode: 'strict_manual',
+    orderTotal: 283000,
+    paidAmountInput: '283000',
+    transactionRef: '',
+    hasBillFile: false,
+    webhookVerified: false,
+  });
+  assert.equal(missingProof.unlocked, false);
+  assert.equal(missingProof.status, 'missing_proof');
+
+  const verified = evaluatePaymentGate({
+    mode: 'strict_manual',
+    orderTotal: 283000,
+    paidAmountInput: '283.000',
+    transactionRef: 'FT26121899',
+    hasBillFile: false,
+    webhookVerified: false,
+  });
+  assert.equal(verified.unlocked, true);
+  assert.equal(verified.status, 'verified');
+  assert.equal(verified.shortfallVnd, 0);
+
+  const webhookOk = evaluatePaymentGate({
+    mode: 'webhook_auto',
+    orderTotal: 283000,
+    paidAmountInput: '',
+    transactionRef: '',
+    hasBillFile: false,
+    webhookVerified: true,
+    webhookReceivedAmount: 283000,
+  });
+  assert.equal(webhookOk.unlocked, true);
+});
+
+test('formatOrderRowsForSheet matches Buri Tabadi 13-column layout', () => {
+  const summary = calculateCartSummary(AI_CHI_YU_YUAN_NIE_CATALOG, { M01: 1, M38: 2 });
+  const rows = formatOrderRowsForSheet({
+    orderCode: 'BT1812-4321',
+    customer: { name: 'Minh Anh', contact: '0912345678', note: '' },
+    summary,
+  });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].length, 13);
+  assert.ok(String(rows[0][0]).includes('Minh Anh'));
+  assert.equal(rows[0][5], 283000); // Tổng tiền/khách on row 1
+  assert.equal(rows[0][6], true); // Đã CK = TRUE
+  assert.equal(rows[0][10], 3); // Tổng số món/khách on row 1
+  assert.equal(rows[1][0], ''); // Subsequent row leaves customer name blank
+  assert.equal(rows[1][5], ''); // Subsequent row leaves total blank
+  assert.equal(rows[1][10], ''); // Subsequent row leaves item count blank
+});
+
+test('parseCatalogImport parses both CSV and JSON custom catalogs', () => {
+  const csv = `Code,TenSP,Nhom,Gram,Gia\nPYY-01,Khoai lang cắn dở,Pangyaya đợt 2,180,157000\nPYY-02,Bánh gừng,Pangyaya đợt 2,150,148000`;
+  const fromCsv = parseCatalogImport(csv);
+  assert.equal(fromCsv.length, 2);
+  assert.equal(fromCsv[0].price, 157000);
+  assert.equal(fromCsv[1].weight, 150);
+
+  const json = JSON.stringify([{ code: 'N01', name: 'Cít ác quỷ', group: '捏个晚安', weight: 160, price: 173000 }]);
+  const fromJson = parseCatalogImport(json);
+  assert.equal(fromJson.length, 1);
+  assert.equal(fromJson[0].group, '捏个晚安');
+});

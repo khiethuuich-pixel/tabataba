@@ -1,0 +1,6 @@
+{
+  "name": "Buri Tabadi — Cổng Đặt Order Taba",
+  "description": "Cổng đặt order squishy thủ công Buri Tabadi kết nối Google Sheet, gồm lưu ý đặt mua tuần tự, danh mục phân nhóm linh hoạt và cổng kiểm tra thanh toán VietQR nghiêm ngặt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
