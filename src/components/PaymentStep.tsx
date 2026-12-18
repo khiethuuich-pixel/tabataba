@@ -289,26 +289,26 @@ export function PaymentStep({
     ].join('\n');
 
     return (
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
-        <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 sm:p-8 space-y-6">
-          <div className="flex items-start gap-4 pb-6 border-b border-dashed border-[#F5CBD8]">
+      <main className="w-full max-w-3xl mx-auto px-3 sm:px-6 py-6 sm:py-10">
+        <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8 space-y-6">
+          <div className="flex items-start gap-3.5 sm:gap-4 pb-5 sm:pb-6 border-b border-dashed border-[#F5CBD8]">
             <div className="shrink-0 rounded-full p-0.5 bg-white ring-2 ring-[#F89BB4]">
               <img
                 src={BURI_LOGO_IMAGE}
                 alt="Logo Buri Tabadi"
                 referrerPolicy="no-referrer"
-                className="w-14 h-14 rounded-full object-cover bg-[#FFE9F0]"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover bg-[#FFE9F0]"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs font-bold text-[#18804E] inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Đã xác nhận chuyển khoản đủ 100%</span>
               </p>
-              <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#3B2118]">
+              <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#3B2118] break-words">
                 Đặt order thành công · {submittedOrder.orderCode}
               </h1>
-              <p className="mt-1.5 text-sm text-[#5C3B31]">{submittedOrder.syncNote}</p>
+              <p className="mt-1.5 text-xs sm:text-sm text-[#5C3B31]">{submittedOrder.syncNote}</p>
             </div>
           </div>
 
@@ -391,21 +391,21 @@ export function PaymentStep({
 
   // ==================== CHECKOUT + STRICT PAYMENT GATE ====================
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
+    <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-10">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-dashed border-[#F5CBD8]">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4 pb-5 sm:pb-6 border-b border-dashed border-[#F5CBD8]">
+        <div className="min-w-0">
           <p className="text-xs sm:text-sm font-semibold text-[#825B50] flex items-center flex-wrap gap-2">
             <span>Bước 4 / 4</span>
             <span aria-hidden="true">·</span>
             <span>
-              Mã đơn: <strong className="font-mono text-[#D43F6B]">{orderCode}</strong>
+              Mã đơn: <strong className="font-mono text-[#D43F6B] break-all">{orderCode}</strong>
             </span>
           </p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
             Xác nhận đơn và thanh toán
           </h1>
-          <p className="mt-1 text-sm text-[#5C3B31]">
+          <p className="mt-1 text-xs sm:text-sm text-[#5C3B31]">
             Hệ thống chỉ ghi nhận đơn khi kiểm tra đã thanh toán đủ và có bill chuyển khoản đúng giá trị đơn hàng
           </p>
         </div>
@@ -420,36 +420,36 @@ export function PaymentStep({
         </button>
       </div>
 
-      <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="mt-6 sm:mt-8 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-start">
         {/* Left Column (5 cols): Order & Customer Summary */}
-        <section aria-label="Tóm tắt đơn hàng" className="lg:col-span-5 space-y-6">
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 space-y-5">
-            <div className="flex items-center justify-between gap-2 pb-4 border-b border-dashed border-[#F5CBD8]">
-              <h2 className="font-display text-xl font-bold text-[#3B2118]">
+        <section aria-label="Tóm tắt đơn hàng" className="lg:col-span-5 space-y-5 sm:space-y-6 min-w-0">
+          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-4 sm:space-y-5">
+            <div className="flex items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-dashed border-[#F5CBD8]">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
                 Thông tin người nhận
               </h2>
               <button
                 type="button"
                 onClick={onBackToInfo}
-                className="text-xs font-bold text-[#D43F6B] hover:underline cursor-pointer"
+                className="text-xs font-bold text-[#D43F6B] hover:underline shrink-0 cursor-pointer"
               >
                 Chỉnh sửa
               </button>
             </div>
 
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt className="text-[#7A554A]">Họ và tên (tên Zalo)</dt>
-                <dd className="font-bold text-[#3B2118] text-right">{customer.name}</dd>
+            <dl className="space-y-2.5 text-xs sm:text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#7A554A] shrink-0">Họ và tên (tên Zalo)</dt>
+                <dd className="font-bold text-[#3B2118] text-right break-words min-w-0">{customer.name}</dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-[#7A554A]">Số điện thoại liên hệ</dt>
-                <dd className="font-bold text-[#3B2118] text-right">{customer.contact}</dd>
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#7A554A] shrink-0">Số điện thoại liên hệ</dt>
+                <dd className="font-bold text-[#3B2118] text-right break-all min-w-0">{customer.contact}</dd>
               </div>
             </dl>
           </div>
 
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 space-y-4">
+          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2 pb-4 border-b border-dashed border-[#F5CBD8]">
               <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
                 Danh sách sản phẩm đã chọn ({cartSummary.totalQty} món)
@@ -495,12 +495,12 @@ export function PaymentStep({
         </section>
 
         {/* Right Column (7 cols): VietQR + Strict Verification Gate */}
-        <section aria-label="Mã VietQR và cổng kiểm tra thanh toán" className="lg:col-span-7 space-y-6">
+        <section aria-label="Mã VietQR và cổng kiểm tra thanh toán" className="lg:col-span-7 space-y-5 sm:space-y-6 min-w-0">
           {/* Dynamic VietQR Card */}
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6">
-            <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
+          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6">
+            <div className="flex flex-col md:flex-row gap-5 sm:gap-6 items-center md:items-start">
               {/* Official Buri Tabadi Poster with Live Dynamic VietQR (auto-fills exact amount & order code) */}
-              <div className="w-60 sm:w-64 shrink-0 flex flex-col items-center">
+              <div className="w-full max-w-[256px] sm:max-w-[264px] shrink-0 flex flex-col items-center">
                 <div className="relative w-full rounded-2xl overflow-hidden border-2 border-[#F5CBD8] shadow-xs bg-[#FFEFF4]">
                   <img
                     src={BURI_PAYMENT_QR_IMAGE}
@@ -601,14 +601,14 @@ export function PaymentStep({
           </div>
 
           {/* STRICT PAYMENT VERIFICATION GATE */}
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 space-y-5">
+          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-dashed border-[#F5CBD8]">
-              <h2 className="font-display text-xl font-bold text-[#3B2118]">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
                 CỔNG ĐỐI SOÁT THÔNG TIN
               </h2>
 
               {/* Mode Switcher */}
-              <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl self-start sm:self-auto">
+              <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl self-start sm:self-auto max-w-full">
                 <button
                   type="button"
                   onClick={() => onChangePaymentMode('strict_manual')}
@@ -637,9 +637,9 @@ export function PaymentStep({
             {settings.paymentMode === 'strict_manual' ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label htmlFor="paid-amount-input" className="text-xs font-bold text-[#4A2E25] whitespace-nowrap">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1.5">
+                      <label htmlFor="paid-amount-input" className="text-xs font-bold text-[#4A2E25]">
                         Số tiền đã thanh toán <span className="text-[#D43F6B]">*</span>
                       </label>
                       <button
@@ -663,12 +663,12 @@ export function PaymentStep({
                         setHasCheckedGate(true);
                       }}
                       placeholder={`Tối thiểu ${cartSummary.subtotalVnd}`}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono tabular-nums bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
 
-                  <div>
-                    <label htmlFor="tx-ref-input" className="block text-xs font-bold text-[#4A2E25] mb-1.5 whitespace-nowrap">
+                  <div className="min-w-0">
+                    <label htmlFor="tx-ref-input" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
                       Mã giao dịch (Nội dung chuyển khoản)
                     </label>
                     <input
@@ -680,7 +680,7 @@ export function PaymentStep({
                         setHasCheckedGate(true);
                       }}
                       placeholder={`Ví dụ: ${orderCode}`}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
                 </div>

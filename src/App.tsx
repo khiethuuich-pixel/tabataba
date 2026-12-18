@@ -147,8 +147,13 @@ export default function App() {
   }, [toast]);
 
   const scrollToPageTop = () => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollLeft = 0;
+      document.body.scrollLeft = 0;
     });
   };
 
@@ -166,14 +171,22 @@ export default function App() {
   };
 
   const handleToggleRuleRead = (idx: number, checked: boolean) => {
-    setReadRuleIndices((prev) => {
-      if (checked) {
-        return prev.includes(idx) ? prev : [...prev, idx];
-      }
-      return prev.filter((item) => item !== idx);
-    });
+    const nextRead = checked
+      ? readRuleIndices.includes(idx)
+        ? readRuleIndices
+        : [...readRuleIndices, idx]
+      : readRuleIndices.filter((item) => item !== idx);
+
+    setReadRuleIndices(nextRead);
+
     if (checked) {
-      scrollToPageTop();
+      if (idx < ruleDeck.length - 1) {
+        setRuleIndex(idx + 1);
+        scrollToPageTop();
+      } else if (canUnlockAgreement(nextRead)) {
+        setStep(2);
+        scrollToPageTop();
+      }
     }
   };
 
@@ -267,7 +280,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFF8FA] text-[#3B2118]">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#FFF8FA] text-[#3B2118]">
       <TopBar
         brandName={settings.brandName}
         currentStep={step}
@@ -279,7 +292,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <div className="flex-1">
+      <div className="flex-1 w-full min-w-0">
         {step === 1 && (
           <RulesStep
             batchLabel={settings.batchLabel}

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Check, Eye, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, Eye, Lock, ShieldCheck } from 'lucide-react';
 import { BURI_LOGO_IMAGE, HOMIE_EXAMPLE_IMAGE_1, HOMIE_EXAMPLE_IMAGE_2 } from '../data/catalog';
 import type { RuleEntry, RulePage } from '../types/order';
 import { canNavigateToRulePage, canUnlockAgreement, countCoreRulesRead } from '../utils/orderLogic';
@@ -98,26 +98,22 @@ export function RulesStep({
   const isUnlocked = canUnlockAgreement(readRuleIndices);
   const readSet = new Set(readRuleIndices);
   const isCurrentRead = readSet.has(activeRule.index);
-
-  const nextLabel =
-    ruleIndex < ruleDeck.length - 1
-      ? ruleDeck[ruleIndex + 1]?.tabLabel || 'Trang tiếp'
-      : 'Về Trang 1/3';
+  const hasNextRulePage = ruleIndex < ruleDeck.length - 1;
 
   return (
-    <main className="max-w-4xl mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-6">
+    <main className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-5 sm:py-9 space-y-5 sm:space-y-6">
       {/* Brand Mascot Welcome Banner */}
-      <div className="rounded-3xl bg-[#FFEFF4] border-2 border-dashed border-[#F79AB3] p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center gap-5">
+      <div className="rounded-3xl bg-[#FFEFF4] border-2 border-dashed border-[#F79AB3] p-4 sm:p-6 flex flex-col sm:flex-row items-center sm:items-center text-center sm:text-left gap-3.5 sm:gap-5">
         <div className="shrink-0 rounded-full p-1 bg-white ring-2 ring-[#F89BB4] shadow-[0_3px_0_#F7C5D4]">
           <img
             src={BURI_LOGO_IMAGE}
             alt="Linh vật Buri Tabadi"
             referrerPolicy="no-referrer"
-            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover bg-[#FFE9F0]"
+            className="w-16 h-16 sm:w-24 sm:h-24 rounded-full object-cover bg-[#FFE9F0]"
           />
         </div>
         <div className="min-w-0 max-w-2xl">
-          <p className="text-xs sm:text-sm font-bold text-[#D43F6B] flex items-center flex-wrap gap-2">
+          <p className="text-xs sm:text-sm font-bold text-[#D43F6B] flex items-center justify-center sm:justify-start flex-wrap gap-1.5 sm:gap-2">
             <span>@BuriTabadi</span>
             <span aria-hidden="true" className="text-[#C79BA8]">·</span>
             <span className="text-[#5C3B31]">Đợt mở order {batchLabel}</span>
@@ -125,7 +121,7 @@ export function RulesStep({
           <h1 className="mt-1 font-display text-2xl sm:text-4xl font-bold tracking-tight uppercase text-[#D43F6B] [text-wrap:balance]">
             LƯU Ý TRƯỚC KHI ĐẶT ORDER
           </h1>
-          <p className="mt-1.5 text-sm sm:text-[15px] leading-relaxed text-[#5C3B31]">
+          <p className="mt-1.5 text-xs sm:text-[15px] leading-relaxed text-[#5C3B31]">
             Các cục dàng đọc thật kỹ các lưu ý giúp Buri nhaaa.
             <br />
             Cần phải xác nhận <strong className="text-[#D43F6B]">&ldquo;Đã đọc&rdquo;</strong> ở cuối mỗi trang rồi mới qua trang tiếp được nhen.
@@ -136,11 +132,11 @@ export function RulesStep({
       {/* Sequential Rules Deck */}
       <section aria-label="Bộ thẻ lưu ý tuần tự" className="space-y-4">
         {/* Segmented Page Selector */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
           <div
             role="tablist"
             aria-label="Các trang lưu ý"
-            className="inline-flex items-center gap-0.5 sm:gap-1 p-1 sm:p-1.5 bg-[#FFEBF1] border border-[#F6CBD8] rounded-2xl overflow-x-auto max-w-full"
+            className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 sm:p-1.5 bg-[#FFEBF1] border border-[#F6CBD8] rounded-2xl w-full sm:w-auto"
           >
             {ruleDeck.map((page) => {
               const active = page.index === ruleIndex;
@@ -154,7 +150,7 @@ export function RulesStep({
                   aria-selected={active}
                   aria-disabled={!unlockedTab && !active ? true : undefined}
                   onClick={() => onSelectRulePage(page.index)}
-                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#D43F6B] ${
+                  className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#D43F6B] ${
                     active
                       ? 'bg-white text-[#D43F6B] shadow-xs ring-1 ring-[#F5C5D4]'
                       : unlockedTab
@@ -164,7 +160,7 @@ export function RulesStep({
                 >
                   {ticked ? (
                     <Check
-                      className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${active ? 'text-[#18804E]' : 'text-[#18804E]/80'}`}
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#18804E]' : 'text-[#18804E]/80'}`}
                       aria-hidden="true"
                     />
                   ) : !unlockedTab && !active ? (
@@ -176,20 +172,20 @@ export function RulesStep({
             })}
           </div>
 
-          <div className="text-xs sm:text-sm font-semibold text-[#7A554A] tabular-nums whitespace-nowrap">
+          <div className="text-xs sm:text-sm font-semibold text-[#7A554A] tabular-nums whitespace-nowrap text-right sm:text-left">
             Đã tick đọc: <strong className="text-[#3B2118]">{coreReadCount}/3 trang</strong>
           </div>
         </div>
 
         {/* Active Rule Card */}
-        <article className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 sm:p-8">
-          <div className="pb-5 border-b border-dashed border-[#F5CBD8]">
+        <article className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8">
+          <div className="pb-4 sm:pb-5 border-b border-dashed border-[#F5CBD8]">
             <p className="text-xs font-bold text-[#D43F6B] tabular-nums">{activeRule.pagerLabel}</p>
-            <h2 className="mt-1 font-display text-2xl font-bold text-[#3B2118]">
+            <h2 className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#3B2118]">
               {activeRule.title}
             </h2>
             {activeRule.subtitle && (
-              <p className="mt-1 text-sm text-[#7A554A]">{activeRule.subtitle}</p>
+              <p className="mt-1 text-xs sm:text-sm text-[#7A554A]">{activeRule.subtitle}</p>
             )}
           </div>
 
@@ -199,7 +195,7 @@ export function RulesStep({
               {groupRuleSections(activeRule.items).map((section, sIdx) => (
                 <div
                   key={section.title || sIdx}
-                  className="rounded-2xl border-2 border-[#F5CBD8] bg-[#FFFBFD] p-5 sm:p-6 space-y-4"
+                  className="rounded-2xl border-2 border-[#F5CBD8] bg-[#FFFBFD] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4"
                 >
                   {section.title && (
                     <div className="pb-3 border-b border-dashed border-[#F5CBD8]">
@@ -340,7 +336,7 @@ export function RulesStep({
             </div>
           )}
 
-          {/* Per-Page Explicit "Đã đọc" Tick Control */}
+          {/* Per-Page Explicit "Đã đọc" Tick Control (auto-advances to next page) */}
           <div className="mt-5 pt-5 border-t border-dashed border-[#F5CBD8]">
             <label
               className={`flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl border-2 transition-colors cursor-pointer ${
@@ -358,12 +354,16 @@ export function RulesStep({
                 />
                 <span>
                   <span className="block text-sm font-bold">
-                    Đã đọc ({activeRule.tabLabel})
+                    {hasNextRulePage
+                      ? 'Đã đọc, chuyển sang trang tiếp theo'
+                      : 'Đã đọc, chuyển sang trang điền thông tin'}
                   </span>
                   <span className="block text-xs opacity-80">
                     {isCurrentRead
                       ? 'Đã xác nhận đọc xong nội dung trang này.'
-                      : 'Tick ô này sau khi bạn đã xem hết nội dung để mở khóa trang tiếp theo nha.'}
+                      : hasNextRulePage
+                        ? 'Tích vào ô này để tự động chuyển sang trang lưu ý tiếp theo nha.'
+                        : 'Tích vào ô này để tự động chuyển sang trang điền thông tin đặt hàng nha.'}
                   </span>
                 </span>
               </span>
@@ -373,39 +373,11 @@ export function RulesStep({
               )}
             </label>
           </div>
-
-          {/* Sequential Prev / Next Controls */}
-          <div className="mt-5 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              disabled={ruleIndex === 0}
-              onClick={() => onSelectRulePage(Math.max(0, ruleIndex - 1))}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] disabled:opacity-40 disabled:cursor-not-allowed rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Trang trước</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={ruleIndex < ruleDeck.length - 1 && !isCurrentRead}
-              onClick={() =>
-                onSelectRulePage(ruleIndex < ruleDeck.length - 1 ? ruleIndex + 1 : 0)
-              }
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:cursor-not-allowed rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {ruleIndex < ruleDeck.length - 1 && !isCurrentRead && (
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>{nextLabel}</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
         </article>
 
         {/* Bottom Gate Strip -> Proceed to Dedicated Customer Info Page */}
         <div
-          className={`rounded-3xl p-5 sm:p-6 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+          className={`rounded-3xl p-4 sm:p-6 border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 transition-colors ${
             isUnlocked
               ? 'bg-[#EEF9F3] border-[#BFE6D0]'
               : 'bg-white border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB]'

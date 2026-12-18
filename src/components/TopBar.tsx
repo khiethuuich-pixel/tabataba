@@ -31,8 +31,8 @@ export function TopBar({
   onOpenSettings,
 }: TopBarProps) {
   return (
-    <header className="sticky top-0 z-30 h-15 bg-white/95 backdrop-blur-sm border-b-2 border-[#F8CFD9]">
-      <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
+    <header className="sticky top-0 z-30 h-14 sm:h-15 w-full bg-white/95 backdrop-blur-sm border-b-2 border-[#F8CFD9]">
+      <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-6 flex items-center justify-between gap-1.5 sm:gap-6">
         {/* Zone 1: Mascot Logo + Single Wordmark */}
         <button
           type="button"
@@ -50,7 +50,10 @@ export function TopBar({
         </button>
 
         {/* Zone 2: Clean single-line 4-step links */}
-        <nav aria-label="Tiến trình đặt hàng" className="flex items-center gap-2.5 sm:gap-6 shrink-0">
+        <nav
+          aria-label="Tiến trình đặt hàng"
+          className="flex-1 min-w-0 flex items-center justify-center gap-2 sm:gap-5 md:gap-6 overflow-x-auto no-scrollbar"
+        >
           {STEPS.map(({ step, label, shortLabel }) => {
             const isActive = currentStep === step;
             const isCompleted =
@@ -68,7 +71,7 @@ export function TopBar({
                 type="button"
                 onClick={() => onSelectStep(step)}
                 aria-current={isActive ? 'step' : undefined}
-                className={`relative h-15 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D43F6B] ${
+                className={`relative h-14 sm:h-15 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D43F6B] ${
                   isActive
                     ? 'text-[#D43F6B]'
                     : isLocked
@@ -82,7 +85,7 @@ export function TopBar({
                 <span className="hidden md:inline">{label}</span>
                 <span className="md:hidden">{shortLabel}</span>
                 {step === 3 && cartQty > 0 && (
-                  <span className="font-mono tabular-nums text-[11px] sm:text-xs text-[#D43F6B]">({cartQty})</span>
+                  <span className="font-mono tabular-nums text-[10px] sm:text-xs text-[#D43F6B]">({cartQty})</span>
                 )}
                 {isActive && (
                   <span

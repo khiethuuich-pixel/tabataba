@@ -73,7 +73,8 @@ export function CatalogStep({
 
   const scrollToPageTop = () => {
     window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollLeft = 0;
     });
   };
 
@@ -93,7 +94,7 @@ export function CatalogStep({
   };
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-7 pb-24">
+    <main className="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-24">
       {/* Compact Header & Policy Reminder */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-dashed border-[#F5CBD8]">
         <div>
@@ -179,12 +180,12 @@ export function CatalogStep({
         )}
 
         {/* Sort & Selected Filter */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <p className="text-xs sm:text-sm font-semibold text-[#7A554A] tabular-nums">
             Hiển thị <strong className="text-[#3B2118]">{filteredProducts.length}</strong> mẫu sản phẩm
           </p>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
             <select
               aria-label="Sắp xếp sản phẩm"
               value={sortBy}
@@ -192,7 +193,7 @@ export function CatalogStep({
                 setSortBy(e.target.value as SortOption);
                 setPage(1);
               }}
-              className="px-3.5 py-2.5 text-xs sm:text-sm font-semibold bg-white border-2 border-[#F5CBD8] rounded-2xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A] cursor-pointer"
+              className="flex-1 min-w-0 sm:flex-none px-3 sm:px-3.5 py-2.5 text-base sm:text-sm font-semibold bg-white border-2 border-[#F5CBD8] rounded-2xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A] cursor-pointer"
             >
               <option value="default">Thứ tự hãng (01–58)</option>
               <option value="price_asc">Giá: Thấp đến cao</option>
@@ -208,7 +209,7 @@ export function CatalogStep({
                 setPage(1);
               }}
               aria-pressed={onlySelected}
-              className={`px-3.5 py-2.5 text-xs sm:text-sm font-bold rounded-2xl border-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-2.5 text-xs sm:text-sm font-bold rounded-2xl border-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 onlySelected
                   ? 'bg-[#FFEFF4] border-[#D43F6B] text-[#D43F6B]'
                   : 'bg-white border-[#F5CBD8] text-[#5C3B31] hover:border-[#F47A9A]'
@@ -384,12 +385,12 @@ export function CatalogStep({
             {pagination.totalItems} mẫu
           </p>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
             <button
               type="button"
               disabled={pagination.currentPage <= 1}
               onClick={() => handlePageChange(pagination.currentPage - 1)}
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs sm:text-sm font-bold bg-white border-2 border-[#F5CBD8] text-[#3B2118] hover:bg-[#FFEFF4] disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-bold bg-white border-2 border-[#F5CBD8] text-[#3B2118] hover:bg-[#FFEFF4] disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-colors whitespace-nowrap cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Trước</span>
@@ -401,7 +402,7 @@ export function CatalogStep({
                 type="button"
                 aria-current={p === pagination.currentPage ? 'page' : undefined}
                 onClick={() => handlePageChange(p)}
-                className={`w-9 h-9 text-xs sm:text-sm font-mono tabular-nums font-bold rounded-xl transition-colors cursor-pointer ${
+                className={`w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm font-mono tabular-nums font-bold rounded-xl transition-colors cursor-pointer ${
                   p === pagination.currentPage
                     ? 'bg-[#D43F6B] text-white'
                     : 'bg-white border-2 border-[#F5CBD8] text-[#5C3B31] hover:bg-[#FFEFF4]'
@@ -415,7 +416,7 @@ export function CatalogStep({
               type="button"
               disabled={pagination.currentPage >= pagination.totalPages}
               onClick={() => handlePageChange(pagination.currentPage + 1)}
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs sm:text-sm font-bold bg-white border-2 border-[#F5CBD8] text-[#3B2118] hover:bg-[#FFEFF4] disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-bold bg-white border-2 border-[#F5CBD8] text-[#3B2118] hover:bg-[#FFEFF4] disabled:opacity-40 disabled:cursor-not-allowed rounded-xl transition-colors whitespace-nowrap cursor-pointer"
             >
               <span>Sau</span>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
@@ -425,27 +426,27 @@ export function CatalogStep({
       )}
 
       {/* Compact Sticky Bottom Cart Bar (respects mobile 15% sticky height cap) */}
-      <div className="fixed bottom-0 inset-x-0 z-20 h-[62px] bg-white/95 backdrop-blur-md border-t-2 border-[#F8CFD9]">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+      <div className="fixed bottom-0 inset-x-0 z-20 min-h-[62px] bg-white/95 backdrop-blur-md border-t-2 border-[#F8CFD9] pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-7xl mx-auto h-[62px] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setCartDrawerOpen(true)}
-            className="flex items-center gap-3 min-w-0 text-left hover:opacity-85 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B] rounded-xl"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left hover:opacity-85 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B] rounded-xl"
             aria-label="Mở giỏ hàng đã chọn"
           >
             <div className="w-9 h-9 rounded-xl bg-[#FFEFF4] border border-[#F5C5D4] text-[#D43F6B] flex items-center justify-center shrink-0">
               <ShoppingBag className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#3B2118] truncate tabular-nums">
+              <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-bold text-[#3B2118] truncate tabular-nums">
                 <span>{cartSummary.totalQty} món</span>
                 <span aria-hidden="true" className="text-[#E2B5C3]">·</span>
                 <span className="font-mono text-[#D43F6B]">{formatVnd(cartSummary.subtotalVnd)}</span>
               </div>
               <p className="text-[11px] sm:text-xs text-[#7A554A] truncate tabular-nums">
                 {cartSummary.totalQty > 0
-                  ? `Ước tính ${formatWeight(cartSummary.totalWeightGram)} · Bấm để xem giỏ`
-                  : 'Chọn ít nhất 1 mẫu để sang bước VietQR'}
+                  ? `${formatWeight(cartSummary.totalWeightGram)} · Bấm xem giỏ`
+                  : 'Chọn ít nhất 1 mẫu để thanh toán'}
               </p>
             </div>
           </button>
@@ -454,9 +455,10 @@ export function CatalogStep({
             type="button"
             disabled={cartSummary.totalQty === 0}
             onClick={onProceedToPayment}
-            className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span>Tới thanh toán QR</span>
+            <span className="sm:hidden">Thanh toán QR</span>
+            <span className="hidden sm:inline">Tới thanh toán QR</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
@@ -465,14 +467,14 @@ export function CatalogStep({
       {/* Product Image Lightbox Preview */}
       {previewProduct && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#3B2118]/55 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#3B2118]/55 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label={`Chi tiết ${previewProduct.code} ${previewProduct.name}`}
           onClick={() => setPreviewProduct(null)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-3xl border-2 border-[#F5CBD8] shadow-xl overflow-hidden"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white rounded-3xl border-2 border-[#F5CBD8] shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative aspect-square w-full bg-[#FFF0F3]">

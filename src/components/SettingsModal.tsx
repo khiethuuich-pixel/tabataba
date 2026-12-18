@@ -143,16 +143,16 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#3B2118]/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#3B2118]/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt Shop và Google Sheet"
     >
-      <div className="w-full max-w-3xl max-h-[90vh] bg-white border-2 border-[#F5CBD8] shadow-[0_6px_0_#FCE3EB] rounded-3xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[90dvh] bg-white border-2 border-[#F5CBD8] shadow-[0_6px_0_#FCE3EB] rounded-3xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-xl font-bold text-[#3B2118]">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
               Cài đặt Buri Tabadi & Google Sheet
             </h2>
             <p className="text-xs text-[#7A554A]">
@@ -163,14 +163,14 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng cài đặt"
-            className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-[#5C3B31] hover:bg-[#FFEFF4] cursor-pointer"
+            className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl text-[#5C3B31] hover:bg-[#FFEFF4] cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Modal Tabs */}
-        <div className="px-6 pt-3 border-b border-[#F5CBD8] flex items-center gap-6 overflow-x-auto bg-white">
+        <div className="px-4 sm:px-6 pt-3 border-b border-[#F5CBD8] flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar bg-white">
           <button
             type="button"
             onClick={() => setActiveTab('connection')}

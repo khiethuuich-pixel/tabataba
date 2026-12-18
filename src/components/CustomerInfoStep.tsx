@@ -44,20 +44,20 @@ export function CustomerInfoStep({
   };
 
   return (
-    <main className="max-w-xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
+    <main className="w-full max-w-xl mx-auto px-3 sm:px-6 py-5 sm:py-12">
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 sm:p-8 space-y-6"
+        className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8 space-y-5 sm:space-y-6"
       >
         {/* Header with Mascot */}
-        <div className="flex items-center gap-4 pb-5 border-b border-dashed border-[#F5CBD8]">
+        <div className="flex items-center gap-3.5 sm:gap-4 pb-4 sm:pb-5 border-b border-dashed border-[#F5CBD8]">
           <div className="shrink-0 rounded-full p-0.5 bg-white ring-2 ring-[#F89BB4]">
             <img
               src={BURI_LOGO_IMAGE}
               alt="Logo Buri Tabadi"
               referrerPolicy="no-referrer"
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover bg-[#FFE9F0]"
+              className="w-12 h-12 sm:w-16 sm:h-16 rounded-full object-cover bg-[#FFE9F0]"
             />
           </div>
           <div className="min-w-0">
@@ -65,7 +65,7 @@ export function CustomerInfoStep({
               <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Đã xác nhận đọc đủ 3/3 trang lưu ý</span>
             </p>
-            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#3B2118]">
+            <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#3B2118] leading-snug">
               Điền thông tin của cục dàng ở đây nhaa
             </h1>
             <p className="text-xs sm:text-sm text-[#7A554A] mt-0.5">
@@ -93,11 +93,11 @@ export function CustomerInfoStep({
               id="customer-name"
               type="text"
               required
-              autoFocus
+              autoComplete="name"
               value={customer.name}
               onChange={(e) => handleField('name', e.target.value)}
               placeholder="Ví dụ: Nguyễn Tường Vy (Zalo: Tường Vy)"
-              className={`w-full px-4 py-3 text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
+              className={`w-full px-3.5 sm:px-4 py-3 text-base sm:text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
                 errors.name ? 'border-[#C82838]' : 'border-[#F3D2DC]'
               }`}
             />
@@ -116,10 +116,11 @@ export function CustomerInfoStep({
               id="customer-contact"
               type="text"
               required
+              autoComplete="tel"
               value={customer.contact}
               onChange={(e) => handleField('contact', e.target.value)}
               placeholder="Ví dụ: 0912345678 hoặc zalo.me/0912345678"
-              className={`w-full px-4 py-3 text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
+              className={`w-full px-3.5 sm:px-4 py-3 text-base sm:text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
                 errors.contact ? 'border-[#C82838]' : 'border-[#F3D2DC]'
               }`}
             />
