@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  BookmarkCheck,
   Check,
   Clock,
   Code2,
@@ -8,14 +9,17 @@ import {
   Database,
   ExternalLink,
   FileText,
+  FolderArchive,
   Lock,
   LogIn,
   LogOut,
   Power,
   RefreshCw,
   RotateCcw,
+  Save,
   Settings2,
   ShieldCheck,
+  Trash2,
   Unlock,
   X,
 } from 'lucide-react';
@@ -28,6 +32,7 @@ import {
 import type {
   ProductItem,
   RulePage,
+  SavedBrandCatalog,
   ShopSettings,
   StoreSchedule,
   StoreScheduleStatus,
@@ -54,6 +59,12 @@ interface SettingsModalProps {
   authReady: boolean;
   isAdmin: boolean;
   savingSchedule: boolean;
+  brandLibrary: SavedBrandCatalog[];
+  activeBrandId: string;
+  savingLibrary: boolean;
+  onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
+  onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
+  onDeleteBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
   onSignInAdmin: () => Promise<void>;
   onSignOutAdmin: () => Promise<void>;
   onSaveStoreSchedule: (next: StoreSchedule) => Promise<boolean>;
@@ -96,6 +107,12 @@ export function SettingsModal({
   authReady,
   isAdmin,
   savingSchedule,
+  brandLibrary,
+  activeBrandId,
+  savingLibrary,
+  onSaveCurrentBrandToLibrary,
+  onActivateBrandFromLibrary,
+  onDeleteBrandFromLibrary,
   onSignInAdmin,
   onSignOutAdmin,
   onSaveStoreSchedule,
@@ -114,6 +131,7 @@ export function SettingsModal({
   const [importError, setImportError] = useState('');
   const [syncingSheet, setSyncingSheet] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [confirmDeleteBrandId, setConfirmDeleteBrandId] = useState<string | null>(null);
 
   // Storefront opening timer draft fields
   const [durationDays, setDurationDays] = useState<number>(2);
@@ -374,8 +392,8 @@ export function SettingsModal({
                 : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
             }`}
           >
-            <Database className="w-4 h-4" aria-hidden="true" />
-            <span>Danh mục ({productsCount} mẫu)</span>
+            <FolderArchive className="w-4 h-4" aria-hidden="true" />
+            <span>Thư viện hãng ({brandLibrary.length})</span>
           </button>
 
           <button
@@ -990,13 +1008,156 @@ export function SettingsModal({
 
           {activeTab === 'catalog' && (
             <div className="space-y-6">
+              {/* Saved Brand Catalog Library */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#FFF8FA] border-2 border-[#F5CBD8] space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-bold text-[#3B2118] flex items-center gap-2">
+                      <FolderArchive className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
+                      <span>Thư viện các hãng đã bán ({brandLibrary.length} hãng)</span>
+                    </h3>
+                    <p className="text-xs text-[#7A554A] mt-0.5">
+                      Lưu sẵn từng hãng đã mở order. Khi muốn mở lại hãng cũ, bấm <strong>Mở bán hãng này</strong> là toàn bộ web và tên tab Sheet tự đổi ngay.
+                    </p>
+                  </div>
+
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      disabled={savingLibrary}
+                      onClick={() => void onSaveCurrentBrandToLibrary(settings.batchLabel, settings.sheetTab)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] disabled:opacity-50 rounded-xl cursor-pointer shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{savingLibrary ? 'Đang lưu...' : `Lưu đợt "${settings.batchLabel}"`}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={handleGoogleSignIn}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] disabled:opacity-50 rounded-xl cursor-pointer shrink-0"
+                    >
+                      <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{authBusy ? 'Đang đăng nhập...' : 'Đăng nhập Admin để đồng bộ'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {!isAdmin && (
+                  <p className="text-xs text-[#7A554A] bg-white border border-dashed border-[#F3C0D0] rounded-xl px-3.5 py-2.5">
+                    Tài khoản Google chủ shop (<strong>myduyenn.0202@gmail.com</strong>) đã được cài sẵn làm Admin — chỉ cần bấm đăng nhập bằng Gmail này để lưu thêm hãng mới và đồng bộ sang mọi máy khách.
+                  </p>
+                )}
+
+                <div className="space-y-2.5" data-testid="brand-library-list">
+                  {brandLibrary.map((brand) => {
+                    const isActive =
+                      brand.brandId === activeBrandId ||
+                      brand.brandName.toLowerCase() === settings.batchLabel.toLowerCase();
+                    const confirmingDelete = confirmDeleteBrandId === brand.brandId;
+
+                    return (
+                      <div
+                        key={brand.brandId}
+                        className={`p-3.5 rounded-2xl border-2 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                          isActive ? 'border-[#D43F6B] shadow-[0_2px_0_#FCE3EB]' : 'border-[#F3D2DC]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-bold text-[#3B2118] truncate">{brand.brandName}</p>
+                            {isActive && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#157347] bg-[#EDFAF3] border border-[#BDE9CF] px-2 py-0.5 rounded-full">
+                                <BookmarkCheck className="w-3 h-3" aria-hidden="true" />
+                                Đang mở bán
+                              </span>
+                            )}
+                            {brand.isBuiltIn && (
+                              <span className="text-[11px] font-semibold text-[#8A5F54] bg-[#FFF2F6] border border-[#F5CBD8] px-2 py-0.5 rounded-full">
+                                Catalog gốc
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#7A554A] mt-1">
+                            {brand.itemCount} mẫu · Tab Sheet: <strong className="text-[#3B2118]">{brand.sheetTab}</strong>
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {!isActive && (
+                            <button
+                              type="button"
+                              disabled={savingLibrary}
+                              onClick={() => void onActivateBrandFromLibrary(brand)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] disabled:opacity-50 rounded-xl cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Mở bán hãng này</span>
+                            </button>
+                          )}
+
+                          {isActive && isAdmin && (
+                            <button
+                              type="button"
+                              disabled={savingLibrary}
+                              onClick={() => void onActivateBrandFromLibrary(brand)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] disabled:opacity-50 rounded-xl cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Đồng bộ lại</span>
+                            </button>
+                          )}
+
+                          {!brand.isBuiltIn && isAdmin && !confirmingDelete && (
+                            <button
+                              type="button"
+                              disabled={savingLibrary}
+                              onClick={() => setConfirmDeleteBrandId(brand.brandId)}
+                              aria-label={`Xóa hãng ${brand.brandName}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-bold text-[#C82838] bg-[#FFF5F7] hover:bg-[#FFE6EC] border border-[#F5C0CB] rounded-xl cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Xóa</span>
+                            </button>
+                          )}
+
+                          {!brand.isBuiltIn && isAdmin && confirmingDelete && (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={savingLibrary}
+                                onClick={async () => {
+                                  await onDeleteBrandFromLibrary(brand);
+                                  setConfirmDeleteBrandId(null);
+                                }}
+                                className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#C82838] hover:bg-[#A61E2C] rounded-lg cursor-pointer"
+                              >
+                                Xác nhận xóa
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteBrandId(null)}
+                                className="px-2.5 py-1.5 text-xs font-bold text-[#5C3B31] bg-[#F8EDF1] rounded-lg cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FFF8FA] border border-dashed border-[#F79AB3]">
                 <div>
                   <p className="text-sm font-bold text-[#3B2118]">
                     Đồng bộ trực tiếp từ tab SanPham trên Google Sheet
                   </p>
                   <p className="text-xs text-[#7A554A] mt-0.5">
-                    Lấy danh sách mới nhất từ Google Apps Script hoặc tab SanPham công khai.
+                    Lấy danh sách mới nhất từ Google Apps Script hoặc tab SanPham công khai (hiện đang mở {productsCount} mẫu).
                   </p>
                 </div>
                 <button
@@ -1012,7 +1173,7 @@ export function SettingsModal({
 
               <div className="space-y-3">
                 <h3 className="text-sm font-bold text-[#3B2118]">
-                  Hoặc nạp nhanh danh mục hãng khác (CSV / JSON)
+                  Hoặc nạp nhanh danh mục hãng mới (CSV / JSON)
                 </h3>
                 <p className="text-xs text-[#7A554A]">
                   Mỗi dòng CSV theo thứ tự: <code className="font-mono bg-[#FFEFF4] px-1.5 py-0.5 rounded text-[#3B2118]">Mã, Tên sản phẩm, Nhóm, Gram, Giá VND, Ghi chú chất, Link ảnh</code>
@@ -1055,7 +1216,7 @@ export function SettingsModal({
                     onClick={handleManualImport}
                     className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] rounded-xl cursor-pointer"
                   >
-                    Nạp danh mục này
+                    Nạp & lưu vào thư viện
                   </button>
                 </div>
               </div>
@@ -1067,10 +1228,10 @@ export function SettingsModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-[#3B2118]">
-                    Mã Google Apps Script chuẩn 13 cột cho Buri Tabadi - Order
+                    Mã Google Apps Script chuẩn 12 cột cho Buri Tabadi - Order
                   </h3>
                   <p className="text-xs text-[#7A554A] mt-0.5">
-                    Gồm API đọc sản phẩm, chặn đơn chưa chuyển đủ 100%, và webhook SePay / Casso tự động.
+                    Khớp đúng 12 cột trong file Google Sheet đang hoạt động, tự tạo tab mới theo từng hãng và chặn đơn chưa chuyển đủ 100%.
                   </p>
                 </div>
                 <button

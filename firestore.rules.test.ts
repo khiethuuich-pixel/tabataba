@@ -22,7 +22,8 @@ interface SimulatedRequest {
   serverTime?: number;
 }
 
-const ADMIN_EMAIL = 'khiethuuich@gmail.com';
+const ADMIN_EMAILS = ['myduyenn.0202@gmail.com', 'khiethuuich@gmail.com'];
+const ADMIN_EMAIL = ADMIN_EMAILS[0];
 const ALLOWED_KEYS = ['mode', 'closeAtMs', 'batchLabel', 'closedMessage', 'updatedBy', 'updatedAt'];
 const VALID_ID_RE = /^[a-zA-Z0-9_\-]+$/;
 
@@ -34,7 +35,7 @@ function evaluateRulesSimulation(req: SimulatedRequest): 'ALLOW' | 'PERMISSION_D
   const isVerified = Boolean(req.auth && req.auth.emailVerified === true);
   const isAdmin =
     isVerified &&
-    Boolean(req.auth && (req.auth.email === ADMIN_EMAIL || req.auth.isInAdminsCollection === true));
+    Boolean(req.auth && (ADMIN_EMAILS.includes(req.auth.email) || req.auth.isInAdminsCollection === true));
 
   if (req.collection === 'other') return 'PERMISSION_DENIED';
 
@@ -112,12 +113,18 @@ test('firestore.rules and firebase-blueprint.json exist and enforce Eight Pillar
   assert.ok(rulesText.includes('match /{document=**}'));
   assert.ok(rulesText.includes('allow read, write: if false;'));
   assert.ok(rulesText.includes('isValidStoreScheduleConfig(incoming())'));
+  assert.ok(rulesText.includes('isValidCatalogBrandConfig(incoming())'));
+  assert.ok(rulesText.includes('match /catalogLibrary/{brandId}'));
+  assert.ok(rulesText.includes("configId == 'activeCatalog'"));
   assert.ok(rulesText.includes('request.auth.token.email_verified == true'));
-  assert.ok(rulesText.includes("request.auth.token.email == 'khiethuuich@gmail.com'"));
+  assert.ok(rulesText.includes("'myduyenn.0202@gmail.com'"));
+  assert.ok(rulesText.includes("'khiethuuich@gmail.com'"));
   assert.ok(rulesText.includes('data.updatedAt == request.time'));
   assert.ok(rulesText.includes('allow list: if false;'));
   assert.ok(blueprint.entities.StoreScheduleConfig);
+  assert.ok(blueprint.entities.CatalogBrandConfig);
   assert.ok(blueprint.firestore['/storeConfig/{configId}']);
+  assert.ok(blueprint.firestore['/catalogLibrary/{brandId}']);
 });
 
 test('Dirty Dozen adversarial payloads all return PERMISSION_DENIED', () => {

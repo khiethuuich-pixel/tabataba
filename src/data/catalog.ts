@@ -1,4 +1,4 @@
-import type { GroupMeta, ProductItem, RulePage, ShopSettings } from '../types/order';
+import type { GroupMeta, ProductItem, RulePage, SavedBrandCatalog, ShopSettings } from '../types/order';
 
 const ASSET_BASE = ((typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './').replace(/\/?$/, '/');
 const resolveAssetUrl = (relativePath: string): string => `${ASSET_BASE}${relativePath.replace(/^\/+/, '')}`;
@@ -115,6 +115,18 @@ export const AI_CHI_YU_YUAN_NIE_CATALOG: ProductItem[] = [
   { id: 'M56', code: 'MẪU 56', name: 'Ngôi sao Meiji', group: 'Sữa đậm', weight: 195, price: 142000, imageUrl: resolveAssetUrl('assets/products/m56.jpg?v=akm20261219'), inStock: true },
   { id: 'M57', code: 'MẪU 57', name: 'Thanh chocolate trắng sữa', packagingNote: 'Túi nhám', group: 'Sữa đậm', weight: 185, price: 137000, imageUrl: resolveAssetUrl('assets/products/m57.jpg?v=akm20261219'), inStock: true },
   { id: 'M58', code: 'MẪU 58', name: 'Bánh quy chocolate Butter', group: 'Sữa đậm', weight: 200, price: 142000, imageUrl: resolveAssetUrl('assets/products/m58.jpg?v=akm20261219'), inStock: true },
+];
+
+export const BUILT_IN_BRAND_LIBRARY: SavedBrandCatalog[] = [
+  {
+    brandId: 'brand_an_khoai_mon',
+    brandName: 'Ăn Khoai Môn',
+    sheetTab: 'Ăn Khoai Môn',
+    itemCount: AI_CHI_YU_YUAN_NIE_CATALOG.length,
+    products: AI_CHI_YU_YUAN_NIE_CATALOG,
+    updatedAtMs: 1766102400000,
+    isBuiltIn: true,
+  },
 ];
 
 export const BURI_RULE_DECK: RulePage[] = [
@@ -319,7 +331,7 @@ function doGet(e) {
   return jsonResponse({ ok: true, products: products });
 }
 
-// 2. Nhận đơn hàng đã XÁC NHẬN ĐỦ TIỀN & ghi theo đúng cấu trúc 13 cột Buri Tabadi - Order
+// 2. Nhận đơn hàng đã XÁC NHẬN ĐỦ TIỀN & ghi theo đúng cấu trúc 12 cột Buri Tabadi - Order
 //    Hoặc nhận webhook từ SePay/Casso lưu vào tab BienDongSoDu
 function doPost(e) {
   try {
@@ -355,9 +367,11 @@ function doPost(e) {
     let sheet = SS.getSheetByName(tabName);
     if (!sheet) {
       sheet = SS.insertSheet(tabName);
+      sheet.appendRow(['BURI TABADI - ORDER']);
+      sheet.appendRow(['Order: ' + tabName]);
       sheet.appendRow([
         'Tên khách', 'Tên sản phẩm', 'Ghi chú chất', 'Số lượng', 'Giá ord',
-        'Tổng tiền/khách', 'Đã CK', 'Đã đặt hàng', 'Hãng đã chuyển phát',
+        'Đã CK', 'Đã đặt hàng', 'Hãng đã chuyển phát',
         'Đã về kho', 'Tổng số món/khách', 'Đã huỷ', 'Đã hoàn tiền'
       ]);
     }

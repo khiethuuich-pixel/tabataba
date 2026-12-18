@@ -15,8 +15,10 @@ import {
   filterAndSortProducts,
   formatCountdownVi,
   formatOrderRowsForSheet,
+  mergeBrandLibrary,
   paginateItems,
   parseCatalogImport,
+  slugifyBrandId,
   validateCustomerInfo,
 } from './orderLogic';
 
@@ -181,7 +183,7 @@ test('strict payment gate blocks underpayment and missing proof, unlocks on full
   assert.equal(webhookOk.unlocked, true);
 });
 
-test('formatOrderRowsForSheet matches Buri Tabadi 13-column layout', () => {
+test('formatOrderRowsForSheet matches Buri Tabadi 12-column live sheet layout', () => {
   const summary = calculateCartSummary(AI_CHI_YU_YUAN_NIE_CATALOG, { M01: 1, M38: 2 });
   const rows = formatOrderRowsForSheet({
     orderCode: 'BT1812-4321',
@@ -189,14 +191,49 @@ test('formatOrderRowsForSheet matches Buri Tabadi 13-column layout', () => {
     summary,
   });
   assert.equal(rows.length, 2);
-  assert.equal(rows[0].length, 13);
+  assert.equal(rows[0].length, 12);
   assert.ok(String(rows[0][0]).includes('Minh Anh'));
-  assert.equal(rows[0][5], 283000); // Tổng tiền/khách on row 1
-  assert.equal(rows[0][6], true); // Đã CK = TRUE
-  assert.equal(rows[0][10], 3); // Tổng số món/khách on row 1
+  assert.equal(rows[0][4], '101.000'); // Giá ord formatted like live sheet
+  assert.equal(rows[0][5], true); // Đã CK = TRUE
+  assert.equal(rows[0][9], 3); // Tổng số món/khách on row 1
   assert.equal(rows[1][0], ''); // Subsequent row leaves customer name blank
-  assert.equal(rows[1][5], ''); // Subsequent row leaves total blank
-  assert.equal(rows[1][10], ''); // Subsequent row leaves item count blank
+  assert.equal(rows[1][9], ''); // Subsequent row leaves item count blank
+});
+
+test('brand library helpers generate Firestore-safe brand IDs and merge built-in with saved brands', () => {
+  const vnId = slugifyBrandId('Ăn Khoai Môn');
+  assert.equal(vnId, 'brand_an_khoai_mon');
+  assert.match(vnId, /^[a-zA-Z0-9_\-]+$/);
+
+  const cnId = slugifyBrandId('捏个晚安');
+  assert.match(cnId, /^brand_[a-z0-9]+$/);
+
+  const merged = mergeBrandLibrary(
+    [
+      {
+        brandId: 'brand_an_khoai_mon',
+        brandName: 'Ăn Khoai Môn',
+        sheetTab: 'Ăn Khoai Môn',
+        itemCount: 58,
+        products: AI_CHI_YU_YUAN_NIE_CATALOG,
+        updatedAtMs: 100,
+        isBuiltIn: true,
+      },
+    ],
+    [
+      {
+        brandId: 'brand_pangyaya',
+        brandName: 'Pangyaya đợt 2',
+        sheetTab: 'Pangyaya đợt 2',
+        itemCount: 1,
+        products: [AI_CHI_YU_YUAN_NIE_CATALOG[0]],
+        updatedAtMs: 200,
+      },
+    ]
+  );
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].brandId, 'brand_pangyaya');
+  assert.equal(merged[1].isBuiltIn, true);
 });
 
 test('parseCatalogImport parses both CSV and JSON custom catalogs', () => {

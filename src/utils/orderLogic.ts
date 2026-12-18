@@ -6,6 +6,7 @@ import type {
   PaymentGateMode,
   PaymentGateResult,
   ProductItem,
+  SavedBrandCatalog,
   ShopSettings,
   SortOption,
   StoreSchedule,
@@ -446,8 +447,8 @@ export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGat
 }
 
 /**
- * Formats order lines into the exact 13-column schema of Buri Tabadi's Google Sheet:
- * [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord, Tổng tiền/khách,
+ * Formats order lines into the exact 12-column schema of Buri Tabadi - Order Google Sheet:
+ * [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord,
  *  Đã CK, Đã đặt hàng, Hãng đã chuyển phát, Đã về kho, Tổng số món/khách, Đã huỷ, Đã hoàn tiền]
  */
 export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' | 'customer' | 'summary'>): (string | number | boolean)[][] {
@@ -458,8 +459,7 @@ export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' 
     `${line.product.code} - ${line.product.name}`,
     `${line.product.group} · ${getProductTexture(line.product)}`,
     line.qty,
-    line.product.price,
-    idx === 0 ? order.summary.subtotalVnd : '',
+    line.product.price.toLocaleString('vi-VN'),
     true, // Đã CK — always true because strict gate enforces 100% payment first
     false, // Đã đặt hàng
     false, // Hãng đã chuyển phát
@@ -468,6 +468,48 @@ export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' 
     false, // Đã huỷ
     false, // Đã hoàn tiền
   ]);
+}
+
+export function slugifyBrandId(brandName: string): string {
+  const ascii = brandName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+
+  if (ascii.length >= 2) {
+    return `brand_${ascii}`;
+  }
+
+  // Deterministic hash fallback for non-ASCII brand names (e.g., Chinese brand titles like 捏个晚安)
+  let hash = 2166136261;
+  const trimmed = brandName.trim() || 'brand';
+  for (let i = 0; i < trimmed.length; i += 1) {
+    hash ^= trimmed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `brand_${(hash >>> 0).toString(36)}`;
+}
+
+export function mergeBrandLibrary(
+  builtIn: SavedBrandCatalog[],
+  saved: SavedBrandCatalog[]
+): SavedBrandCatalog[] {
+  const map = new Map<string, SavedBrandCatalog>();
+  for (const item of builtIn) {
+    map.set(item.brandId, item);
+  }
+  for (const item of saved) {
+    const existing = map.get(item.brandId);
+    map.set(item.brandId, {
+      ...item,
+      isBuiltIn: existing?.isBuiltIn || item.isBuiltIn || false,
+    });
+  }
+  return Array.from(map.values()).sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
 }
 
 export function parseCatalogImport(rawText: string, fallbackGroup: string = 'Đợt mới'): ProductItem[] {

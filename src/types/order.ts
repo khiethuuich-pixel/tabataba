@@ -20,6 +20,16 @@ export interface StoreScheduleStatus {
   remainingMs: number;
 }
 
+export interface SavedBrandCatalog {
+  brandId: string;
+  brandName: string;
+  sheetTab: string;
+  itemCount: number;
+  products: ProductItem[];
+  updatedAtMs?: number;
+  isBuiltIn?: boolean;
+}
+
 export interface ProductItem {
   id: string;
   code: string;

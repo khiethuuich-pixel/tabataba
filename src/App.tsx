@@ -10,15 +10,21 @@ import { SettingsModal } from './components/SettingsModal';
 import { TopBar } from './components/TopBar';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
+  BUILT_IN_BRAND_LIBRARY,
   BURI_LOGO_IMAGE,
   BURI_RULE_DECK,
   DEFAULT_SHOP_SETTINGS,
 } from './data/catalog';
 import {
+  deleteBrandFromLibraryFirestore,
+  publishActiveCatalogFirestore,
+  saveBrandToLibraryFirestore,
   saveStoreScheduleToFirestore,
   signInAdminWithGoogle,
   signOutAdmin,
+  subscribeActiveCatalog,
   subscribeAuth,
+  subscribeCatalogLibrary,
   subscribeStoreSchedule,
   verifyAdminUser,
 } from './firebase';
@@ -28,6 +34,7 @@ import type {
   PaymentGateMode,
   ProductItem,
   RulePage,
+  SavedBrandCatalog,
   ShopSettings,
   StoreSchedule,
   SubmittedOrder,
@@ -41,6 +48,8 @@ import {
   evaluateStoreSchedule,
   formatCloseTimeVi,
   formatCountdownVi,
+  mergeBrandLibrary,
+  slugifyBrandId,
   validateCustomerInfo,
 } from './utils/orderLogic';
 
@@ -133,6 +142,16 @@ export default function App() {
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [adminPreviewBypass, setAdminPreviewBypass] = useState(false);
 
+  // Saved Brand Library + Active Catalog Sync
+  const [remoteBrandLibrary, setRemoteBrandLibrary] = useState<SavedBrandCatalog[]>([]);
+  const [activeBrandId, setActiveBrandId] = useState<string>('brand_an_khoai_mon');
+  const [savingLibrary, setSavingLibrary] = useState(false);
+
+  const brandLibrary = useMemo(
+    () => mergeBrandLibrary(BUILT_IN_BRAND_LIBRARY, remoteBrandLibrary),
+    [remoteBrandLibrary]
+  );
+
   const scheduleStatus = useMemo(
     () => evaluateStoreSchedule(storeSchedule, nowMs),
     [storeSchedule, nowMs]
@@ -148,6 +167,7 @@ export default function App() {
       if (!user) {
         setIsAdmin(false);
         setAdminPreviewBypass(false);
+        setRemoteBrandLibrary([]);
         return;
       }
       void verifyAdminUser(user)
@@ -171,6 +191,31 @@ export default function App() {
     });
     return unsubSchedule;
   }, []);
+
+  useEffect(() => {
+    const unsubActiveCatalog = subscribeActiveCatalog((activeBrand) => {
+      if (!activeBrand || activeBrand.products.length === 0) return;
+      setActiveBrandId(activeBrand.brandId);
+      setProducts(activeBrand.products);
+      setSettings((prev) => ({
+        ...prev,
+        batchLabel: activeBrand.brandName,
+        sheetTab: activeBrand.sheetTab || activeBrand.brandName,
+      }));
+    });
+    return unsubActiveCatalog;
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setRemoteBrandLibrary([]);
+      return;
+    }
+    const unsubLibrary = subscribeCatalogLibrary((brands) => {
+      setRemoteBrandLibrary(brands);
+    });
+    return unsubLibrary;
+  }, [isAdmin]);
 
   useEffect(() => {
     if (storeSchedule.mode !== 'timed' || storeSchedule.closeAtMs <= 0) {
@@ -352,8 +397,97 @@ export default function App() {
     setProducts(items);
     setCart({});
     setSubmittedOrder(null);
+    const label = newBatchLabel?.trim() || settings.batchLabel;
+    const nextBrandId = slugifyBrandId(label);
+    setActiveBrandId(nextBrandId);
     if (newBatchLabel) {
-      setSettings((prev) => ({ ...prev, batchLabel: newBatchLabel }));
+      setSettings((prev) => ({ ...prev, batchLabel: label, sheetTab: label }));
+    }
+    // If Admin is signed in, automatically archive & publish to Firestore for all devices
+    if (isAdmin && items.length > 0) {
+      void publishActiveCatalogFirestore({
+        brandId: nextBrandId,
+        brandName: label,
+        sheetTab: label,
+        itemCount: items.length,
+        products: items,
+      }).catch(() => {
+        // Local catalog still updated; toast error only on explicit library action
+      });
+    }
+  };
+
+  const handleSaveCurrentBrandToLibrary = async (brandNameInput?: string, sheetTabInput?: string): Promise<boolean> => {
+    if (!isAdmin) {
+      showToast('Bạn cần đăng nhập Google Admin để lưu hãng vào thư viện cloud.');
+      return false;
+    }
+    const brandName = (brandNameInput || settings.batchLabel || 'Đợt mới').trim();
+    const sheetTab = (sheetTabInput || settings.sheetTab || brandName).trim();
+    const brandId = slugifyBrandId(brandName);
+    setSavingLibrary(true);
+    try {
+      await saveBrandToLibraryFirestore({
+        brandId,
+        brandName,
+        sheetTab,
+        itemCount: products.length,
+        products,
+      });
+      showToast(`Đã lưu hãng "${brandName}" (${products.length} mẫu) vào thư viện!`);
+      return true;
+    } catch {
+      showToast('Không thể lưu hãng vào thư viện lúc này. Kiểm tra lại kết nối nha.');
+      return false;
+    } finally {
+      setSavingLibrary(false);
+    }
+  };
+
+  const handleActivateBrandFromLibrary = async (brand: SavedBrandCatalog): Promise<boolean> => {
+    setProducts(brand.products);
+    setCart({});
+    setSubmittedOrder(null);
+    setActiveBrandId(brand.brandId);
+    setSettings((prev) => ({
+      ...prev,
+      batchLabel: brand.brandName,
+      sheetTab: brand.sheetTab || brand.brandName,
+    }));
+
+    if (!isAdmin) {
+      showToast(`Đã chuyển xem trước sang "${brand.brandName}" (${brand.products.length} mẫu). Đăng nhập Admin để đồng bộ cho toàn bộ khách.`);
+      return true;
+    }
+
+    setSavingLibrary(true);
+    try {
+      await publishActiveCatalogFirestore(brand);
+      showToast(`Đã mở bán hãng "${brand.brandName}" (${brand.products.length} mẫu) cho toàn bộ khách!`);
+      return true;
+    } catch {
+      showToast('Không thể đồng bộ hãng lên cloud lúc này. Bạn thử lại nha.');
+      return false;
+    } finally {
+      setSavingLibrary(false);
+    }
+  };
+
+  const handleDeleteBrandFromLibrary = async (brand: SavedBrandCatalog): Promise<boolean> => {
+    if (!isAdmin) {
+      showToast('Bạn cần đăng nhập Google Admin để xóa hãng khỏi thư viện.');
+      return false;
+    }
+    setSavingLibrary(true);
+    try {
+      await deleteBrandFromLibraryFirestore(brand.brandId);
+      showToast(`Đã xóa "${brand.brandName}" khỏi thư viện.`);
+      return true;
+    } catch {
+      showToast('Không thể xóa hãng lúc này. Bạn thử lại nha.');
+      return false;
+    } finally {
+      setSavingLibrary(false);
     }
   };
 
@@ -577,6 +711,12 @@ export default function App() {
         authReady={authReady}
         isAdmin={isAdmin}
         savingSchedule={savingSchedule}
+        brandLibrary={brandLibrary}
+        activeBrandId={activeBrandId}
+        savingLibrary={savingLibrary}
+        onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}
+        onActivateBrandFromLibrary={handleActivateBrandFromLibrary}
+        onDeleteBrandFromLibrary={handleDeleteBrandFromLibrary}
         onSignInAdmin={handleSignInAdmin}
         onSignOutAdmin={handleSignOutAdmin}
         onSaveStoreSchedule={handleSaveStoreSchedule}
