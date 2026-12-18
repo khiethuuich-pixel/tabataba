@@ -8,10 +8,83 @@ import type {
   ProductItem,
   ShopSettings,
   SortOption,
+  StoreSchedule,
+  StoreScheduleStatus,
   SubmittedOrder,
 } from '../types/order';
 
 export const CORE_RULE_INDICES = [0, 1, 2] as const;
+
+export const DEFAULT_CLOSED_MESSAGE =
+  'Đợt order lần này đã chốt sổ rồi nha cục dàng! Hẹn gặp bạn ở đợt mở order tiếp theo trên @BuriTabadi nhé.';
+
+export const DEFAULT_STORE_SCHEDULE: StoreSchedule = {
+  mode: 'always_open',
+  closeAtMs: 0,
+  batchLabel: 'Ăn Khoai Môn',
+  closedMessage: DEFAULT_CLOSED_MESSAGE,
+};
+
+export function calculateCloseAtFromDuration(
+  nowMs: number,
+  days: number,
+  hours: number,
+  minutes: number
+): number {
+  const safeDays = Number.isFinite(days) ? Math.max(0, Math.floor(days)) : 0;
+  const safeHours = Number.isFinite(hours) ? Math.max(0, Math.floor(hours)) : 0;
+  const safeMinutes = Number.isFinite(minutes) ? Math.max(0, Math.floor(minutes)) : 0;
+  const durationMs = ((safeDays * 24 + safeHours) * 60 + safeMinutes) * 60_000;
+  return Math.round(nowMs + durationMs);
+}
+
+export function evaluateStoreSchedule(
+  schedule: Pick<StoreSchedule, 'mode' | 'closeAtMs'>,
+  nowMs: number = Date.now()
+): StoreScheduleStatus {
+  if (schedule.mode === 'manual_closed') {
+    return { isOpen: false, reason: 'manual_closed', remainingMs: 0 };
+  }
+  if (schedule.mode === 'timed') {
+    if (!Number.isFinite(schedule.closeAtMs) || schedule.closeAtMs <= 0 || nowMs >= schedule.closeAtMs) {
+      return { isOpen: false, reason: 'expired', remainingMs: 0 };
+    }
+    return {
+      isOpen: true,
+      reason: 'timed_open',
+      remainingMs: schedule.closeAtMs - nowMs,
+    };
+  }
+  return { isOpen: true, reason: 'always_open', remainingMs: 0 };
+}
+
+export function formatCountdownVi(remainingMs: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const hh = String(hours).padStart(2, '0');
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+
+  if (days > 0) {
+    return `${days} ngày ${hh}:${mm}:${ss}`;
+  }
+  return `${hh}:${mm}:${ss}`;
+}
+
+export function formatCloseTimeVi(closeAtMs: number): string {
+  if (!Number.isFinite(closeAtMs) || closeAtMs <= 0) return '';
+  const d = new Date(closeAtMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${hh}:${mm} · ${dd}/${mo}/${yyyy}`;
+}
 
 export function formatVnd(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;

@@ -1,0 +1,99 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'khiethuuich@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // 3. Entity Validation Blueprint (Anti-Update-Gap & Anti-Shadow-Field)
+    function isValidStoreScheduleConfig(data) {
+      return data.keys().hasAll(['mode', 'closeAtMs', 'batchLabel', 'closedMessage', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['mode', 'closeAtMs', 'batchLabel', 'closedMessage', 'updatedBy', 'updatedAt'])
+        && data.mode is string
+        && data.mode.size() <= 20
+        && data.mode in ['always_open', 'timed', 'manual_closed']
+        && data.closeAtMs is number
+        && data.closeAtMs >= 0
+        && (data.mode != 'timed' || data.closeAtMs > 0)
+        && data.batchLabel is string
+        && data.batchLabel.size() >= 1
+        && data.batchLabel.size() <= 120
+        && data.closedMessage is string
+        && data.closedMessage.size() <= 500
+        && data.updatedBy is string
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // 4. Public Non-PII Storefront Schedule Singleton (/storeConfig/schedule)
+    match /storeConfig/{configId} {
+      // Customers may only fetch the singleton schedule status document (zero PII)
+      allow get: if isValidId(configId) && configId == 'schedule';
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(configId)
+        && configId == 'schedule'
+        && isValidStoreScheduleConfig(incoming())
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(configId)
+        && configId == 'schedule'
+        && isValidStoreScheduleConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mode',
+          'closeAtMs',
+          'batchLabel',
+          'closedMessage',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if false;
+    }
+
+    // 5. Authorized Admin Registry (/admins/{adminId}) — strictly no client writes
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

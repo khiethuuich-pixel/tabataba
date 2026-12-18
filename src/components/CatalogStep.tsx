@@ -14,7 +14,6 @@ import type { CartSummary, ProductItem, SortOption } from '../types/order';
 import {
   filterAndSortProducts,
   formatVnd,
-  formatWeight,
   getProductGroups,
   getProductTexture,
   paginateItems,
@@ -445,7 +444,7 @@ export function CatalogStep({
               </div>
               <p className="text-[11px] sm:text-xs text-[#7A554A] truncate tabular-nums">
                 {cartSummary.totalQty > 0
-                  ? `${formatWeight(cartSummary.totalWeightGram)} · Bấm xem giỏ`
+                  ? 'Bấm để xem chi tiết giỏ hàng'
                   : 'Chọn ít nhất 1 mẫu để thanh toán'}
               </p>
             </div>
@@ -552,7 +551,7 @@ export function CatalogStep({
               <div>
                 <h2 className="font-display text-xl font-bold text-[#3B2118]">Giỏ order của bạn</h2>
                 <p className="text-xs font-semibold text-[#7A554A] tabular-nums">
-                  {cartSummary.totalQty} món · {formatWeight(cartSummary.totalWeightGram)}
+                  {cartSummary.totalQty} món đã chọn
                 </p>
               </div>
               <button

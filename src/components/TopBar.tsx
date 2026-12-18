@@ -9,6 +9,8 @@ interface TopBarProps {
   canAccessStep3: boolean;
   canAccessStep4: boolean;
   cartQty: number;
+  isStoreClosed?: boolean;
+  isAdmin?: boolean;
   onSelectStep: (step: OrderStep) => void;
   onOpenSettings: () => void;
 }
@@ -27,6 +29,8 @@ export function TopBar({
   canAccessStep3,
   canAccessStep4,
   cartQty,
+  isStoreClosed = false,
+  isAdmin = false,
   onSelectStep,
   onOpenSettings,
 }: TopBarProps) {
@@ -46,68 +50,72 @@ export function TopBar({
             referrerPolicy="no-referrer"
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover ring-2 ring-[#F8A3B9] shrink-0 bg-[#FFE9F0]"
           />
-          <span className="hidden sm:inline">{brandName}</span>
+          <span className={isStoreClosed ? 'inline' : 'hidden sm:inline'}>{brandName}</span>
         </button>
 
-        {/* Zone 2: Clean single-line 4-step links */}
-        <nav
-          aria-label="Tiến trình đặt hàng"
-          className="flex-1 min-w-0 flex items-center justify-center gap-2 sm:gap-5 md:gap-6 overflow-x-auto no-scrollbar"
-        >
-          {STEPS.map(({ step, label, shortLabel }) => {
-            const isActive = currentStep === step;
-            const isCompleted =
-              (step === 1 && canAccessStep2) ||
-              (step === 2 && canAccessStep3) ||
-              (step === 3 && canAccessStep4 && currentStep === 4);
-            const isLocked =
-              (step === 2 && !canAccessStep2) ||
-              (step === 3 && !canAccessStep3) ||
-              (step === 4 && !canAccessStep4);
+        {/* Zone 2: Clean single-line 4-step links (hidden when storefront is closed) */}
+        {!isStoreClosed ? (
+          <nav
+            aria-label="Tiến trình đặt hàng"
+            className="flex-1 min-w-0 flex items-center justify-center gap-2 sm:gap-5 md:gap-6 overflow-x-auto no-scrollbar"
+          >
+            {STEPS.map(({ step, label, shortLabel }) => {
+              const isActive = currentStep === step;
+              const isCompleted =
+                (step === 1 && canAccessStep2) ||
+                (step === 2 && canAccessStep3) ||
+                (step === 3 && canAccessStep4 && currentStep === 4);
+              const isLocked =
+                (step === 2 && !canAccessStep2) ||
+                (step === 3 && !canAccessStep3) ||
+                (step === 4 && !canAccessStep4);
 
-            return (
-              <button
-                key={step}
-                type="button"
-                onClick={() => onSelectStep(step)}
-                aria-current={isActive ? 'step' : undefined}
-                className={`relative h-14 sm:h-15 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D43F6B] ${
-                  isActive
-                    ? 'text-[#D43F6B]'
-                    : isLocked
-                      ? 'text-[#B89B94] hover:text-[#7A554A]'
-                      : 'text-[#6A483E] hover:text-[#3B2118]'
-                }`}
-              >
-                {isCompleted && !isActive && (
-                  <Check className="hidden md:inline w-3.5 h-3.5 text-[#18804E] shrink-0" aria-hidden="true" />
-                )}
-                <span className="hidden md:inline">{label}</span>
-                <span className="md:hidden">{shortLabel}</span>
-                {step === 3 && cartQty > 0 && (
-                  <span className="font-mono tabular-nums text-[10px] sm:text-xs text-[#D43F6B]">({cartQty})</span>
-                )}
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-full bg-[#F47A9A]"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+              return (
+                <button
+                  key={step}
+                  type="button"
+                  onClick={() => onSelectStep(step)}
+                  aria-current={isActive ? 'step' : undefined}
+                  className={`relative h-14 sm:h-15 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D43F6B] ${
+                    isActive
+                      ? 'text-[#D43F6B]'
+                      : isLocked
+                        ? 'text-[#B89B94] hover:text-[#7A554A]'
+                        : 'text-[#6A483E] hover:text-[#3B2118]'
+                  }`}
+                >
+                  {isCompleted && !isActive && (
+                    <Check className="hidden md:inline w-3.5 h-3.5 text-[#18804E] shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="hidden md:inline">{label}</span>
+                  <span className="md:hidden">{shortLabel}</span>
+                  {step === 3 && cartQty > 0 && (
+                    <span className="font-mono tabular-nums text-[10px] sm:text-xs text-[#D43F6B]">({cartQty})</span>
+                  )}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-full bg-[#F47A9A]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        ) : (
+          <div className="flex-1" />
+        )}
 
         {/* Zone 3: Single utility action */}
         <div className="shrink-0">
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="Cài đặt Sheet"
+            aria-label="Cài đặt Admin & Hẹn giờ"
             className="inline-flex items-center justify-center gap-2 p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-bold text-[#3B2118] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
           >
             <SlidersHorizontal className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-            <span className="hidden sm:inline">Cài đặt Sheet</span>
+            <span className="hidden sm:inline">{isAdmin ? 'Admin · Hẹn giờ' : 'Cài đặt Admin'}</span>
           </button>
         </div>
       </div>

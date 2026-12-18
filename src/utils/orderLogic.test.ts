@@ -5,19 +5,22 @@ import {
   buildVietQrEmvPayload,
   buildVietQrUrl,
   calculateCartSummary,
+  calculateCloseAtFromDuration,
   canNavigateToRulePage,
   canUnlockAgreement,
   countCoreRulesRead,
   createOrderCode,
   evaluatePaymentGate,
+  evaluateStoreSchedule,
   filterAndSortProducts,
+  formatCountdownVi,
   formatOrderRowsForSheet,
   paginateItems,
   parseCatalogImport,
   validateCustomerInfo,
 } from './orderLogic';
 
-test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups with real photos', () => {
+test('catalog contains all 58 An Khoai Mon products across 5 groups with real photos', () => {
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG.length, 58);
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[0].code, 'MẪU 01');
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[57].code, 'MẪU 58');
@@ -27,6 +30,8 @@ test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups with r
   const m10 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M10');
   const m13 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M13');
   const m14 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M14');
+  const m16 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M16');
+  const m30 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M30');
   const m42 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M42');
   assert.equal(m03?.packagingNote, 'Túi nhám');
   assert.equal(m10?.weight, 185);
@@ -34,6 +39,10 @@ test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups with r
   assert.equal(m13?.name, 'Bánh kem dừa');
   assert.equal(m14?.name, 'Cuộn kem đôi');
   assert.equal(m14?.packagingNote, 'Túi nhám');
+  assert.equal(m16?.group, 'Sữa Hokkaido');
+  assert.equal(m16?.name, 'Hộp sữa');
+  assert.equal(m30?.group, 'Sữa lạnh rượu gạo');
+  assert.equal(m30?.name, 'Miếng sữa lạnh');
   assert.equal(m42?.group, 'Sữa bò');
   assert.equal(m42?.price, 132000);
 });
@@ -77,7 +86,7 @@ test('dynamic pagination hides pagination for small groups and paginates large g
   assert.equal(smallPage.pageItems.length, 11);
 
   const phoMaiDua = filterAndSortProducts(AI_CHI_YU_YUAN_NIE_CATALOG, {
-    group: 'Phô mai dừa tươi',
+    group: 'Phô mai sữa dừa',
     search: '',
     sortBy: 'default',
     onlySelected: false,
@@ -201,4 +210,39 @@ test('parseCatalogImport parses both CSV and JSON custom catalogs', () => {
   const fromJson = parseCatalogImport(json);
   assert.equal(fromJson.length, 1);
   assert.equal(fromJson[0].group, '捏个晚安');
+});
+
+test('storefront schedule computes duration, counts down, and auto-closes at expiry', () => {
+  const baseNow = 1766000000000;
+  // 2 days + 2 hours + 30 minutes
+  const closeAt = calculateCloseAtFromDuration(baseNow, 2, 2, 30);
+  const expectedMs = ((2 * 24 + 2) * 60 + 30) * 60_000;
+  assert.equal(closeAt - baseNow, expectedMs);
+
+  const openStatus = evaluateStoreSchedule({ mode: 'timed', closeAtMs: closeAt }, baseNow);
+  assert.equal(openStatus.isOpen, true);
+  assert.equal(openStatus.reason, 'timed_open');
+  assert.equal(openStatus.remainingMs, expectedMs);
+  assert.equal(formatCountdownVi(openStatus.remainingMs), '2 ngày 02:30:00');
+
+  // 1 second before closing
+  const almostExpired = evaluateStoreSchedule({ mode: 'timed', closeAtMs: closeAt }, closeAt - 1000);
+  assert.equal(almostExpired.isOpen, true);
+  assert.equal(formatCountdownVi(almostExpired.remainingMs), '00:00:01');
+
+  // At exact closing time -> auto closed!
+  const expired = evaluateStoreSchedule({ mode: 'timed', closeAtMs: closeAt }, closeAt);
+  assert.equal(expired.isOpen, false);
+  assert.equal(expired.reason, 'expired');
+  assert.equal(expired.remainingMs, 0);
+
+  // Manual close always closed
+  const manualClosed = evaluateStoreSchedule({ mode: 'manual_closed', closeAtMs: closeAt }, baseNow);
+  assert.equal(manualClosed.isOpen, false);
+  assert.equal(manualClosed.reason, 'manual_closed');
+
+  // Always open stays open
+  const alwaysOpen = evaluateStoreSchedule({ mode: 'always_open', closeAtMs: 0 }, baseNow);
+  assert.equal(alwaysOpen.isOpen, true);
+  assert.equal(alwaysOpen.reason, 'always_open');
 });

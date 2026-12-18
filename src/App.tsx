@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { Clock, EyeOff } from 'lucide-react';
 import { CatalogStep } from './components/CatalogStep';
+import { ClosedStoreScreen } from './components/ClosedStoreScreen';
 import { CustomerInfoStep } from './components/CustomerInfoStep';
 import { PaymentStep } from './components/PaymentStep';
 import { RulesStep } from './components/RulesStep';
@@ -11,6 +14,14 @@ import {
   BURI_RULE_DECK,
   DEFAULT_SHOP_SETTINGS,
 } from './data/catalog';
+import {
+  saveStoreScheduleToFirestore,
+  signInAdminWithGoogle,
+  signOutAdmin,
+  subscribeAuth,
+  subscribeStoreSchedule,
+  verifyAdminUser,
+} from './firebase';
 import type {
   CustomerInfo,
   OrderStep,
@@ -18,6 +29,7 @@ import type {
   ProductItem,
   RulePage,
   ShopSettings,
+  StoreSchedule,
   SubmittedOrder,
 } from './types/order';
 import {
@@ -25,10 +37,14 @@ import {
   canNavigateToRulePage,
   canUnlockAgreement,
   createOrderCode,
+  DEFAULT_STORE_SCHEDULE,
+  evaluateStoreSchedule,
+  formatCloseTimeVi,
+  formatCountdownVi,
   validateCustomerInfo,
 } from './utils/orderLogic';
 
-const STORAGE_KEY = 'buri_tabadi_storefront_v9';
+const STORAGE_KEY = 'buri_tabadi_storefront_v10';
 
 interface PersistedState {
   settings: ShopSettings;
@@ -104,6 +120,68 @@ export default function App() {
   const [orderHistory, setOrderHistory] = useState<SubmittedOrder[]>(initial.orderHistory);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Firebase Auth (Admin) + Live Firestore Storefront Schedule
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [storeSchedule, setStoreSchedule] = useState<StoreSchedule>({
+    ...DEFAULT_STORE_SCHEDULE,
+    batchLabel: initial.settings.batchLabel,
+  });
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [adminPreviewBypass, setAdminPreviewBypass] = useState(false);
+
+  const scheduleStatus = useMemo(
+    () => evaluateStoreSchedule(storeSchedule, nowMs),
+    [storeSchedule, nowMs]
+  );
+
+  // Allow ?autostart=1 to keep open for automated verification, otherwise strictly enforce schedule
+  const effectiveStoreClosed = !isAutostart && !scheduleStatus.isOpen && !(isAdmin && adminPreviewBypass);
+
+  useEffect(() => {
+    const unsubAuth = subscribeAuth((user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setIsAdmin(false);
+        setAdminPreviewBypass(false);
+        return;
+      }
+      void verifyAdminUser(user)
+        .then((ok) => setIsAdmin(ok))
+        .catch(() => setIsAdmin(false));
+    });
+    return unsubAuth;
+  }, []);
+
+  useEffect(() => {
+    const unsubSchedule = subscribeStoreSchedule((remoteSchedule) => {
+      if (!remoteSchedule) return;
+      setStoreSchedule(remoteSchedule);
+      if (remoteSchedule.batchLabel) {
+        setSettings((prev) =>
+          prev.batchLabel === remoteSchedule.batchLabel
+            ? prev
+            : { ...prev, batchLabel: remoteSchedule.batchLabel }
+        );
+      }
+    });
+    return unsubSchedule;
+  }, []);
+
+  useEffect(() => {
+    if (storeSchedule.mode !== 'timed' || storeSchedule.closeAtMs <= 0) {
+      return;
+    }
+    setNowMs(Date.now());
+    const intervalId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [storeSchedule.mode, storeSchedule.closeAtMs]);
 
   const cartSummary = useMemo(
     () => calculateCartSummary(products, cart, settings.weightFeePerKg),
@@ -279,6 +357,60 @@ export default function App() {
     }
   };
 
+  const handleSignInAdmin = async () => {
+    try {
+      const user = await signInAdminWithGoogle();
+      const verified = await verifyAdminUser(user);
+      setIsAdmin(verified);
+      if (verified) {
+        showToast('Đăng nhập Admin thành công!');
+      } else {
+        showToast(`Tài khoản ${user.email || ''} không có quyền Admin.`);
+      }
+    } catch {
+      showToast('Chưa hoàn tất đăng nhập Google. Bạn thử lại nha.');
+    }
+  };
+
+  const handleSignOutAdmin = async () => {
+    try {
+      await signOutAdmin();
+      setIsAdmin(false);
+      setAdminPreviewBypass(false);
+      showToast('Đã đăng xuất tài khoản Admin.');
+    } catch {
+      showToast('Không thể đăng xuất lúc này.');
+    }
+  };
+
+  const handleSaveStoreSchedule = async (next: StoreSchedule): Promise<boolean> => {
+    setSavingSchedule(true);
+    try {
+      await saveStoreScheduleToFirestore(next);
+      setStoreSchedule(next);
+      setNowMs(Date.now());
+      if (next.mode !== 'manual_closed') {
+        setAdminPreviewBypass(false);
+      }
+      if (next.batchLabel && next.batchLabel !== settings.batchLabel) {
+        setSettings((prev) => ({ ...prev, batchLabel: next.batchLabel }));
+      }
+      if (next.mode === 'timed') {
+        showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(next.closeAtMs)}.`);
+      } else if (next.mode === 'manual_closed') {
+        showToast('Đã đóng web ngay lập tức cho tất cả khách hàng.');
+      } else {
+        showToast('Đã mở web không giới hạn thời gian.');
+      }
+      return true;
+    } catch {
+      showToast('Lưu thời gian mở web thất bại. Kiểm tra lại quyền tài khoản Admin nhé.');
+      return false;
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
   return (
     <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#FFF8FA] text-[#3B2118]">
       <TopBar
@@ -288,89 +420,140 @@ export default function App() {
         canAccessStep3={canAccessStep3}
         canAccessStep4={canAccessStep4 || Boolean(submittedOrder)}
         cartQty={cartSummary.totalQty}
+        isStoreClosed={effectiveStoreClosed}
+        isAdmin={isAdmin}
         onSelectStep={handleSelectStep}
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
+      {/* Admin Preview Strip (only visible to Admin while previewing a closed storefront) */}
+      {isAdmin && !scheduleStatus.isOpen && adminPreviewBypass && (
+        <div className="w-full bg-[#3B2118] text-white px-3 sm:px-6 py-2 text-xs font-semibold flex flex-wrap items-center justify-center gap-2.5">
+          <span>Chế độ xem trước của Admin (Khách bên ngoài đang thấy màn hình đóng web)</span>
+          <button
+            type="button"
+            onClick={() => setAdminPreviewBypass(false)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold cursor-pointer"
+          >
+            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Thoát xem trước</span>
+          </button>
+        </div>
+      )}
+
+      {/* Live Auto-Close Countdown Strip (when storefront is open with an active timer) */}
+      {!effectiveStoreClosed && scheduleStatus.reason === 'timed_open' && (
+        <div
+          data-testid="live-countdown-banner"
+          className="w-full bg-[#FFEFF4] border-b border-[#F5CBD8] px-3 sm:px-6 py-2 text-center"
+        >
+          <p className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-xs sm:text-sm font-bold text-[#3B2118] tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[#D43F6B]">
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+              <span>Đang mở nhận order</span>
+            </span>
+            <span aria-hidden="true" className="text-[#E2B5C3]">·</span>
+            <span>
+              Tự đóng sau:{' '}
+              <strong className="font-mono text-[#D43F6B]">
+                {formatCountdownVi(scheduleStatus.remainingMs)}
+              </strong>
+            </span>
+          </p>
+        </div>
+      )}
+
       <div className="flex-1 w-full min-w-0">
-        {step === 1 && (
-          <RulesStep
-            batchLabel={settings.batchLabel}
-            ruleDeck={ruleDeck}
-            ruleIndex={ruleIndex}
-            readRuleIndices={readRuleIndices}
-            onSelectRulePage={handleSelectRulePage}
-            onToggleRuleRead={handleToggleRuleRead}
-            onProceedToInfo={() => {
-              setStep(2);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+        {effectiveStoreClosed ? (
+          <ClosedStoreScreen
+            schedule={storeSchedule}
+            status={scheduleStatus}
+            isAdmin={isAdmin}
+            onOpenAdminSettings={() => setSettingsOpen(true)}
+            onToggleAdminPreview={() => setAdminPreviewBypass(true)}
           />
-        )}
+        ) : (
+          <>
+            {step === 1 && (
+              <RulesStep
+                batchLabel={settings.batchLabel}
+                ruleDeck={ruleDeck}
+                ruleIndex={ruleIndex}
+                readRuleIndices={readRuleIndices}
+                onSelectRulePage={handleSelectRulePage}
+                onToggleRuleRead={handleToggleRuleRead}
+                onProceedToInfo={() => {
+                  setStep(2);
+                  scrollToPageTop();
+                }}
+              />
+            )}
 
-        {step === 2 && (
-          <CustomerInfoStep
-            batchLabel={settings.batchLabel}
-            customer={customer}
-            onChangeCustomer={setCustomer}
-            onBackToRules={() => {
-              setStep(1);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onProceedToCatalog={() => {
-              setStep(3);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        )}
+            {step === 2 && (
+              <CustomerInfoStep
+                batchLabel={settings.batchLabel}
+                customer={customer}
+                onChangeCustomer={setCustomer}
+                onBackToRules={() => {
+                  setStep(1);
+                  scrollToPageTop();
+                }}
+                onProceedToCatalog={() => {
+                  setStep(3);
+                  scrollToPageTop();
+                }}
+              />
+            )}
 
-        {step === 3 && (
-          <CatalogStep
-            batchLabel={settings.batchLabel}
-            weightFeePerKg={settings.weightFeePerKg}
-            pageSize={settings.pageSize}
-            products={products}
-            cart={cart}
-            cartSummary={cartSummary}
-            onUpdateQty={handleUpdateQty}
-            onClearCart={handleClearCart}
-            onProceedToPayment={() => {
-              setStep(4);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBackToRules={() => {
-              setStep(1);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        )}
+            {step === 3 && (
+              <CatalogStep
+                batchLabel={settings.batchLabel}
+                weightFeePerKg={settings.weightFeePerKg}
+                pageSize={settings.pageSize}
+                products={products}
+                cart={cart}
+                cartSummary={cartSummary}
+                onUpdateQty={handleUpdateQty}
+                onClearCart={handleClearCart}
+                onProceedToPayment={() => {
+                  setStep(4);
+                  scrollToPageTop();
+                }}
+                onBackToRules={() => {
+                  setStep(1);
+                  scrollToPageTop();
+                }}
+              />
+            )}
 
-        {step === 4 && (
-          <PaymentStep
-            orderCode={orderCode}
-            customer={customer}
-            cartSummary={cartSummary}
-            settings={settings}
-            submittedOrder={submittedOrder}
-            onChangePaymentMode={handleChangePaymentMode}
-            onBackToCatalog={() => {
-              setStep(3);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBackToInfo={() => {
-              setStep(2);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onOrderConfirmed={handleOrderConfirmed}
-            onStartNewOrder={handleStartNewOrder}
-            onNotify={showToast}
-          />
+            {step === 4 && (
+              <PaymentStep
+                orderCode={orderCode}
+                customer={customer}
+                cartSummary={cartSummary}
+                settings={settings}
+                submittedOrder={submittedOrder}
+                onChangePaymentMode={handleChangePaymentMode}
+                onBackToCatalog={() => {
+                  setStep(3);
+                  scrollToPageTop();
+                }}
+                onBackToInfo={() => {
+                  setStep(2);
+                  scrollToPageTop();
+                }}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onOrderConfirmed={handleOrderConfirmed}
+                onStartNewOrder={handleStartNewOrder}
+                onNotify={showToast}
+              />
+            )}
+          </>
         )}
       </div>
 
       {/* Quiet Footer (hidden on Step 3 where sticky cart bar sits cleanly at bottom) */}
-      {step !== 3 && (
+      {(effectiveStoreClosed || step !== 3) && (
         <footer className="border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center flex items-center justify-center gap-2">
           <img
             src={BURI_LOGO_IMAGE}
@@ -388,6 +571,15 @@ export default function App() {
         ruleDeck={ruleDeck}
         productsCount={products.length}
         orderHistory={orderHistory}
+        storeSchedule={storeSchedule}
+        scheduleStatus={scheduleStatus}
+        authUser={authUser}
+        authReady={authReady}
+        isAdmin={isAdmin}
+        savingSchedule={savingSchedule}
+        onSignInAdmin={handleSignInAdmin}
+        onSignOutAdmin={handleSignOutAdmin}
+        onSaveStoreSchedule={handleSaveStoreSchedule}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={setSettings}
         onSaveRuleDeck={setRuleDeck}

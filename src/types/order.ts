@@ -4,6 +4,22 @@ export type PaymentGateMode = 'strict_manual' | 'webhook_auto';
 
 export type SortOption = 'default' | 'price_asc' | 'price_desc' | 'weight_desc' | 'weight_asc';
 
+export type StoreScheduleMode = 'always_open' | 'timed' | 'manual_closed';
+
+export interface StoreSchedule {
+  mode: StoreScheduleMode;
+  closeAtMs: number;
+  batchLabel: string;
+  closedMessage: string;
+  updatedBy?: string;
+}
+
+export interface StoreScheduleStatus {
+  isOpen: boolean;
+  reason: 'always_open' | 'timed_open' | 'expired' | 'manual_closed';
+  remainingMs: number;
+}
+
 export interface ProductItem {
   id: string;
   code: string;

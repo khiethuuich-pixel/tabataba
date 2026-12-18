@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "StoreScheduleConfig": {
+      "title": "StoreScheduleConfig",
+      "description": "Public storefront opening and auto-close timer configuration managed exclusively by the verified shop admin.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["always_open", "timed", "manual_closed"],
+          "maxLength": 20,
+          "description": "Current storefront availability mode."
+        },
+        "closeAtMs": {
+          "type": "number",
+          "description": "Epoch timestamp in milliseconds when the storefront automatically closes (0 when not timed)."
+        },
+        "batchLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Active pre-order batch title displayed on the countdown and closed screen."
+        },
+        "closedMessage": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Message shown to customers when the storefront is closed."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the verified admin who last updated the schedule."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last schedule update."
+        }
+      },
+      "required": ["mode", "closeAtMs", "batchLabel", "closedMessage", "updatedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin UID registry record.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16,
+          "description": "Admin role marker."
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreScheduleConfig" },
+      "description": "Singleton storefront schedule document at /storeConfig/schedule (public get, admin-only create/update)."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin UID documents (read-only self-check, no client writes)."
+    }
+  }
+}

@@ -1,14 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Check,
+  Clock,
   Code2,
   Copy,
   Database,
   ExternalLink,
   FileText,
+  Lock,
+  LogIn,
+  LogOut,
+  Power,
   RefreshCw,
   RotateCcw,
   Settings2,
+  ShieldCheck,
+  Unlock,
   X,
 } from 'lucide-react';
 import {
@@ -17,8 +25,22 @@ import {
   BURI_RULE_DECK,
   VIETNAM_BANKS,
 } from '../data/catalog';
-import type { ProductItem, RulePage, ShopSettings, SubmittedOrder } from '../types/order';
-import { formatVnd, parseCatalogImport } from '../utils/orderLogic';
+import type {
+  ProductItem,
+  RulePage,
+  ShopSettings,
+  StoreSchedule,
+  StoreScheduleStatus,
+  SubmittedOrder,
+} from '../types/order';
+import {
+  calculateCloseAtFromDuration,
+  DEFAULT_CLOSED_MESSAGE,
+  formatCloseTimeVi,
+  formatCountdownVi,
+  formatVnd,
+  parseCatalogImport,
+} from '../utils/orderLogic';
 
 interface SettingsModalProps {
   open: boolean;
@@ -26,6 +48,15 @@ interface SettingsModalProps {
   ruleDeck: RulePage[];
   productsCount: number;
   orderHistory: SubmittedOrder[];
+  storeSchedule: StoreSchedule;
+  scheduleStatus: StoreScheduleStatus;
+  authUser: User | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  savingSchedule: boolean;
+  onSignInAdmin: () => Promise<void>;
+  onSignOutAdmin: () => Promise<void>;
+  onSaveStoreSchedule: (next: StoreSchedule) => Promise<boolean>;
   onClose: () => void;
   onSaveSettings: (next: ShopSettings) => void;
   onSaveRuleDeck: (next: RulePage[]) => void;
@@ -33,7 +64,25 @@ interface SettingsModalProps {
   onNotify: (message: string) => void;
 }
 
-type ModalTab = 'connection' | 'rules' | 'catalog' | 'script';
+type ModalTab = 'schedule' | 'connection' | 'rules' | 'catalog' | 'script';
+
+const DURATION_PRESETS: { label: string; days: number; hours: number; minutes: number }[] = [
+  { label: '30 phút', days: 0, hours: 0, minutes: 30 },
+  { label: '2 tiếng', days: 0, hours: 2, minutes: 0 },
+  { label: '6 tiếng', days: 0, hours: 6, minutes: 0 },
+  { label: '12 tiếng', days: 0, hours: 12, minutes: 0 },
+  { label: '1 ngày', days: 1, hours: 0, minutes: 0 },
+  { label: '2 ngày', days: 2, hours: 0, minutes: 0 },
+  { label: '3 ngày', days: 3, hours: 0, minutes: 0 },
+  { label: '7 ngày', days: 7, hours: 0, minutes: 0 },
+];
+
+function toDatetimeLocalValue(epochMs: number): string {
+  if (!epochMs || epochMs <= 0) return '';
+  const d = new Date(epochMs);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export function SettingsModal({
   open,
@@ -41,13 +90,22 @@ export function SettingsModal({
   ruleDeck,
   productsCount,
   orderHistory,
+  storeSchedule,
+  scheduleStatus,
+  authUser,
+  authReady,
+  isAdmin,
+  savingSchedule,
+  onSignInAdmin,
+  onSignOutAdmin,
+  onSaveStoreSchedule,
   onClose,
   onSaveSettings,
   onSaveRuleDeck,
   onReplaceCatalog,
   onNotify,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<ModalTab>('connection');
+  const [activeTab, setActiveTab] = useState<ModalTab>('schedule');
   const [draft, setDraft] = useState<ShopSettings>(settings);
   const [draftRules, setDraftRules] = useState<RulePage[]>(ruleDeck);
   const [editingRuleIdx, setEditingRuleIdx] = useState(0);
@@ -57,7 +115,104 @@ export function SettingsModal({
   const [syncingSheet, setSyncingSheet] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
 
+  // Storefront opening timer draft fields
+  const [durationDays, setDurationDays] = useState<number>(2);
+  const [durationHours, setDurationHours] = useState<number>(0);
+  const [durationMinutes, setDurationMinutes] = useState<number>(0);
+  const [exactCloseInput, setExactCloseInput] = useState<string>(() =>
+    toDatetimeLocalValue(storeSchedule.closeAtMs)
+  );
+  const [scheduleBatchLabel, setScheduleBatchLabel] = useState<string>(
+    storeSchedule.batchLabel || settings.batchLabel
+  );
+  const [closedMessageDraft, setClosedMessageDraft] = useState<string>(
+    storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE
+  );
+  const [authBusy, setAuthBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft(settings);
+    setScheduleBatchLabel(storeSchedule.batchLabel || settings.batchLabel);
+    setClosedMessageDraft(storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE);
+    setExactCloseInput(
+      toDatetimeLocalValue(
+        storeSchedule.closeAtMs > Date.now()
+          ? storeSchedule.closeAtMs
+          : Date.now() + 2 * 24 * 60 * 60 * 1000
+      )
+    );
+  }, [open, settings, storeSchedule]);
+
   if (!open) return null;
+
+  const previewCloseAtMs = calculateCloseAtFromDuration(
+    Date.now(),
+    durationDays,
+    durationHours,
+    durationMinutes
+  );
+  const hasValidDuration = durationDays > 0 || durationHours > 0 || durationMinutes > 0;
+
+  const handleApplyDurationTimer = async () => {
+    if (!hasValidDuration) {
+      onNotify('Bạn nhập ít nhất 1 phút thời gian mở web nha.');
+      return;
+    }
+    const closeAtMs = calculateCloseAtFromDuration(
+      Date.now(),
+      durationDays,
+      durationHours,
+      durationMinutes
+    );
+    await onSaveStoreSchedule({
+      mode: 'timed',
+      closeAtMs,
+      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
+      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
+    });
+  };
+
+  const handleApplyExactCloseTime = async () => {
+    const parsedMs = new Date(exactCloseInput).getTime();
+    if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
+      onNotify('Thời điểm đóng web phải lớn hơn thời gian hiện tại nha.');
+      return;
+    }
+    await onSaveStoreSchedule({
+      mode: 'timed',
+      closeAtMs: parsedMs,
+      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
+      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
+    });
+  };
+
+  const handleManualCloseNow = async () => {
+    await onSaveStoreSchedule({
+      mode: 'manual_closed',
+      closeAtMs: 0,
+      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
+      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
+    });
+  };
+
+  const handleOpenAlways = async () => {
+    await onSaveStoreSchedule({
+      mode: 'always_open',
+      closeAtMs: 0,
+      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
+      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
+    });
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthBusy(true);
+    try {
+      await onSignInAdmin();
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const sheetOpenUrl = draft.sheetId
     ? `https://docs.google.com/spreadsheets/d/${draft.sheetId.trim()}/edit`
@@ -125,9 +280,9 @@ export function SettingsModal({
   };
 
   const handleResetDefaultCatalog = () => {
-    onReplaceCatalog(AI_CHI_YU_YUAN_NIE_CATALOG, 'Ai Chi Yu Yuan Nie');
-    setDraft((prev) => ({ ...prev, batchLabel: 'Ai Chi Yu Yuan Nie', sheetTab: 'Ai Chi Yu Yuan Nie' }));
-    onNotify('Đã khôi phục đầy đủ 58 mẫu Ai Chi Yu Yuan Nie.');
+    onReplaceCatalog(AI_CHI_YU_YUAN_NIE_CATALOG, 'Ăn Khoai Môn');
+    setDraft((prev) => ({ ...prev, batchLabel: 'Ăn Khoai Môn', sheetTab: 'Ăn Khoai Môn' }));
+    onNotify('Đã khôi phục đầy đủ 58 mẫu Ăn Khoai Môn.');
   };
 
   const handleCopyScript = async () => {
@@ -148,7 +303,7 @@ export function SettingsModal({
       aria-modal="true"
       aria-label="Cài đặt Shop và Google Sheet"
     >
-      <div className="w-full max-w-3xl max-h-[90dvh] bg-white border-2 border-[#F5CBD8] shadow-[0_6px_0_#FCE3EB] rounded-3xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[90dvh] bg-white border-2 border-[#F5CBD8] shadow-[0_6px_0_#FCE3EB] rounded-3xl flex flex-col overflow-hidden">
         {/* Modal Header */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -156,7 +311,7 @@ export function SettingsModal({
               Cài đặt Buri Tabadi & Google Sheet
             </h2>
             <p className="text-xs text-[#7A554A]">
-              Kết nối file Buri Tabadi - Order, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng
+              Hẹn giờ mở/đóng web, kết nối Google Sheet, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng
             </p>
           </div>
           <button
@@ -170,7 +325,20 @@ export function SettingsModal({
         </div>
 
         {/* Modal Tabs */}
-        <div className="px-4 sm:px-6 pt-3 border-b border-[#F5CBD8] flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar bg-white">
+        <div className="px-4 sm:px-6 pt-3 border-b border-[#F5CBD8] flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar bg-white">
+          <button
+            type="button"
+            onClick={() => setActiveTab('schedule')}
+            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'schedule'
+                ? 'border-[#D43F6B] text-[#D43F6B]'
+                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+            }`}
+          >
+            <Clock className="w-4 h-4" aria-hidden="true" />
+            <span>Hẹn giờ mở web</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('connection')}
@@ -225,7 +393,306 @@ export function SettingsModal({
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          {activeTab === 'schedule' && (
+            <div className="space-y-5">
+              {/* Live Storefront Status Banner */}
+              <div
+                className={`rounded-2xl border-2 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  scheduleStatus.isOpen
+                    ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
+                    : 'bg-[#FFF0F5] border-[#F5B5C9] text-[#A62B50]'
+                }`}
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-wide inline-flex items-center gap-1.5">
+                    {scheduleStatus.isOpen ? (
+                      <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>
+                      {scheduleStatus.reason === 'timed_open'
+                        ? 'Web đang mở (có hẹn giờ tự đóng)'
+                        : scheduleStatus.reason === 'always_open'
+                          ? 'Web đang mở không giới hạn'
+                          : scheduleStatus.reason === 'expired'
+                            ? 'Web đã tự động đóng (hết giờ)'
+                            : 'Web đang đóng thủ công'}
+                    </span>
+                  </p>
+                  {scheduleStatus.reason === 'timed_open' && (
+                    <p className="text-sm font-bold tabular-nums">
+                      Còn lại: <span className="font-mono">{formatCountdownVi(scheduleStatus.remainingMs)}</span>{' '}
+                      <span className="font-normal text-xs opacity-85">
+                        (Đóng lúc {formatCloseTimeVi(storeSchedule.closeAtMs)})
+                      </span>
+                    </p>
+                  )}
+                  {scheduleStatus.reason === 'expired' && storeSchedule.closeAtMs > 0 && (
+                    <p className="text-xs opacity-90">
+                      Đã chốt sổ tự động lúc {formatCloseTimeVi(storeSchedule.closeAtMs)}
+                    </p>
+                  )}
+                </div>
+
+                {authUser && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs font-semibold truncate max-w-[180px]">
+                      {authUser.email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void onSignOutAdmin()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-white/80 hover:bg-white border border-current/20 rounded-xl cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Thoát</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Admin Authentication Gate */}
+              {!authReady ? (
+                <div className="rounded-2xl border border-[#F5CBD8] bg-[#FFF8FA] p-6 text-center text-sm text-[#7A554A]">
+                  Đang kiểm tra trạng thái đăng nhập Admin...
+                </div>
+              ) : !authUser ? (
+                <div className="rounded-2xl border-2 border-dashed border-[#F79AB3] bg-[#FFF8FA] p-5 sm:p-6 text-center space-y-3.5">
+                  <div className="mx-auto w-11 h-11 rounded-2xl bg-[#FFEFF4] border border-[#F5C5D4] text-[#D43F6B] flex items-center justify-center">
+                    <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1 max-w-md mx-auto">
+                    <h3 className="font-display text-lg font-bold text-[#3B2118]">
+                      Đăng nhập chủ shop (Admin)
+                    </h3>
+                    <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
+                      Đăng nhập bằng tài khoản Google chủ sở hữu web để chỉnh thời gian mở/đóng cho từng đợt order. Khi bạn lưu, tất cả khách vào web sẽ tự động cập nhật ngay lập tức.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-60 rounded-2xl transition-all cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    <span>{authBusy ? 'Đang mở đăng nhập Google...' : 'Đăng nhập Google Admin'}</span>
+                  </button>
+                </div>
+              ) : !isAdmin ? (
+                <div className="rounded-2xl border-2 border-[#F5C6C6] bg-[#FEF2F2] p-5 text-center space-y-3">
+                  <p className="text-sm font-bold text-[#991B1B]">
+                    Tài khoản {authUser.email} không có quyền Admin
+                  </p>
+                  <p className="text-xs text-[#7F1D1D]">
+                    Chỉ tài khoản Google chủ sở hữu web mới được phép thay đổi thời gian mở/đóng web.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void onSignOutAdmin()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#991B1B] bg-white border border-[#F5C6C6] hover:bg-[#FEE2E2] rounded-xl cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Đăng xuất & đổi tài khoản</span>
+                  </button>
+                </div>
+              ) : (
+                /* Verified Admin Schedule Controls */
+                <div className="space-y-5">
+                  {/* 1. Quick Duration Presets + Custom Days/Hours/Minutes */}
+                  <div className="rounded-2xl border-2 border-[#F5CBD8] bg-[#FFFBFD] p-4 sm:p-5 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#3B2118]">
+                        1. Đặt thời gian mở web từ bây giờ (hết giờ tự đóng)
+                      </h3>
+                      <p className="text-xs text-[#7A554A] mt-0.5">
+                        Chọn nhanh mốc thời gian hoặc tự điền số ngày, giờ, phút cho đợt order này.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {DURATION_PRESETS.map((preset) => {
+                        const selected =
+                          durationDays === preset.days &&
+                          durationHours === preset.hours &&
+                          durationMinutes === preset.minutes;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              setDurationDays(preset.days);
+                              setDurationHours(preset.hours);
+                              setDurationMinutes(preset.minutes);
+                            }}
+                            className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[#D43F6B] text-white border-[#D43F6B]'
+                                : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                      <div>
+                        <label htmlFor="timer-days" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                          Số ngày
+                        </label>
+                        <input
+                          id="timer-days"
+                          type="number"
+                          min={0}
+                          max={365}
+                          value={durationDays}
+                          onChange={(e) => setDurationDays(Math.max(0, Number(e.target.value) || 0))}
+                          className="w-full px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="timer-hours" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                          Số giờ
+                        </label>
+                        <input
+                          id="timer-hours"
+                          type="number"
+                          min={0}
+                          max={23}
+                          value={durationHours}
+                          onChange={(e) => setDurationHours(Math.max(0, Number(e.target.value) || 0))}
+                          className="w-full px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="timer-minutes" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                          Số phút
+                        </label>
+                        <input
+                          id="timer-minutes"
+                          type="number"
+                          min={0}
+                          max={59}
+                          value={durationMinutes}
+                          onChange={(e) => setDurationMinutes(Math.max(0, Number(e.target.value) || 0))}
+                          className="w-full px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                      <p className="text-xs text-[#5C3B31] tabular-nums">
+                        {hasValidDuration ? (
+                          <>
+                            Dự kiến tự đóng lúc:{' '}
+                            <strong className="text-[#D43F6B] font-mono">
+                              {formatCloseTimeVi(previewCloseAtMs)}
+                            </strong>
+                          </>
+                        ) : (
+                          <span className="text-[#C82838] font-semibold">
+                            Hãy nhập ít nhất 1 phút để hẹn giờ tự đóng.
+                          </span>
+                        )}
+                      </p>
+
+                      <button
+                        type="button"
+                        disabled={!hasValidDuration || savingSchedule}
+                        onClick={() => void handleApplyDurationTimer()}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-50 disabled:shadow-none rounded-2xl transition-all whitespace-nowrap cursor-pointer"
+                      >
+                        <Clock className="w-4 h-4" aria-hidden="true" />
+                        <span>{savingSchedule ? 'Đang lưu...' : 'Áp dụng & Mở web'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 2. Exact Closing Date & Time Picker */}
+                  <div className="rounded-2xl border border-[#F5CBD8] bg-[#FFF8FA] p-4 space-y-3">
+                    <h3 className="text-sm font-bold text-[#3B2118]">
+                      2. Hoặc chọn chính xác ngày giờ đóng web
+                    </h3>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      <input
+                        type="datetime-local"
+                        aria-label="Chọn ngày giờ đóng web cố định"
+                        value={exactCloseInput}
+                        onChange={(e) => setExactCloseInput(e.target.value)}
+                        className="flex-1 min-w-0 px-3 py-2 text-base sm:text-sm font-mono bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingSchedule || !exactCloseInput}
+                        onClick={() => void handleApplyExactCloseTime()}
+                        className="px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-50 rounded-xl whitespace-nowrap cursor-pointer"
+                      >
+                        Đặt giờ đóng này
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 3. Batch Name & Custom Closed Notice */}
+                  <div className="space-y-3">
+                    <div>
+                      <label htmlFor="schedule-batch-label" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                        Tên đợt order hiển thị trên đồng hồ & trang đóng web
+                      </label>
+                      <input
+                        id="schedule-batch-label"
+                        type="text"
+                        maxLength={120}
+                        value={scheduleBatchLabel}
+                        onChange={(e) => setScheduleBatchLabel(e.target.value)}
+                        className="w-full px-3 py-2 text-base sm:text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="schedule-closed-msg" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                        Lời nhắn hiển thị cho khách khi web đóng (tối đa 500 ký tự)
+                      </label>
+                      <textarea
+                        id="schedule-closed-msg"
+                        rows={2}
+                        maxLength={500}
+                        value={closedMessageDraft}
+                        onChange={(e) => setClosedMessageDraft(e.target.value)}
+                        className="w-full px-3 py-2 text-base sm:text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 4. Instant Close / Always Open Quick Controls */}
+                  <div className="pt-3 border-t border-dashed border-[#F5CBD8] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      disabled={savingSchedule}
+                      onClick={() => void handleManualCloseNow()}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#C82838] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#F5C6C6] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
+                    >
+                      <Power className="w-4 h-4" aria-hidden="true" />
+                      <span>Đóng web ngay lập tức</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingSchedule}
+                      onClick={() => void handleOpenAlways()}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#145C39] bg-[#EEF9F3] hover:bg-[#DCF4E7] border border-[#BFE6D0] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
+                    >
+                      <Unlock className="w-4 h-4" aria-hidden="true" />
+                      <span>Mở không giới hạn (tắt hẹn giờ)</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {activeTab === 'connection' && (
             <form id="settings-form" onSubmit={handleSave} className="space-y-6">
               {/* Google Sheet Section */}
@@ -267,7 +734,7 @@ export function SettingsModal({
                       type="text"
                       value={draft.sheetTab}
                       onChange={(e) => setDraft({ ...draft, sheetTab: e.target.value })}
-                      placeholder="VD: Ai Chi Yu Yuan Nie hoặc Pangyaya đợt 2"
+                      placeholder="VD: Ăn Khoai Môn hoặc Pangyaya đợt 2"
                       className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
@@ -580,7 +1047,7 @@ export function SettingsModal({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Khôi phục 58 mẫu Ai Chi Yu Yuan Nie</span>
+                    <span>Khôi phục 58 mẫu Ăn Khoai Môn</span>
                   </button>
 
                   <button
