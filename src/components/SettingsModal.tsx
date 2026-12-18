@@ -567,6 +567,9 @@ export function SettingsModal({
                         id="admin-login-id"
                         type="text"
                         autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         value={loginUsername}
                         onChange={(e) => setLoginUsername(e.target.value)}
                         placeholder="VD: immdin"
@@ -583,6 +586,9 @@ export function SettingsModal({
                           id="admin-login-pass"
                           type={showPassword ? 'text' : 'password'}
                           autoComplete={adminAuthMode === 'needs_claim' ? 'new-password' : 'current-password'}
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
                           placeholder="Nhập mật khẩu Admin"
@@ -626,18 +632,13 @@ export function SettingsModal({
                             : 'Đăng nhập Admin'}
                       </span>
                     </button>
-                  </form>
 
-                  <div className="max-w-sm mx-auto pt-3 border-t border-dashed border-[#F3C0D0] text-center">
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={() => void handleGoogleSignIn()}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-white hover:bg-[#FFEFF4] border border-[#F3C0D0] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
-                    >
-                      <span>Hoặc đăng nhập bằng Google</span>
-                    </button>
-                  </div>
+                    {adminAuthMode === 'env_configured' && (
+                      <p className="text-[11px] text-center text-[#7A554A]">
+                        Đang dùng tài khoản Admin đã lưu trong mục Secrets.
+                      </p>
+                    )}
+                  </form>
                 </div>
               ) : (
                 /* Verified Admin Schedule Controls */

@@ -74,6 +74,9 @@ export async function claimAdminAccount(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
+  if (res.status === 409) {
+    return loginAdminWithPassword(username, password);
+  }
   const data = await parseJsonSafe(res);
   if (!res.ok || typeof data.token !== 'string' || typeof data.username !== 'string') {
     throw new Error(String(data.error || 'Không thể tạo tài khoản Admin lúc này.'));

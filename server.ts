@@ -35,7 +35,7 @@ const revokedTokens = new Set<string>();
 
 // Simple per-IP brute-force protection for login/claim endpoints
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
-const MAX_LOGIN_ATTEMPTS = 15;
+const MAX_LOGIN_ATTEMPTS = 30;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 interface StoredAdminCredential {
@@ -116,12 +116,24 @@ function writeStoreState(next: StoredServerState) {
   fs.renameSync(tmpFile, STORE_STATE_FILE);
 }
 
+function normalizeEnvValue(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function getEnvAdminConfig(): { configured: boolean; username: string; password: string } {
-  const envPass = (process.env.ADMIN_PASSWORD || '').trim();
-  const envUser = (process.env.ADMIN_USERNAME || 'immdin').trim();
+  const envPass = normalizeEnvValue(process.env.ADMIN_PASSWORD);
+  const envUser = normalizeEnvValue(process.env.ADMIN_USERNAME) || 'immdin';
   return {
     configured: envPass.length > 0,
-    username: envUser || 'immdin',
+    username: envUser,
     password: envPass,
   };
 }
@@ -204,14 +216,17 @@ async function startServer() {
 
   // ==================== ONE-TIME FIRST-RUN ADMIN CLAIM ====================
   app.post('/api/admin/claim', (req, res) => {
-    if (!checkRateLimit(req)) {
-      res.status(429).json({ error: 'Thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.' });
+    const envCfg = getEnvAdminConfig();
+    if (envCfg.configured || readClaimedAdmin()) {
+      res.status(409).json({
+        error: 'Tài khoản Admin đã được thiết lập trước đó. Vui lòng đăng nhập.',
+        code: 'ALREADY_CONFIGURED',
+      });
       return;
     }
 
-    const envCfg = getEnvAdminConfig();
-    if (envCfg.configured || readClaimedAdmin()) {
-      res.status(409).json({ error: 'Tài khoản Admin đã được thiết lập trước đó. Vui lòng đăng nhập.' });
+    if (!checkRateLimit(req)) {
+      res.status(429).json({ error: 'Thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.' });
       return;
     }
 
@@ -228,7 +243,10 @@ async function startServer() {
       claimedAt: Date.now(),
     });
     if (!created) {
-      res.status(409).json({ error: 'Tài khoản Admin đã được thiết lập trước đó. Vui lòng đăng nhập.' });
+      res.status(409).json({
+        error: 'Tài khoản Admin đã được thiết lập trước đó. Vui lòng đăng nhập.',
+        code: 'ALREADY_CONFIGURED',
+      });
       return;
     }
 
@@ -247,18 +265,21 @@ async function startServer() {
       return;
     }
 
-    const validation = validateAdminCredentialsInput(req.body?.username, req.body?.password);
-    if (!validation.ok) {
-      res.status(400).json({ error: 'Sai ID hoặc mật khẩu Admin.' });
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!rawUsername || !rawPassword || rawUsername.length > 64 || rawPassword.length > 128) {
+      res.status(400).json({ error: 'Vui lòng nhập đầy đủ ID và mật khẩu Admin.' });
       return;
     }
 
     const envCfg = getEnvAdminConfig();
     if (envCfg.configured) {
-      const userOk = safeStringEqual(validation.username.toLowerCase(), envCfg.username.toLowerCase());
-      const passOk = safeStringEqual(validation.password, envCfg.password);
+      const userOk = safeStringEqual(rawUsername.toLowerCase(), envCfg.username.toLowerCase());
+      const passOk =
+        safeStringEqual(rawPassword, envCfg.password) ||
+        safeStringEqual(rawPassword.trim(), envCfg.password);
       if (!userOk || !passOk) {
-        res.status(401).json({ error: 'Sai ID hoặc mật khẩu Admin.' });
+        res.status(401).json({ error: 'Sai ID hoặc mật khẩu Admin. Hãy kiểm tra lại chữ hoa/thường và dấu chấm nha.' });
         return;
       }
       resetRateLimit(req);
@@ -276,10 +297,12 @@ async function startServer() {
       return;
     }
 
-    const userOk = safeStringEqual(validation.username.toLowerCase(), claimed.username.toLowerCase());
-    const passOk = verifyPassword(validation.password, claimed.passwordHash);
+    const userOk = safeStringEqual(rawUsername.toLowerCase(), claimed.username.toLowerCase());
+    const passOk =
+      verifyPassword(rawPassword, claimed.passwordHash) ||
+      verifyPassword(rawPassword.trim(), claimed.passwordHash);
     if (!userOk || !passOk) {
-      res.status(401).json({ error: 'Sai ID hoặc mật khẩu Admin.' });
+      res.status(401).json({ error: 'Sai ID hoặc mật khẩu Admin. Hãy kiểm tra lại chữ hoa/thường và dấu chấm nha.' });
       return;
     }
 

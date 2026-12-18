@@ -185,10 +185,10 @@ export default function App() {
   // Allow ?autostart=1 to keep open for automated verification, otherwise strictly enforce schedule
   const effectiveStoreClosed = !isAutostart && !scheduleStatus.isOpen && !(isAdmin && adminPreviewBypass);
 
-  // Sync Admin ID+Password auth status from server on mount
+  // Sync Admin ID+Password auth status from server on mount and whenever Admin modal opens
   useEffect(() => {
     let active = true;
-    void fetchAdminStatus(null).then((status) => {
+    void fetchAdminStatus(adminToken).then((status) => {
       if (!active) return;
       setAdminAuthMode(status ? status.mode : 'claimed');
       setAuthReady(true);
@@ -196,7 +196,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [settingsOpen, adminToken]);
 
   // Poll public server store state (schedule + active catalog) for live multi-device sync
   useEffect(() => {
