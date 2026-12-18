@@ -1,0 +1,188 @@
+import type { SavedBrandCatalog, StoreSchedule } from '../types/order';
+
+export type AdminAuthMode = 'loading' | 'needs_claim' | 'claimed' | 'env_configured';
+
+export interface AdminStatusResponse {
+  mode: 'needs_claim' | 'claimed' | 'env_configured';
+  authenticated: boolean;
+  username: string | null;
+}
+
+export interface StoreStateResponse {
+  schedule: StoreSchedule | null;
+  activeCatalog: SavedBrandCatalog | null;
+}
+
+function authHeaders(token: string | null): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchStoreState(): Promise<StoreStateResponse | null> {
+  try {
+    const res = await fetch('/api/store/state', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await parseJsonSafe(res);
+    return {
+      schedule: (data.schedule as StoreSchedule | null) || null,
+      activeCatalog: (data.activeCatalog as SavedBrandCatalog | null) || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminStatus(token: string | null): Promise<AdminStatusResponse | null> {
+  try {
+    const res = await fetch('/api/admin/status', {
+      cache: 'no-store',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) return null;
+    const data = await parseJsonSafe(res);
+    const mode =
+      data.mode === 'env_configured' || data.mode === 'claimed' || data.mode === 'needs_claim'
+        ? data.mode
+        : 'needs_claim';
+    return {
+      mode,
+      authenticated: Boolean(data.authenticated),
+      username: typeof data.username === 'string' ? data.username : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function claimAdminAccount(
+  username: string,
+  password: string
+): Promise<{ token: string; username: string }> {
+  const res = await fetch('/api/admin/claim', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || typeof data.token !== 'string' || typeof data.username !== 'string') {
+    throw new Error(String(data.error || 'Không thể tạo tài khoản Admin lúc này.'));
+  }
+  return { token: data.token, username: data.username };
+}
+
+export async function loginAdminWithPassword(
+  username: string,
+  password: string
+): Promise<{ token: string; username: string }> {
+  const res = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || typeof data.token !== 'string' || typeof data.username !== 'string') {
+    throw new Error(String(data.error || 'Sai ID hoặc mật khẩu Admin.'));
+  }
+  return { token: data.token, username: data.username };
+}
+
+export async function logoutAdminSession(token: string | null): Promise<void> {
+  if (!token) return;
+  try {
+    await fetch('/api/admin/logout', {
+      method: 'POST',
+      headers: authHeaders(token),
+    });
+  } catch {
+    // Clear client session memory even if network fails
+  }
+}
+
+export async function saveScheduleViaApi(
+  token: string,
+  schedule: StoreSchedule
+): Promise<StoreSchedule> {
+  const res = await fetch('/api/admin/schedule', {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify(schedule),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data.schedule) {
+    throw new Error(String(data.error || 'Không thể lưu lịch mở web.'));
+  }
+  return data.schedule as StoreSchedule;
+}
+
+export async function fetchBrandLibraryViaApi(token: string): Promise<SavedBrandCatalog[]> {
+  const res = await fetch('/api/admin/library', {
+    cache: 'no-store',
+    headers: authHeaders(token),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !Array.isArray(data.brands)) {
+    throw new Error(String(data.error || 'Không thể tải thư viện hãng.'));
+  }
+  return data.brands as SavedBrandCatalog[];
+}
+
+export async function saveBrandViaApi(
+  token: string,
+  brand: SavedBrandCatalog
+): Promise<SavedBrandCatalog[]> {
+  const res = await fetch('/api/admin/library', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(brand),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !Array.isArray(data.brands)) {
+    throw new Error(String(data.error || 'Không thể lưu hãng vào thư viện.'));
+  }
+  return data.brands as SavedBrandCatalog[];
+}
+
+export async function publishActiveCatalogViaApi(
+  token: string,
+  brand: SavedBrandCatalog
+): Promise<{ activeCatalog: SavedBrandCatalog; brands: SavedBrandCatalog[] }> {
+  const res = await fetch('/api/admin/active-catalog', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify(brand),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data.activeCatalog || !Array.isArray(data.brands)) {
+    throw new Error(String(data.error || 'Không thể mở bán hãng này lúc này.'));
+  }
+  return {
+    activeCatalog: data.activeCatalog as SavedBrandCatalog,
+    brands: data.brands as SavedBrandCatalog[],
+  };
+}
+
+export async function deleteBrandViaApi(
+  token: string,
+  brandId: string
+): Promise<SavedBrandCatalog[]> {
+  const res = await fetch(`/api/admin/library/${encodeURIComponent(brandId)}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !Array.isArray(data.brands)) {
+    throw new Error(String(data.error || 'Không thể xóa hãng khỏi thư viện.'));
+  }
+  return data.brands as SavedBrandCatalog[];
+}

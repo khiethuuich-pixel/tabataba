@@ -9,6 +9,19 @@ import { RulesStep } from './components/RulesStep';
 import { SettingsModal } from './components/SettingsModal';
 import { TopBar } from './components/TopBar';
 import {
+  claimAdminAccount,
+  deleteBrandViaApi,
+  fetchAdminStatus,
+  fetchBrandLibraryViaApi,
+  fetchStoreState,
+  loginAdminWithPassword,
+  logoutAdminSession,
+  publishActiveCatalogViaApi,
+  saveBrandViaApi,
+  saveScheduleViaApi,
+  type AdminAuthMode,
+} from './api/adminApi';
+import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
   BUILT_IN_BRAND_LIBRARY,
   BURI_LOGO_IMAGE,
@@ -135,10 +148,17 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Firebase Auth (Admin) + Live Firestore Storefront Schedule
+  // Admin Auth (Server ID+Password Bearer session in memory ONLY + optional Google Auth)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [adminUsername, setAdminUsername] = useState<string | null>(null);
+  const [adminAuthMode, setAdminAuthMode] = useState<AdminAuthMode>('loading');
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isGoogleAdmin, setIsGoogleAdmin] = useState(false);
+
+  const isAdmin = Boolean(adminToken && adminUsername) || isGoogleAdmin;
+  const adminDisplayLabel = adminUsername ? `ID: ${adminUsername}` : authUser?.email || '';
+
   const [storeSchedule, setStoreSchedule] = useState<StoreSchedule>({
     ...DEFAULT_STORE_SCHEDULE,
     batchLabel: initial.settings.batchLabel,
@@ -165,19 +185,69 @@ export default function App() {
   // Allow ?autostart=1 to keep open for automated verification, otherwise strictly enforce schedule
   const effectiveStoreClosed = !isAutostart && !scheduleStatus.isOpen && !(isAdmin && adminPreviewBypass);
 
+  // Sync Admin ID+Password auth status from server on mount
+  useEffect(() => {
+    let active = true;
+    void fetchAdminStatus(null).then((status) => {
+      if (!active) return;
+      setAdminAuthMode(status ? status.mode : 'claimed');
+      setAuthReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Poll public server store state (schedule + active catalog) for live multi-device sync
+  useEffect(() => {
+    let active = true;
+    const syncServerStoreState = () => {
+      void fetchStoreState().then((state) => {
+        if (!active || !state) return;
+        if (state.schedule) {
+          setStoreSchedule(state.schedule);
+          if (state.schedule.batchLabel) {
+            setSettings((prev) =>
+              prev.batchLabel === state.schedule?.batchLabel
+                ? prev
+                : { ...prev, batchLabel: state.schedule!.batchLabel }
+            );
+          }
+        }
+        if (state.activeCatalog && state.activeCatalog.products.length > 0) {
+          setActiveBrandId(state.activeCatalog.brandId);
+          setProducts(state.activeCatalog.products);
+          setSettings((prev) => ({
+            ...prev,
+            batchLabel: state.activeCatalog!.brandName,
+            sheetTab: state.activeCatalog!.sheetTab || state.activeCatalog!.brandName,
+          }));
+        }
+      });
+    };
+
+    syncServerStoreState();
+    const intervalId = window.setInterval(syncServerStoreState, 15000);
+    window.addEventListener('focus', syncServerStoreState);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncServerStoreState);
+    };
+  }, []);
+
+  // Optional secondary Google Admin auth listener
   useEffect(() => {
     const unsubAuth = subscribeAuth((user) => {
       setAuthUser(user);
       setAuthReady(true);
       if (!user) {
-        setIsAdmin(false);
-        setAdminPreviewBypass(false);
-        setRemoteBrandLibrary([]);
+        setIsGoogleAdmin(false);
         return;
       }
       void verifyAdminUser(user)
-        .then((ok) => setIsAdmin(ok))
-        .catch(() => setIsAdmin(false));
+        .then((ok) => setIsGoogleAdmin(ok))
+        .catch(() => setIsGoogleAdmin(false));
     });
     return unsubAuth;
   }, []);
@@ -185,7 +255,9 @@ export default function App() {
   useEffect(() => {
     const unsubSchedule = subscribeStoreSchedule((remoteSchedule) => {
       if (!remoteSchedule) return;
-      setStoreSchedule(remoteSchedule);
+      setStoreSchedule((prev) =>
+        (remoteSchedule.updatedAtMs || 0) >= (prev.updatedAtMs || 0) ? remoteSchedule : prev
+      );
       if (remoteSchedule.batchLabel) {
         setSettings((prev) =>
           prev.batchLabel === remoteSchedule.batchLabel
@@ -214,13 +286,35 @@ export default function App() {
   useEffect(() => {
     if (!isAdmin) {
       setRemoteBrandLibrary([]);
+      setAdminPreviewBypass(false);
       return;
     }
-    const unsubLibrary = subscribeCatalogLibrary((brands) => {
-      setRemoteBrandLibrary(brands);
-    });
-    return unsubLibrary;
-  }, [isAdmin]);
+
+    let cancelled = false;
+    if (adminToken) {
+      void fetchBrandLibraryViaApi(adminToken)
+        .then((brands) => {
+          if (!cancelled) setRemoteBrandLibrary(brands);
+        })
+        .catch(() => {
+          // Keep existing library if transient error
+        });
+    }
+
+    if (isGoogleAdmin) {
+      const unsubLibrary = subscribeCatalogLibrary((brands) => {
+        if (!cancelled) setRemoteBrandLibrary(brands);
+      });
+      return () => {
+        cancelled = true;
+        unsubLibrary();
+      };
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, adminToken, isGoogleAdmin]);
 
   useEffect(() => {
     if (storeSchedule.mode !== 'timed' || storeSchedule.closeAtMs <= 0) {
@@ -408,37 +502,51 @@ export default function App() {
     if (newBatchLabel) {
       setSettings((prev) => ({ ...prev, batchLabel: label, sheetTab: label }));
     }
-    // If Admin is signed in, automatically archive & publish to Firestore for all devices
-    if (isAdmin && items.length > 0) {
-      void publishActiveCatalogFirestore({
-        brandId: nextBrandId,
-        brandName: label,
-        sheetTab: label,
-        itemCount: items.length,
-        products: items,
-      }).catch(() => {
-        // Local catalog still updated; toast error only on explicit library action
+    const brandPayload: SavedBrandCatalog = {
+      brandId: nextBrandId,
+      brandName: label,
+      sheetTab: label,
+      itemCount: items.length,
+      products: items,
+    };
+    if (adminToken && items.length > 0) {
+      void publishActiveCatalogViaApi(adminToken, brandPayload)
+        .then(({ brands }) => setRemoteBrandLibrary(brands))
+        .catch(() => {
+          // Local catalog still updated
+        });
+    }
+    if (isGoogleAdmin && items.length > 0) {
+      void publishActiveCatalogFirestore(brandPayload).catch(() => {
+        // Local catalog still updated
       });
     }
   };
 
   const handleSaveCurrentBrandToLibrary = async (brandNameInput?: string, sheetTabInput?: string): Promise<boolean> => {
     if (!isAdmin) {
-      showToast('Bạn cần đăng nhập Google Admin để lưu hãng vào thư viện cloud.');
+      showToast('Bạn cần đăng nhập Admin để lưu hãng vào thư viện.');
       return false;
     }
     const brandName = (brandNameInput || settings.batchLabel || 'Đợt mới').trim();
     const sheetTab = (sheetTabInput || settings.sheetTab || brandName).trim();
     const brandId = slugifyBrandId(brandName);
+    const payload: SavedBrandCatalog = {
+      brandId,
+      brandName,
+      sheetTab,
+      itemCount: products.length,
+      products,
+    };
     setSavingLibrary(true);
     try {
-      await saveBrandToLibraryFirestore({
-        brandId,
-        brandName,
-        sheetTab,
-        itemCount: products.length,
-        products,
-      });
+      if (adminToken) {
+        const updated = await saveBrandViaApi(adminToken, payload);
+        setRemoteBrandLibrary(updated);
+      }
+      if (isGoogleAdmin) {
+        await saveBrandToLibraryFirestore(payload);
+      }
       showToast(`Đã lưu hãng "${brandName}" (${products.length} mẫu) vào thư viện!`);
       return true;
     } catch {
@@ -467,11 +575,17 @@ export default function App() {
 
     setSavingLibrary(true);
     try {
-      await publishActiveCatalogFirestore(brand);
+      if (adminToken) {
+        const { brands } = await publishActiveCatalogViaApi(adminToken, brand);
+        setRemoteBrandLibrary(brands);
+      }
+      if (isGoogleAdmin) {
+        await publishActiveCatalogFirestore(brand);
+      }
       showToast(`Đã mở bán hãng "${brand.brandName}" (${brand.products.length} mẫu) cho toàn bộ khách!`);
       return true;
     } catch {
-      showToast('Không thể đồng bộ hãng lên cloud lúc này. Bạn thử lại nha.');
+      showToast('Không thể đồng bộ hãng lúc này. Bạn thử lại nha.');
       return false;
     } finally {
       setSavingLibrary(false);
@@ -480,12 +594,18 @@ export default function App() {
 
   const handleDeleteBrandFromLibrary = async (brand: SavedBrandCatalog): Promise<boolean> => {
     if (!isAdmin) {
-      showToast('Bạn cần đăng nhập Google Admin để xóa hãng khỏi thư viện.');
+      showToast('Bạn cần đăng nhập Admin để xóa hãng khỏi thư viện.');
       return false;
     }
     setSavingLibrary(true);
     try {
-      await deleteBrandFromLibraryFirestore(brand.brandId);
+      if (adminToken) {
+        const updated = await deleteBrandViaApi(adminToken, brand.brandId);
+        setRemoteBrandLibrary(updated);
+      }
+      if (isGoogleAdmin) {
+        await deleteBrandFromLibraryFirestore(brand.brandId);
+      }
       showToast(`Đã xóa "${brand.brandName}" khỏi thư viện.`);
       return true;
     } catch {
@@ -496,54 +616,94 @@ export default function App() {
     }
   };
 
+  const handleClaimAdmin = async (username: string, password: string): Promise<void> => {
+    const result = await claimAdminAccount(username, password);
+    setAdminToken(result.token);
+    setAdminUsername(result.username);
+    setAdminAuthMode('claimed');
+    showToast(`Đã thiết lập & đăng nhập Admin (${result.username}) thành công!`);
+  };
+
+  const handleLoginAdminWithPassword = async (username: string, password: string): Promise<void> => {
+    const result = await loginAdminWithPassword(username, password);
+    setAdminToken(result.token);
+    setAdminUsername(result.username);
+    showToast(`Đăng nhập Admin (${result.username}) thành công!`);
+  };
+
   const handleSignInAdmin = async () => {
     try {
       const user = await signInAdminWithGoogle();
       const verified = await verifyAdminUser(user);
-      setIsAdmin(verified);
+      setIsGoogleAdmin(verified);
       if (verified) {
-        showToast('Đăng nhập Admin thành công!');
+        showToast('Đăng nhập Google Admin thành công!');
       } else {
         showToast(`Tài khoản ${user.email || ''} không có quyền Admin.`);
       }
     } catch {
-      showToast('Chưa hoàn tất đăng nhập Google. Bạn thử lại nha.');
+      showToast('Trình duyệt đang chặn popup Google. Bạn đăng nhập bằng ID & mật khẩu ngay phía trên nha!');
     }
   };
 
   const handleSignOutAdmin = async () => {
     try {
-      await signOutAdmin();
-      setIsAdmin(false);
+      if (adminToken) {
+        await logoutAdminSession(adminToken);
+      }
+      if (authUser) {
+        await signOutAdmin();
+      }
+      setAdminToken(null);
+      setAdminUsername(null);
+      setIsGoogleAdmin(false);
       setAdminPreviewBypass(false);
       showToast('Đã đăng xuất tài khoản Admin.');
     } catch {
-      showToast('Không thể đăng xuất lúc này.');
+      setAdminToken(null);
+      setAdminUsername(null);
+      setIsGoogleAdmin(false);
+      setAdminPreviewBypass(false);
+      showToast('Đã đăng xuất tài khoản Admin.');
     }
   };
 
   const handleSaveStoreSchedule = async (next: StoreSchedule): Promise<boolean> => {
     setSavingSchedule(true);
     try {
-      await saveStoreScheduleToFirestore(next);
-      setStoreSchedule(next);
+      let savedSchedule: StoreSchedule = next;
+      if (adminToken) {
+        savedSchedule = await saveScheduleViaApi(adminToken, next);
+      }
+      if (isGoogleAdmin) {
+        await saveStoreScheduleToFirestore(next);
+      }
+      if (!adminToken && !isGoogleAdmin) {
+        throw new Error('Chưa đăng nhập Admin');
+      }
+      setStoreSchedule(savedSchedule);
       setNowMs(Date.now());
-      if (next.mode !== 'manual_closed') {
+      if (savedSchedule.mode !== 'manual_closed') {
         setAdminPreviewBypass(false);
       }
-      if (next.batchLabel && next.batchLabel !== settings.batchLabel) {
-        setSettings((prev) => ({ ...prev, batchLabel: next.batchLabel }));
+      if (savedSchedule.batchLabel && savedSchedule.batchLabel !== settings.batchLabel) {
+        setSettings((prev) => ({ ...prev, batchLabel: savedSchedule.batchLabel }));
       }
-      if (next.mode === 'timed') {
-        showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(next.closeAtMs)}.`);
-      } else if (next.mode === 'manual_closed') {
+      if (savedSchedule.mode === 'timed') {
+        showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(savedSchedule.closeAtMs)}.`);
+      } else if (savedSchedule.mode === 'manual_closed') {
         showToast('Đã đóng web ngay lập tức cho tất cả khách hàng.');
       } else {
         showToast('Đã mở web không giới hạn thời gian.');
       }
       return true;
-    } catch {
-      showToast('Lưu thời gian mở web thất bại. Kiểm tra lại quyền tài khoản Admin nhé.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('hết hạn')) {
+        setAdminToken(null);
+        setAdminUsername(null);
+      }
+      showToast(msg || 'Lưu thời gian mở web thất bại. Kiểm tra lại đăng nhập Admin nhé.');
       return false;
     } finally {
       setSavingSchedule(false);
@@ -715,6 +875,8 @@ export default function App() {
         authUser={authUser}
         authReady={authReady}
         isAdmin={isAdmin}
+        adminAuthMode={adminAuthMode}
+        adminDisplayLabel={adminDisplayLabel}
         savingSchedule={savingSchedule}
         brandLibrary={brandLibrary}
         activeBrandId={activeBrandId}
@@ -722,6 +884,8 @@ export default function App() {
         onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}
         onActivateBrandFromLibrary={handleActivateBrandFromLibrary}
         onDeleteBrandFromLibrary={handleDeleteBrandFromLibrary}
+        onClaimAdmin={handleClaimAdmin}
+        onLoginAdminWithPassword={handleLoginAdminWithPassword}
         onSignInAdmin={handleSignInAdmin}
         onSignOutAdmin={handleSignOutAdmin}
         onSaveStoreSchedule={handleSaveStoreSchedule}

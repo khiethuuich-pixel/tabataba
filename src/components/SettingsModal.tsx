@@ -6,10 +6,12 @@ import {
   Clock,
   Code2,
   Copy,
-  Database,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   FolderArchive,
+  KeyRound,
   Lock,
   LogIn,
   LogOut,
@@ -23,6 +25,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import type { AdminAuthMode } from '../api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
   BURI_APPS_SCRIPT_CODE,
@@ -58,6 +61,8 @@ interface SettingsModalProps {
   authUser: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  adminAuthMode: AdminAuthMode;
+  adminDisplayLabel: string;
   savingSchedule: boolean;
   brandLibrary: SavedBrandCatalog[];
   activeBrandId: string;
@@ -65,6 +70,8 @@ interface SettingsModalProps {
   onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
   onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
   onDeleteBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
+  onClaimAdmin: (username: string, password: string) => Promise<void>;
+  onLoginAdminWithPassword: (username: string, password: string) => Promise<void>;
   onSignInAdmin: () => Promise<void>;
   onSignOutAdmin: () => Promise<void>;
   onSaveStoreSchedule: (next: StoreSchedule) => Promise<boolean>;
@@ -106,6 +113,8 @@ export function SettingsModal({
   authUser,
   authReady,
   isAdmin,
+  adminAuthMode,
+  adminDisplayLabel,
   savingSchedule,
   brandLibrary,
   activeBrandId,
@@ -113,6 +122,8 @@ export function SettingsModal({
   onSaveCurrentBrandToLibrary,
   onActivateBrandFromLibrary,
   onDeleteBrandFromLibrary,
+  onClaimAdmin,
+  onLoginAdminWithPassword,
   onSignInAdmin,
   onSignOutAdmin,
   onSaveStoreSchedule,
@@ -147,10 +158,15 @@ export function SettingsModal({
     storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE
   );
   const [authBusy, setAuthBusy] = useState(false);
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setDraft(settings);
+    setLoginError('');
     setScheduleBatchLabel(storeSchedule.batchLabel || settings.batchLabel);
     setClosedMessageDraft(storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE);
     setExactCloseInput(
@@ -223,7 +239,32 @@ export function SettingsModal({
     });
   };
 
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    const user = loginUsername.trim();
+    const pass = loginPassword;
+    if (!user || !pass) {
+      setLoginError('Vui lòng nhập đầy đủ ID và mật khẩu Admin.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      if (adminAuthMode === 'needs_claim') {
+        await onClaimAdmin(user, pass);
+      } else {
+        await onLoginAdminWithPassword(user, pass);
+      }
+      setLoginPassword('');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Sai ID hoặc mật khẩu Admin.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
+    setLoginError('');
     setAuthBusy(true);
     try {
       await onSignInAdmin();
@@ -454,10 +495,10 @@ export function SettingsModal({
                   )}
                 </div>
 
-                {authUser && (
+                {isAdmin && (
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-xs font-semibold truncate max-w-[180px]">
-                      {authUser.email}
+                      {adminDisplayLabel}
                     </span>
                     <button
                       type="button"
@@ -471,50 +512,132 @@ export function SettingsModal({
                 )}
               </div>
 
-              {/* Admin Authentication Gate */}
-              {!authReady ? (
+              {/* Admin Authentication Gate (Zero-Popup ID & Password + Optional Google) */}
+              {!authReady && adminAuthMode === 'loading' ? (
                 <div className="rounded-2xl border border-[#F5CBD8] bg-[#FFF8FA] p-6 text-center text-sm text-[#7A554A]">
                   Đang kiểm tra trạng thái đăng nhập Admin...
                 </div>
-              ) : !authUser ? (
-                <div className="rounded-2xl border-2 border-dashed border-[#F79AB3] bg-[#FFF8FA] p-5 sm:p-6 text-center space-y-3.5">
-                  <div className="mx-auto w-11 h-11 rounded-2xl bg-[#FFEFF4] border border-[#F5C5D4] text-[#D43F6B] flex items-center justify-center">
-                    <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                  </div>
-                  <div className="space-y-1 max-w-md mx-auto">
+              ) : !isAdmin ? (
+                <div className="rounded-2xl border-2 border-dashed border-[#F79AB3] bg-[#FFF8FA] p-5 sm:p-6 space-y-5">
+                  <div className="text-center space-y-1.5 max-w-md mx-auto">
+                    <div className="mx-auto w-11 h-11 rounded-2xl bg-[#FFEFF4] border border-[#F5C5D4] text-[#D43F6B] flex items-center justify-center">
+                      {adminAuthMode === 'needs_claim' ? (
+                        <KeyRound className="w-5 h-5" aria-hidden="true" />
+                      ) : (
+                        <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                      )}
+                    </div>
                     <h3 className="font-display text-lg font-bold text-[#3B2118]">
-                      Đăng nhập chủ shop (Admin)
+                      {adminAuthMode === 'needs_claim'
+                        ? 'Thiết lập tài khoản Admin lần đầu'
+                        : 'Đăng nhập chủ shop (Admin)'}
                     </h3>
                     <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                      Đăng nhập bằng tài khoản Google chủ sở hữu web để chỉnh thời gian mở/đóng cho từng đợt order. Khi bạn lưu, tất cả khách vào web sẽ tự động cập nhật ngay lập tức.
+                      {adminAuthMode === 'needs_claim'
+                        ? 'Nhập ID và mật khẩu chủ shop bạn muốn dùng một lần duy nhất. Hệ thống sẽ mã hóa an toàn trên máy chủ và khóa form tạo mới ngay sau đó.'
+                        : 'Đăng nhập trực tiếp bằng ID và mật khẩu chủ shop — không cần mở popup Google, dùng mượt trên mọi điện thoại.'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={authBusy}
-                    onClick={() => void handleGoogleSignIn()}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-60 rounded-2xl transition-all cursor-pointer"
+
+                  {authUser && (
+                    <div className="max-w-sm mx-auto rounded-xl border border-[#F5C6C6] bg-[#FEF2F2] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#991B1B]">
+                      <span className="truncate">
+                        Gmail <strong>{authUser.email}</strong> không có quyền Admin.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void onSignOutAdmin()}
+                        className="shrink-0 font-bold underline cursor-pointer"
+                      >
+                        Thoát
+                      </button>
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={(e) => void handlePasswordSubmit(e)}
+                    className="max-w-sm mx-auto space-y-3.5"
+                    data-testid="admin-login-form"
                   >
-                    <LogIn className="w-4 h-4" aria-hidden="true" />
-                    <span>{authBusy ? 'Đang mở đăng nhập Google...' : 'Đăng nhập Google Admin'}</span>
-                  </button>
-                </div>
-              ) : !isAdmin ? (
-                <div className="rounded-2xl border-2 border-[#F5C6C6] bg-[#FEF2F2] p-5 text-center space-y-3">
-                  <p className="text-sm font-bold text-[#991B1B]">
-                    Tài khoản {authUser.email} không có quyền Admin
-                  </p>
-                  <p className="text-xs text-[#7F1D1D]">
-                    Chỉ tài khoản Google chủ sở hữu web mới được phép thay đổi thời gian mở/đóng web.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void onSignOutAdmin()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#991B1B] bg-white border border-[#F5C6C6] hover:bg-[#FEE2E2] rounded-xl cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Đăng xuất & đổi tài khoản</span>
-                  </button>
+                    <div>
+                      <label htmlFor="admin-login-id" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                        ID Admin
+                      </label>
+                      <input
+                        id="admin-login-id"
+                        type="text"
+                        autoComplete="username"
+                        value={loginUsername}
+                        onChange={(e) => setLoginUsername(e.target.value)}
+                        placeholder="VD: immdin"
+                        className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="admin-login-pass" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                        Mật khẩu
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="admin-login-pass"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete={adminAuthMode === 'needs_claim' ? 'new-password' : 'current-password'}
+                          value={loginPassword}
+                          onChange={(e) => setLoginPassword(e.target.value)}
+                          placeholder="Nhập mật khẩu Admin"
+                          className="w-full pl-3.5 pr-11 py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#7A554A] hover:bg-[#FFEFF4] cursor-pointer"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="w-4 h-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {loginError && (
+                      <p
+                        role="alert"
+                        className="text-xs font-semibold text-[#C82838] bg-[#FEF2F2] border border-[#F5C6C6] rounded-xl px-3 py-2"
+                      >
+                        {loginError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-60 rounded-2xl transition-all cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {authBusy
+                          ? 'Đang xác thực...'
+                          : adminAuthMode === 'needs_claim'
+                            ? 'Tạo & đăng nhập Admin'
+                            : 'Đăng nhập Admin'}
+                      </span>
+                    </button>
+                  </form>
+
+                  <div className="max-w-sm mx-auto pt-3 border-t border-dashed border-[#F3C0D0] text-center">
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-white hover:bg-[#FFEFF4] border border-[#F3C0D0] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <span>Hoặc đăng nhập bằng Google</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 /* Verified Admin Schedule Controls */
@@ -1034,19 +1157,18 @@ export function SettingsModal({
                   ) : (
                     <button
                       type="button"
-                      disabled={authBusy}
-                      onClick={handleGoogleSignIn}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] disabled:opacity-50 rounded-xl cursor-pointer shrink-0"
+                      onClick={() => setActiveTab('schedule')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] rounded-xl cursor-pointer shrink-0"
                     >
                       <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{authBusy ? 'Đang đăng nhập...' : 'Đăng nhập Admin để đồng bộ'}</span>
+                      <span>Đăng nhập Admin (ID & Pass)</span>
                     </button>
                   )}
                 </div>
 
                 {!isAdmin && (
                   <p className="text-xs text-[#7A554A] bg-white border border-dashed border-[#F3C0D0] rounded-xl px-3.5 py-2.5">
-                    Tài khoản Google chủ shop (<strong>myduyenn.0202@gmail.com</strong>) đã được cài sẵn làm Admin — chỉ cần bấm đăng nhập bằng Gmail này để lưu thêm hãng mới và đồng bộ sang mọi máy khách.
+                    Đăng nhập bằng <strong>ID &amp; Mật khẩu Admin</strong> ở tab <strong>Hẹn giờ mở web</strong> để lưu thêm hãng mới và đồng bộ sang toàn bộ máy khách.
                   </p>
                 )}
 

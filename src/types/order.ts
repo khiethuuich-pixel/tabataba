@@ -12,6 +12,7 @@ export interface StoreSchedule {
   batchLabel: string;
   closedMessage: string;
   updatedBy?: string;
+  updatedAtMs?: number;
 }
 
 export interface StoreScheduleStatus {
