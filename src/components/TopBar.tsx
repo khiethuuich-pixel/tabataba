@@ -1,4 +1,5 @@
 import { Check, SlidersHorizontal } from 'lucide-react';
+import { BURI_LOGO_IMAGE } from '../data/catalog';
 import type { OrderStep } from '../types/order';
 
 interface TopBarProps {
@@ -27,15 +28,21 @@ export function TopBar({
   onOpenSettings,
 }: TopBarProps) {
   return (
-    <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-sm border-b border-[#EAE5DF]">
+    <header className="sticky top-0 z-30 h-15 bg-white/95 backdrop-blur-sm border-b-2 border-[#F8CFD9]">
       <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-8">
-        {/* Zone 1: Single wordmark */}
+        {/* Zone 1: Mascot Logo + Single Wordmark */}
         <button
           type="button"
           onClick={() => onSelectStep(1)}
-          className="font-display text-base sm:text-xl font-semibold tracking-tight text-[#1F1B18] hover:text-[#B83B5E] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B83B5E] rounded cursor-pointer"
+          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-tight text-[#3B2118] hover:text-[#D43F6B] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B] rounded-full pr-1 cursor-pointer"
         >
-          {brandName}
+          <img
+            src={BURI_LOGO_IMAGE}
+            alt="Logo Buri Tabadi"
+            referrerPolicy="no-referrer"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover ring-2 ring-[#F8A3B9] shrink-0 bg-[#FFE9F0]"
+          />
+          <span>{brandName}</span>
         </button>
 
         {/* Zone 2: Clean single-line step links */}
@@ -53,26 +60,26 @@ export function TopBar({
                 type="button"
                 onClick={() => onSelectStep(step)}
                 aria-current={isActive ? 'step' : undefined}
-                className={`relative h-14 inline-flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#B83B5E] ${
+                className={`relative h-15 inline-flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D43F6B] ${
                   isActive
-                    ? 'text-[#B83B5E]'
+                    ? 'text-[#D43F6B]'
                     : isLocked
-                      ? 'text-[#A89F98] hover:text-[#665E58]'
-                      : 'text-[#4F4742] hover:text-[#1F1B18]'
+                      ? 'text-[#B89B94] hover:text-[#7A554A]'
+                      : 'text-[#6A483E] hover:text-[#3B2118]'
                 }`}
               >
                 {isCompleted && !isActive && (
-                  <Check className="hidden sm:inline w-3.5 h-3.5 text-[#157F4D] shrink-0" aria-hidden="true" />
+                  <Check className="hidden sm:inline w-3.5 h-3.5 text-[#18804E] shrink-0" aria-hidden="true" />
                 )}
                 <span className="hidden md:inline">{label}</span>
                 <span className="md:hidden">{shortLabel}</span>
                 {step === 2 && cartQty > 0 && (
-                  <span className="font-mono tabular-nums text-[11px] sm:text-xs text-[#B83B5E]">({cartQty})</span>
+                  <span className="font-mono tabular-nums text-[11px] sm:text-xs text-[#D43F6B]">({cartQty})</span>
                 )}
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#B83B5E]"
+                    className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-full bg-[#F47A9A]"
                   />
                 )}
               </button>
@@ -86,9 +93,9 @@ export function TopBar({
             type="button"
             onClick={onOpenSettings}
             aria-label="Cài đặt Sheet"
-            className="inline-flex items-center justify-center gap-2 p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-medium text-[#1F1B18] bg-[#F4F1EC] hover:bg-[#EAE5DF] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B83B5E]"
+            className="inline-flex items-center justify-center gap-2 p-2 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-bold text-[#3B2118] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
           >
-            <SlidersHorizontal className="w-4 h-4 text-[#665E58]" aria-hidden="true" />
+            <SlidersHorizontal className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
             <span className="hidden sm:inline">Cài đặt Sheet</span>
           </button>
         </div>

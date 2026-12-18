@@ -143,41 +143,41 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1B18]/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#3B2118]/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt Shop và Google Sheet"
     >
-      <div className="w-full max-w-3xl max-h-[90vh] bg-white border border-[#EAE5DF] rounded-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[90vh] bg-white border-2 border-[#F5CBD8] shadow-[0_6px_0_#FCE3EB] rounded-3xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-[#EAE5DF] flex items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-xl font-semibold text-[#1F1B18]">
+            <h2 className="font-display text-xl font-bold text-[#3B2118]">
               Cài đặt Buri Tabadi & Google Sheet
             </h2>
-            <p className="text-xs text-[#665E58]">
-              Kết nối file Buri Tabadi - Order, cấu hình VietQR, phân trang động và đổi danh mục hãng
+            <p className="text-xs text-[#7A554A]">
+              Kết nối file Buri Tabadi - Order, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng cài đặt"
-            className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#5C544E] hover:bg-[#F4F1EC] cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-[#5C3B31] hover:bg-[#FFEFF4] cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Modal Tabs */}
-        <div className="px-6 pt-3 border-b border-[#EAE5DF] flex items-center gap-6 overflow-x-auto">
+        <div className="px-6 pt-3 border-b border-[#F5CBD8] flex items-center gap-6 overflow-x-auto bg-white">
           <button
             type="button"
             onClick={() => setActiveTab('connection')}
-            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'connection'
-                ? 'border-[#B83B5E] text-[#B83B5E]'
-                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
+                ? 'border-[#D43F6B] text-[#D43F6B]'
+                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
             }`}
           >
             <Settings2 className="w-4 h-4" aria-hidden="true" />
@@ -187,10 +187,10 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => setActiveTab('rules')}
-            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'rules'
-                ? 'border-[#B83B5E] text-[#B83B5E]'
-                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
+                ? 'border-[#D43F6B] text-[#D43F6B]'
+                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
             }`}
           >
             <FileText className="w-4 h-4" aria-hidden="true" />
@@ -200,10 +200,10 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => setActiveTab('catalog')}
-            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'catalog'
-                ? 'border-[#B83B5E] text-[#B83B5E]'
-                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
+                ? 'border-[#D43F6B] text-[#D43F6B]'
+                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
             }`}
           >
             <Database className="w-4 h-4" aria-hidden="true" />
@@ -213,10 +213,10 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => setActiveTab('script')}
-            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'script'
-                ? 'border-[#B83B5E] text-[#B83B5E]'
-                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
+                ? 'border-[#D43F6B] text-[#D43F6B]'
+                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
             }`}
           >
             <Code2 className="w-4 h-4" aria-hidden="true" />
@@ -231,13 +231,13 @@ export function SettingsModal({
               {/* Google Sheet Section */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[#1F1B18]">1. Kết nối Google Sheet</h3>
+                  <h3 className="text-sm font-bold text-[#3B2118]">1. Kết nối Google Sheet</h3>
                   {sheetOpenUrl && (
                     <a
                       href={sheetOpenUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#B83B5E] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#D43F6B] hover:underline"
                     >
                       <span>Mở Buri Tabadi - Order</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -247,7 +247,7 @@ export function SettingsModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="cfg-batch" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-batch" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Tên hãng / đợt mở bán
                     </label>
                     <input
@@ -255,11 +255,11 @@ export function SettingsModal({
                       type="text"
                       value={draft.batchLabel}
                       onChange={(e) => setDraft({ ...draft, batchLabel: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="cfg-tab" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-tab" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Tên tab nhận đơn trên Sheet
                     </label>
                     <input
@@ -268,13 +268,13 @@ export function SettingsModal({
                       value={draft.sheetTab}
                       onChange={(e) => setDraft({ ...draft, sheetTab: e.target.value })}
                       placeholder="VD: Ai Chi Yu Yuan Nie hoặc Pangyaya đợt 2"
-                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="cfg-gas" className="block text-xs font-medium text-[#4F4742] mb-1">
+                  <label htmlFor="cfg-gas" className="block text-xs font-bold text-[#5C3B31] mb-1">
                     Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
                   </label>
                   <input
@@ -283,24 +283,24 @@ export function SettingsModal({
                     value={draft.gasUrl}
                     onChange={(e) => setDraft({ ...draft, gasUrl: e.target.value })}
                     placeholder="Dán link Web App sau khi Deploy từ tab Mã Apps Script"
-                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                   />
                 </div>
               </div>
 
               {/* VietQR Bank Info */}
-              <div className="pt-5 border-t border-[#EFEBE6] space-y-4">
-                <h3 className="text-sm font-semibold text-[#1F1B18]">2. Tài khoản nhận tiền VietQR</h3>
+              <div className="pt-5 border-t border-dashed border-[#F5CBD8] space-y-4">
+                <h3 className="text-sm font-bold text-[#3B2118]">2. Tài khoản nhận tiền VietQR</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label htmlFor="cfg-bank" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-bank" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Ngân hàng
                     </label>
                     <select
                       id="cfg-bank"
                       value={draft.bankId}
                       onChange={(e) => setDraft({ ...draft, bankId: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     >
                       {VIETNAM_BANKS.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -311,7 +311,7 @@ export function SettingsModal({
                   </div>
 
                   <div>
-                    <label htmlFor="cfg-stk" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-stk" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Số tài khoản
                     </label>
                     <input
@@ -319,12 +319,12 @@ export function SettingsModal({
                       type="text"
                       value={draft.bankAccount}
                       onChange={(e) => setDraft({ ...draft, bankAccount: e.target.value })}
-                      className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="cfg-holder" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-holder" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Chủ tài khoản (không dấu)
                     </label>
                     <input
@@ -332,25 +332,25 @@ export function SettingsModal({
                       type="text"
                       value={draft.bankHolder}
                       onChange={(e) => setDraft({ ...draft, bankHolder: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Pagination & Fee Config */}
-              <div className="pt-5 border-t border-[#EFEBE6] space-y-4">
-                <h3 className="text-sm font-semibold text-[#1F1B18]">3. Phân trang động & Phí cân</h3>
+              <div className="pt-5 border-t border-dashed border-[#F5CBD8] space-y-4">
+                <h3 className="text-sm font-bold text-[#3B2118]">3. Phân trang động & Phí cân</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="cfg-pagesize" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-pagesize" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Số mẫu tối đa mỗi trang (nhóm ít mẫu tự gom 1 trang)
                     </label>
                     <select
                       id="cfg-pagesize"
                       value={draft.pageSize}
                       onChange={(e) => setDraft({ ...draft, pageSize: Number(e.target.value) })}
-                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     >
                       <option value={8}>8 mẫu / trang</option>
                       <option value={12}>12 mẫu / trang (Khuyên dùng)</option>
@@ -360,7 +360,7 @@ export function SettingsModal({
                   </div>
 
                   <div>
-                    <label htmlFor="cfg-fee" className="block text-xs font-medium text-[#4F4742] mb-1">
+                    <label htmlFor="cfg-fee" className="block text-xs font-bold text-[#5C3B31] mb-1">
                       Phí cân hiển thị tham khảo (₫/kg)
                     </label>
                     <input
@@ -372,7 +372,7 @@ export function SettingsModal({
                       onChange={(e) =>
                         setDraft({ ...draft, weightFeePerKg: Math.max(0, Number(e.target.value) || 0) })
                       }
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
                 </div>
@@ -380,21 +380,21 @@ export function SettingsModal({
 
               {/* Local Order History Preview */}
               {orderHistory.length > 0 && (
-                <div className="pt-5 border-t border-[#EFEBE6] space-y-2.5">
-                  <h3 className="text-sm font-semibold text-[#1F1B18]">
+                <div className="pt-5 border-t border-dashed border-[#F5CBD8] space-y-2.5">
+                  <h3 className="text-sm font-bold text-[#3B2118]">
                     Đơn đã xác nhận trên máy này ({orderHistory.length})
                   </h3>
-                  <div className="divide-y divide-[#F0ECE7] border border-[#EAE5DF] rounded-xl overflow-hidden">
+                  <div className="divide-y divide-[#FCE6EE] border-2 border-[#F5CBD8] rounded-2xl overflow-hidden">
                     {orderHistory.slice(0, 5).map((ord) => (
-                      <div key={ord.orderCode} className="px-4 py-2.5 bg-[#FAF9F7] flex items-center justify-between gap-3 text-xs">
+                      <div key={ord.orderCode} className="px-4 py-2.5 bg-[#FFF8FA] flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0">
-                          <span className="font-mono font-semibold text-[#B83B5E]">{ord.orderCode}</span>
-                          <span className="mx-1.5 text-[#C7BEB6]">·</span>
-                          <span className="font-medium text-[#1F1B18]">{ord.customer.name}</span>
-                          <span className="mx-1.5 text-[#C7BEB6]">·</span>
-                          <span className="text-[#665E58]">{ord.summary.totalQty} món</span>
+                          <span className="font-mono font-bold text-[#D43F6B]">{ord.orderCode}</span>
+                          <span className="mx-1.5 text-[#E2B5C3]">·</span>
+                          <span className="font-bold text-[#3B2118]">{ord.customer.name}</span>
+                          <span className="mx-1.5 text-[#E2B5C3]">·</span>
+                          <span className="text-[#7A554A]">{ord.summary.totalQty} món</span>
                         </div>
-                        <span className="font-mono tabular-nums font-semibold text-[#157F4D] shrink-0">
+                        <span className="font-mono tabular-nums font-bold text-[#18804E] shrink-0">
                           {formatVnd(ord.paidAmount)}
                         </span>
                       </div>
@@ -408,16 +408,16 @@ export function SettingsModal({
           {activeTab === 'rules' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1 p-1 bg-[#F2EEE9] rounded-lg">
+                <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl">
                   {draftRules.map((pg, i) => (
                     <button
                       key={pg.id}
                       type="button"
                       onClick={() => setEditingRuleIdx(i)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         editingRuleIdx === i
-                          ? 'bg-white text-[#1F1B18] shadow-xs'
-                          : 'text-[#5C544E] hover:text-[#1F1B18]'
+                          ? 'bg-white text-[#D43F6B] shadow-xs'
+                          : 'text-[#6A483E] hover:text-[#3B2118]'
                       }`}
                     >
                       {pg.tabLabel}
@@ -432,7 +432,7 @@ export function SettingsModal({
                     onSaveRuleDeck(BURI_RULE_DECK);
                     onNotify('Đã khôi phục nội dung lưu ý mặc định của Buri Tabadi.');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#5C544E] bg-[#F4F1EC] hover:bg-[#EAE5DF] rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Mặc định</span>
@@ -443,7 +443,7 @@ export function SettingsModal({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-[#4F4742] mb-1">Tiêu đề trang</label>
+                      <label className="block text-xs font-bold text-[#5C3B31] mb-1">Tiêu đề trang</label>
                       <input
                         type="text"
                         value={draftRules[editingRuleIdx].title}
@@ -453,11 +453,11 @@ export function SettingsModal({
                           );
                           setDraftRules(next);
                         }}
-                        className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                        className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-[#4F4742] mb-1">Dòng mô tả ngắn</label>
+                      <label className="block text-xs font-bold text-[#5C3B31] mb-1">Dòng mô tả ngắn</label>
                       <input
                         type="text"
                         value={draftRules[editingRuleIdx].subtitle}
@@ -467,14 +467,14 @@ export function SettingsModal({
                           );
                           setDraftRules(next);
                         }}
-                        className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                        className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-3">
                     {draftRules[editingRuleIdx].items.map((item, itemIdx) => (
-                      <div key={itemIdx} className="p-3.5 rounded-xl bg-[#FAF9F7] border border-[#EAE5DF] space-y-2">
+                      <div key={itemIdx} className="p-3.5 rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] space-y-2">
                         <input
                           type="text"
                           aria-label={`Tiêu đề mục ${itemIdx + 1}`}
@@ -492,7 +492,7 @@ export function SettingsModal({
                             );
                             setDraftRules(next);
                           }}
-                          className="w-full px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#E2DCD5] rounded-lg focus:outline-none focus:border-[#B83B5E]"
+                          className="w-full px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                         />
                         <textarea
                           rows={2}
@@ -511,7 +511,7 @@ export function SettingsModal({
                             );
                             setDraftRules(next);
                           }}
-                          className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-[#E2DCD5] rounded-lg focus:outline-none focus:border-[#B83B5E]"
+                          className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                         />
                       </div>
                     ))}
@@ -523,12 +523,12 @@ export function SettingsModal({
 
           {activeTab === 'catalog' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#FAF9F7] border border-[#EAE5DF]">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FFF8FA] border border-dashed border-[#F79AB3]">
                 <div>
-                  <p className="text-sm font-semibold text-[#1F1B18]">
+                  <p className="text-sm font-bold text-[#3B2118]">
                     Đồng bộ trực tiếp từ tab SanPham trên Google Sheet
                   </p>
-                  <p className="text-xs text-[#665E58] mt-0.5">
+                  <p className="text-xs text-[#7A554A] mt-0.5">
                     Lấy danh sách mới nhất từ Google Apps Script hoặc tab SanPham công khai.
                   </p>
                 </div>
@@ -536,7 +536,7 @@ export function SettingsModal({
                   type="button"
                   disabled={syncingSheet}
                   onClick={handleFetchCatalogFromSheet}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#1F1B18] hover:bg-[#36302B] disabled:opacity-50 rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-50 rounded-xl cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${syncingSheet ? 'animate-spin' : ''}`} aria-hidden="true" />
                   <span>{syncingSheet ? 'Đang tải...' : 'Tải từ Sheet'}</span>
@@ -544,11 +544,11 @@ export function SettingsModal({
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-[#1F1B18]">
+                <h3 className="text-sm font-bold text-[#3B2118]">
                   Hoặc nạp nhanh danh mục hãng khác (CSV / JSON)
                 </h3>
-                <p className="text-xs text-[#665E58]">
-                  Mỗi dòng CSV theo thứ tự: <code className="font-mono bg-[#F4F1EC] px-1.5 py-0.5 rounded">Mã, Tên sản phẩm, Nhóm, Gram, Giá VND, Ghi chú chất, Link ảnh</code>
+                <p className="text-xs text-[#7A554A]">
+                  Mỗi dòng CSV theo thứ tự: <code className="font-mono bg-[#FFEFF4] px-1.5 py-0.5 rounded text-[#3B2118]">Mã, Tên sản phẩm, Nhóm, Gram, Giá VND, Ghi chú chất, Link ảnh</code>
                 </p>
 
                 <input
@@ -556,7 +556,7 @@ export function SettingsModal({
                   value={importBatchName}
                   onChange={(e) => setImportBatchName(e.target.value)}
                   placeholder="Tên hãng / đợt mới (VD: Pangyaya đợt 2)"
-                  className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                  className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                 />
 
                 <textarea
@@ -564,11 +564,11 @@ export function SettingsModal({
                   value={importText}
                   onChange={(e) => setImportText(e.target.value)}
                   placeholder={`PYY-01, Khoai lang cắn dở, Pangyaya đợt 2, 180, 157000, Bùn kẹo bông\nPYY-02, Bánh gừng, Pangyaya đợt 2, 150, 148000, Kem nếp sữa`}
-                  className="w-full px-3.5 py-2.5 text-xs font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
+                  className="w-full px-3.5 py-2.5 text-xs font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                 />
 
                 {importError && (
-                  <p role="alert" className="text-xs text-[#B91C1C]">
+                  <p role="alert" className="text-xs font-semibold text-[#C82838]">
                     {importError}
                   </p>
                 )}
@@ -577,7 +577,7 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={handleResetDefaultCatalog}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#5C544E] bg-[#F4F1EC] hover:bg-[#EAE5DF] rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Khôi phục 58 mẫu Ai Chi Yu Yuan Nie</span>
@@ -586,7 +586,7 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={handleManualImport}
-                    className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-lg cursor-pointer"
+                    className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] rounded-xl cursor-pointer"
                   >
                     Nạp danh mục này
                   </button>
@@ -599,17 +599,17 @@ export function SettingsModal({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#1F1B18]">
+                  <h3 className="text-sm font-bold text-[#3B2118]">
                     Mã Google Apps Script chuẩn 13 cột cho Buri Tabadi - Order
                   </h3>
-                  <p className="text-xs text-[#665E58] mt-0.5">
+                  <p className="text-xs text-[#7A554A] mt-0.5">
                     Gồm API đọc sản phẩm, chặn đơn chưa chuyển đủ 100%, và webhook SePay / Casso tự động.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleCopyScript}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F1B18] hover:bg-[#36302B] rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#3B2118] hover:bg-[#523024] rounded-xl cursor-pointer"
                 >
                   {copiedScript ? (
                     <>
@@ -625,7 +625,7 @@ export function SettingsModal({
                 </button>
               </div>
 
-              <pre className="p-4 rounded-xl bg-[#1F1B18] text-[#EDE7E1] text-[11px] font-mono leading-relaxed overflow-x-auto max-h-80">
+              <pre className="p-4 rounded-2xl bg-[#3B2118] text-[#FFEFF4] text-[11px] font-mono leading-relaxed overflow-x-auto max-h-80">
                 <code>{BURI_APPS_SCRIPT_CODE}</code>
               </pre>
             </div>
@@ -633,11 +633,11 @@ export function SettingsModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-[#EAE5DF] bg-[#FAF9F7] flex items-center justify-end gap-3">
+        <div className="px-6 py-4 border-t border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-[#5C544E] hover:text-[#1F1B18] rounded-lg cursor-pointer"
+            className="px-4 py-2 text-sm font-bold text-[#7A554A] hover:text-[#3B2118] rounded-xl cursor-pointer"
           >
             Đóng
           </button>
@@ -645,7 +645,7 @@ export function SettingsModal({
             <button
               type="submit"
               form="settings-form"
-              className="px-5 py-2 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-lg transition-colors cursor-pointer"
+              className="px-5 py-2 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] rounded-xl transition-all cursor-pointer"
             >
               Lưu cài đặt
             </button>
@@ -658,7 +658,7 @@ export function SettingsModal({
                 onNotify('Đã cập nhật nội dung lưu ý Trang 1.');
                 onClose();
               }}
-              className="px-5 py-2 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-lg transition-colors cursor-pointer"
+              className="px-5 py-2 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] rounded-xl transition-all cursor-pointer"
             >
               Lưu nội dung lưu ý
             </button>

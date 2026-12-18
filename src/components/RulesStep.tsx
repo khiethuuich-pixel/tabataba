@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Eye, Lock, ShieldCheck } from 'lucide-react';
-import { APPENDIX_LIQUID_IMAGE } from '../data/catalog';
+import { APPENDIX_LIQUID_IMAGE, BURI_LOGO_IMAGE } from '../data/catalog';
 import type { CustomerInfo, RulePage } from '../types/order';
 import {
   canUnlockAgreement,
@@ -81,22 +81,32 @@ export function RulesStep({
           : 'Về Trang 1/3';
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      {/* Editorial Intro */}
-      <div className="mb-8 max-w-3xl">
-        <p className="text-xs sm:text-sm text-[#665E58] flex items-center flex-wrap gap-2">
-          <span>@BuriTabadi</span>
-          <span aria-hidden="true">·</span>
-          <span>Đợt mở order: {batchLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{totalCatalogCount} mẫu</span>
-        </p>
-        <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#1F1B18] [text-wrap:balance]">
-          Lưu ý nhỏ trước khi đặt order
-        </h1>
-        <p className="mt-2.5 text-sm sm:text-[15px] leading-relaxed text-[#5C544E]">
-          Các cục dàng xem lướt qua 3 trang lưu ý (và Phụ lục minh họa chất lỏng) để hiểu rõ cách đặt order và đặc tính taba thủ công cùng Buri nha.
-        </p>
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-9">
+      {/* Brand Mascot Welcome Banner */}
+      <div className="mb-8 rounded-3xl bg-[#FFEFF4] border-2 border-dashed border-[#F79AB3] p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center gap-5">
+        <div className="shrink-0 rounded-full p-1 bg-white ring-2 ring-[#F89BB4] shadow-[0_3px_0_#F7C5D4]">
+          <img
+            src={BURI_LOGO_IMAGE}
+            alt="Linh vật Buri Tabadi"
+            referrerPolicy="no-referrer"
+            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover bg-[#FFE9F0]"
+          />
+        </div>
+        <div className="min-w-0 max-w-3xl">
+          <p className="text-xs sm:text-sm font-semibold text-[#825B50] flex items-center flex-wrap gap-2">
+            <span className="text-[#D43F6B] font-bold">@BuriTabadi</span>
+            <span aria-hidden="true">·</span>
+            <span>Đợt mở order: {batchLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{totalCatalogCount} mẫu</span>
+          </p>
+          <h1 className="mt-1 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#3B2118] [text-wrap:balance]">
+            Lưu ý nhỏ trước khi đặt order
+          </h1>
+          <p className="mt-1.5 text-sm sm:text-[15px] leading-relaxed text-[#5C3B31]">
+            Các cục dàng xem lướt qua 3 trang lưu ý (và Phụ lục minh họa chất lỏng) để hiểu rõ cách đặt order và đặc tính taba thủ công cùng Buri nha.
+          </p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -107,7 +117,7 @@ export function RulesStep({
             <div
               role="tablist"
               aria-label="Các trang lưu ý"
-              className="inline-flex items-center gap-1 p-1 bg-[#F2EEE9] rounded-xl overflow-x-auto max-w-full"
+              className="inline-flex items-center gap-0.5 sm:gap-1 p-1 sm:p-1.5 bg-[#FFEBF1] border border-[#F6CBD8] rounded-2xl overflow-x-auto max-w-full"
             >
               {ruleDeck.map((page) => {
                 const active = page.index === ruleIndex;
@@ -119,15 +129,15 @@ export function RulesStep({
                     role="tab"
                     aria-selected={active}
                     onClick={() => onSelectRulePage(page.index)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#B83B5E] ${
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#D43F6B] ${
                       active
-                        ? 'bg-white text-[#1F1B18] shadow-xs'
-                        : 'text-[#5C544E] hover:text-[#1F1B18]'
+                        ? 'bg-white text-[#D43F6B] shadow-xs ring-1 ring-[#F5C5D4]'
+                        : 'text-[#6A483E] hover:text-[#3B2118]'
                     }`}
                   >
                     {visited && (
                       <Check
-                        className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#157F4D]' : 'text-[#157F4D]/80'}`}
+                        className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${active ? 'text-[#18804E]' : 'text-[#18804E]/80'}`}
                         aria-hidden="true"
                       />
                     )}
@@ -137,38 +147,38 @@ export function RulesStep({
               })}
             </div>
 
-            <div className="text-xs font-medium text-[#5C544E] tabular-nums whitespace-nowrap">
-              Tiến độ đọc: <strong className="text-[#1F1B18]">{coreReadCount}/3 trang chính</strong>
+            <div className="text-xs font-semibold text-[#7A554A] tabular-nums whitespace-nowrap">
+              Tiến độ đọc: <strong className="text-[#3B2118]">{coreReadCount}/3 trang chính</strong>
               {readSet.has(3) ? ' + Phụ lục' : ''}
             </div>
           </div>
 
           {/* Active Rule Card */}
-          <article className="bg-white border border-[#EAE5DF] rounded-2xl p-6 sm:p-8">
-            <div className="pb-5 border-b border-[#EFEBE6]">
-              <p className="text-xs font-medium text-[#B83B5E] tabular-nums">{activeRule.pagerLabel}</p>
-              <h2 className="mt-1 font-display text-2xl font-semibold text-[#1F1B18]">
+          <article className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 sm:p-8">
+            <div className="pb-5 border-b border-dashed border-[#F5CBD8]">
+              <p className="text-xs font-bold text-[#D43F6B] tabular-nums">{activeRule.pagerLabel}</p>
+              <h2 className="mt-1 font-display text-2xl font-bold text-[#3B2118]">
                 {activeRule.title}
               </h2>
-              <p className="mt-1.5 text-sm text-[#665E58]">{activeRule.subtitle}</p>
+              <p className="mt-1 text-sm text-[#7A554A]">{activeRule.subtitle}</p>
             </div>
 
             {/* Appendix Interactive Two-Angle Comparison */}
             {activeRule.isAppendix && (
-              <div className="mt-6 pb-6 border-b border-[#EFEBE6]">
+              <div className="mt-6 pb-6 border-b border-dashed border-[#F5CBD8]">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-                  <span className="text-xs font-medium text-[#5C544E] inline-flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5 text-[#B83B5E]" aria-hidden="true" />
+                  <span className="text-xs font-bold text-[#5C3B31] inline-flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-[#D43F6B]" aria-hidden="true" />
                     So sánh 2 góc mẫu Homie chất sữa chua (mua mới)
                   </span>
-                  <div className="inline-flex items-center gap-1 p-1 bg-[#F2EEE9] rounded-lg">
+                  <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl">
                     <button
                       type="button"
                       onClick={() => setAngleMode('front')}
-                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         angleMode === 'front'
-                          ? 'bg-white text-[#1F1B18] shadow-xs'
-                          : 'text-[#5C544E] hover:text-[#1F1B18]'
+                          ? 'bg-white text-[#D43F6B] shadow-xs'
+                          : 'text-[#6A483E] hover:text-[#3B2118]'
                       }`}
                     >
                       Góc 1 · Tổng thể túi
@@ -176,10 +186,10 @@ export function RulesStep({
                     <button
                       type="button"
                       onClick={() => setAngleMode('closeup')}
-                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                         angleMode === 'closeup'
-                          ? 'bg-white text-[#1F1B18] shadow-xs'
-                          : 'text-[#5C544E] hover:text-[#1F1B18]'
+                          ? 'bg-white text-[#D43F6B] shadow-xs'
+                          : 'text-[#6A483E] hover:text-[#3B2118]'
                       }`}
                     >
                       Góc 2 · Cận viền mềm lỏng
@@ -187,7 +197,7 @@ export function RulesStep({
                   </div>
                 </div>
 
-                <div className="relative overflow-hidden rounded-xl bg-[#F4F1EC] aspect-[16/9]">
+                <div className="relative overflow-hidden rounded-2xl bg-[#FFF0F4] border border-[#F5CBD8] aspect-[16/9]">
                   {!imgFailed ? (
                     <img
                       src={APPENDIX_LIQUID_IMAGE}
@@ -203,8 +213,8 @@ export function RulesStep({
                       }`}
                     />
                   ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-[#665E58]">
-                      <p className="text-sm font-medium text-[#1F1B18]">Minh họa mẫu Homie chất sữa chua</p>
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-[#7A554A]">
+                      <p className="text-sm font-bold text-[#3B2118]">Minh họa mẫu Homie chất sữa chua</p>
                       <p className="text-xs mt-1 max-w-sm">
                         Chất sữa chua và kem mềm lỏng có độ chảy cao nên dễ xuất hiện vết hằn nén nhẹ khi vận chuyển đường dài.
                       </p>
@@ -212,7 +222,7 @@ export function RulesStep({
                   )}
                 </div>
 
-                <p className="mt-2.5 text-xs text-[#665E58]">
+                <p className="mt-2.5 text-xs text-[#7A554A]">
                   {angleMode === 'front'
                     ? 'Góc 1 (Tổng thể): Phần khối kem sữa chua bên trong túi có thể dẹt nhẹ và dàn theo dáng túi khi đi đường.'
                     : 'Góc 2 (Cận viền): Zoom vùng rìa cho thấy vết cấn nhẹ đặc trưng của dòng chất mềm siêu lỏng — không phải lỗi rách hỏng nặng.'}
@@ -221,22 +231,22 @@ export function RulesStep({
             )}
 
             {/* Rule Entries */}
-            <div className="divide-y divide-[#F0ECE7] mt-2">
+            <div className="divide-y divide-[#FCE6EE] mt-2">
               {activeRule.items.map((item) => (
                 <div key={item.heading} className="py-4 first:pt-5 last:pb-1">
-                  <h3 className="text-[15px] font-semibold text-[#1F1B18]">{item.heading}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#524B46]">{item.text}</p>
+                  <h3 className="text-[15px] font-bold text-[#3B2118]">{item.heading}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#5C3B31]">{item.text}</p>
                 </div>
               ))}
             </div>
 
             {/* Sequential Prev / Next Controls */}
-            <div className="mt-6 pt-5 border-t border-[#EFEBE6] flex items-center justify-between gap-3">
+            <div className="mt-6 pt-5 border-t border-dashed border-[#F5CBD8] flex items-center justify-between gap-3">
               <button
                 type="button"
                 disabled={ruleIndex === 0}
                 onClick={() => onSelectRulePage(Math.max(0, ruleIndex - 1))}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#4F4742] bg-[#F4F1EC] hover:bg-[#EAE5DF] disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] disabled:opacity-40 disabled:cursor-not-allowed rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 <span>Trang trước</span>
@@ -247,7 +257,7 @@ export function RulesStep({
                 onClick={() =>
                   onSelectRulePage(ruleIndex < ruleDeck.length - 1 ? ruleIndex + 1 : 0)
                 }
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1F1B18] hover:bg-[#36302B] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
               >
                 <span>{nextLabel}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -261,38 +271,38 @@ export function RulesStep({
           <form
             onSubmit={handleSubmit}
             noValidate
-            className="bg-white border border-[#EAE5DF] rounded-2xl p-6 sm:p-7 space-y-5"
+            className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 sm:p-7 space-y-5"
           >
             <div>
-              <h2 className="font-display text-xl font-semibold text-[#1F1B18]">
+              <h2 className="font-display text-2xl font-bold text-[#3B2118]">
                 Thông tin của bạn nè
               </h2>
-              <p className="mt-1 text-xs sm:text-sm text-[#665E58]">
+              <p className="mt-1 text-xs sm:text-sm text-[#7A554A]">
                 Điền tên và kênh liên hệ để Buri tiện báo khi hàng về nha. Đơn sẽ được lưu lên Sheet sau khi bạn hoàn tất chuyển khoản ở bước cuối.
               </p>
             </div>
 
             {/* Reading Gate Status Notice */}
             <div
-              className={`rounded-xl px-4 py-3 text-xs sm:text-sm flex items-start gap-2.5 border ${
+              className={`rounded-2xl px-4 py-3 text-xs sm:text-sm flex items-start gap-2.5 border ${
                 isUnlocked
-                  ? 'bg-[#EEF8F2] border-[#C9E7D5] text-[#145C39]'
-                  : 'bg-[#F8F5F0] border-[#E7E0D8] text-[#5C544E]'
+                  ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
+                  : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
               }`}
             >
               {isUnlocked ? (
-                <ShieldCheck className="w-4 h-4 text-[#157F4D] shrink-0 mt-0.5" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4 text-[#18804E] shrink-0 mt-0.5" aria-hidden="true" />
               ) : (
-                <Lock className="w-4 h-4 text-[#8C7F76] shrink-0 mt-0.5" aria-hidden="true" />
+                <Lock className="w-4 h-4 text-[#B57B22] shrink-0 mt-0.5" aria-hidden="true" />
               )}
               <div>
                 {isUnlocked ? (
                   <span>
-                    <strong className="font-semibold">Cảm ơn bạn đã xem đủ 3/3 trang lưu ý!</strong> Giờ bạn tick xác nhận rồi vào chọn mẫu thôi nè.
+                    <strong className="font-bold">Cảm ơn bạn đã xem đủ 3/3 trang lưu ý!</strong> Giờ bạn tick xác nhận rồi vào chọn mẫu thôi nè.
                   </span>
                 ) : (
                   <span>
-                    <strong className="font-semibold">Bạn xem thêm chút nữa nha ({coreReadCount}/3 trang).</strong> Lật hết Trang 1/3 → 2/3 → 3/3 ở bên trái là mở ngay ô xác nhận ạ.
+                    <strong className="font-bold">Bạn xem thêm chút nữa nha ({coreReadCount}/3 trang).</strong> Lật hết Trang 1/3 → 2/3 → 3/3 ở bên trái là mở ngay ô xác nhận ạ.
                   </span>
                 )}
               </div>
@@ -301,8 +311,8 @@ export function RulesStep({
             {/* Form Fields */}
             <div className="space-y-4">
               <div>
-                <label htmlFor="customer-name" className="block text-xs font-semibold text-[#3B3430] mb-1.5">
-                  Tên khách / Nickname (FB, IG, TikTok) <span className="text-[#B83B5E]">*</span>
+                <label htmlFor="customer-name" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
+                  Tên khách / Nickname (FB, IG, TikTok) <span className="text-[#D43F6B]">*</span>
                 </label>
                 <input
                   id="customer-name"
@@ -311,20 +321,20 @@ export function RulesStep({
                   value={customer.name}
                   onChange={(e) => handleCustomerField('name', e.target.value)}
                   placeholder="Ví dụ: hoatuongvy (Tường Vy)"
-                  className={`w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border rounded-lg text-[#1F1B18] placeholder:text-[#A39A93] focus:outline-none focus:bg-white focus:border-[#B83B5E] transition-colors ${
-                    errors.name ? 'border-[#B91C1C]' : 'border-[#E2DCD5]'
+                  className={`w-full px-3.5 py-2.5 text-sm bg-[#FFF8FA] border-2 rounded-xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
+                    errors.name ? 'border-[#C82838]' : 'border-[#F3D2DC]'
                   }`}
                 />
                 {errors.name && (
-                  <p role="alert" className="mt-1.5 text-xs text-[#B91C1C]">
+                  <p role="alert" className="mt-1.5 text-xs font-semibold text-[#C82838]">
                     {errors.name}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="customer-contact" className="block text-xs font-semibold text-[#3B3430] mb-1.5">
-                  Số điện thoại / Zalo / Link FB <span className="text-[#B83B5E]">*</span>
+                <label htmlFor="customer-contact" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
+                  Số điện thoại / Zalo / Link FB <span className="text-[#D43F6B]">*</span>
                 </label>
                 <input
                   id="customer-contact"
@@ -333,19 +343,19 @@ export function RulesStep({
                   value={customer.contact}
                   onChange={(e) => handleCustomerField('contact', e.target.value)}
                   placeholder="Ví dụ: 0912345678 hoặc fb.com/username"
-                  className={`w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border rounded-lg text-[#1F1B18] placeholder:text-[#A39A93] focus:outline-none focus:bg-white focus:border-[#B83B5E] transition-colors ${
-                    errors.contact ? 'border-[#B91C1C]' : 'border-[#E2DCD5]'
+                  className={`w-full px-3.5 py-2.5 text-sm bg-[#FFF8FA] border-2 rounded-xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
+                    errors.contact ? 'border-[#C82838]' : 'border-[#F3D2DC]'
                   }`}
                 />
                 {errors.contact && (
-                  <p role="alert" className="mt-1.5 text-xs text-[#B91C1C]">
+                  <p role="alert" className="mt-1.5 text-xs font-semibold text-[#C82838]">
                     {errors.contact}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="customer-note" className="block text-xs font-semibold text-[#3B3430] mb-1.5">
+                <label htmlFor="customer-note" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
                   Ghi chú thêm cho Buri (tuỳ chọn)
                 </label>
                 <textarea
@@ -354,7 +364,7 @@ export function RulesStep({
                   value={customer.note}
                   onChange={(e) => handleCustomerField('note', e.target.value)}
                   placeholder="Ví dụ: Nhờ gói kèm túi thay nếu hãng có tặng..."
-                  className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg text-[#1F1B18] placeholder:text-[#A39A93] focus:outline-none focus:bg-white focus:border-[#B83B5E] transition-colors resize-none"
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors resize-none"
                 />
               </div>
             </div>
@@ -362,12 +372,12 @@ export function RulesStep({
             {/* Agreement Checkbox */}
             <div className="pt-1">
               <label
-                className={`flex items-start gap-3 p-3.5 rounded-xl border transition-colors ${
+                className={`flex items-start gap-3 p-3.5 rounded-2xl border-2 transition-colors ${
                   isUnlocked
                     ? agreedRules
-                      ? 'bg-[#FDF5F7] border-[#E8C1CC] cursor-pointer'
-                      : 'bg-[#FAF9F7] border-[#E2DCD5] hover:border-[#CFC7BE] cursor-pointer'
-                    : 'bg-[#F6F4F1] border-[#EAE5DF] opacity-65 cursor-not-allowed'
+                      ? 'bg-[#FFEFF4] border-[#F47A9A] cursor-pointer'
+                      : 'bg-[#FFF8FA] border-[#F3D2DC] hover:border-[#F6A6BC] cursor-pointer'
+                    : 'bg-[#FAF2F4] border-[#F3DCE3] opacity-65 cursor-not-allowed'
                 }`}
               >
                 <input
@@ -375,15 +385,15 @@ export function RulesStep({
                   disabled={!isUnlocked}
                   checked={isUnlocked && agreedRules}
                   onChange={(e) => onToggleAgreed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 accent-[#B83B5E] rounded cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  className="mt-0.5 h-4 w-4 accent-[#D43F6B] rounded cursor-pointer disabled:cursor-not-allowed shrink-0"
                 />
-                <span className="text-xs sm:text-sm leading-snug text-[#2D2724]">
+                <span className="text-xs sm:text-sm leading-snug text-[#3B2118]">
                   Mình đã đọc kỹ 3 trang lưu ý của <strong>Buri Tabadi</strong> và đồng ý với cách đặt order của shop nha.
                 </span>
               </label>
 
               {attemptedSubmit && isUnlocked && !agreedRules && (
-                <p role="alert" className="mt-2 text-xs text-[#B91C1C]">
+                <p role="alert" className="mt-2 text-xs font-semibold text-[#C82838]">
                   Bạn tick xác nhận đã đọc lưu ý giúp Buri trước khi sang chọn mẫu nha.
                 </p>
               )}
@@ -393,7 +403,7 @@ export function RulesStep({
             <button
               type="submit"
               disabled={!isUnlocked}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] disabled:bg-[#D4CBC5] disabled:text-[#7D736C] disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B83B5E]"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
             >
               <span>Tiếp tục chọn đồ</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />

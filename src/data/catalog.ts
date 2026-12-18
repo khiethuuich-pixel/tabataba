@@ -3,6 +3,7 @@ import type { GroupMeta, ProductItem, RulePage, ShopSettings } from '../types/or
 const ASSET_BASE = ((typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './').replace(/\/?$/, '/');
 const resolveAssetUrl = (relativePath: string): string => `${ASSET_BASE}${relativePath.replace(/^\/+/, '')}`;
 
+export const BURI_LOGO_IMAGE = resolveAssetUrl('assets/aistudio/image_52522cca.png');
 export const APPENDIX_LIQUID_IMAGE = resolveAssetUrl('src/assets/images/appendix_liquid_texture_1797600961880.jpg');
 
 export const GROUP_META_MAP: Record<string, GroupMeta> = {
@@ -11,35 +12,35 @@ export const GROUP_META_MAP: Record<string, GroupMeta> = {
     order: 1,
     textureDescription: 'Kem nếp sữa — mềm dẻo, đầm tay, hồi rất chậm',
     imageSrc: resolveAssetUrl('src/assets/images/group_pho_mai_dua_1797600957572.jpg'),
-    surfaceTint: '#F7F1ED',
+    surfaceTint: '#FFF0F3',
   },
   'Sữa lạnh rượu gạo': {
     name: 'Sữa lạnh rượu gạo',
     order: 2,
     textureDescription: 'Kem nếp sữa — mềm dẻo, đầm tay, hồi rất chậm',
     imageSrc: resolveAssetUrl('src/assets/images/group_sua_lanh_ruou_gao_1797600958318.jpg'),
-    surfaceTint: '#F2F5F7',
+    surfaceTint: '#FFF4EE',
   },
   'Sữa Hokkaido': {
     name: 'Sữa Hokkaido',
     order: 3,
     textureDescription: 'Bùn kem dưỡng — mềm nhất, hợp tay lực nhẹ',
     imageSrc: resolveAssetUrl('src/assets/images/group_sua_hokkaido_1797600957687.jpg'),
-    surfaceTint: '#F8F4EC',
+    surfaceTint: '#FFF9E8',
   },
   'Sữa bò': {
     name: 'Sữa bò',
     order: 4,
     textureDescription: 'Kem khô — hơi cản lực, lực tay 3000+ theo hãng',
     imageSrc: resolveAssetUrl('src/assets/images/group_sua_bo_1797600960104.jpg'),
-    surfaceTint: '#F2F6F3',
+    surfaceTint: '#FDF2F7',
   },
   'Sữa đậm': {
     name: 'Sữa đậm',
     order: 5,
     textureDescription: 'Kem khô — hơi cản lực, lực tay 3000+ theo hãng',
     imageSrc: resolveAssetUrl('src/assets/images/group_sua_dam_1797600959260.jpg'),
-    surfaceTint: '#F6F2F6',
+    surfaceTint: '#FFF2EE',
   },
 };
 
