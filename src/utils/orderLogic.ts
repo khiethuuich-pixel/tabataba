@@ -46,6 +46,15 @@ export function countCoreRulesRead(readRuleIndices: number[]): number {
   return CORE_RULE_INDICES.filter((idx) => set.has(idx)).length;
 }
 
+export function canNavigateToRulePage(targetIndex: number, readRuleIndices: number[]): boolean {
+  if (targetIndex <= 0) return true;
+  const set = new Set(readRuleIndices);
+  for (let i = 0; i < targetIndex; i += 1) {
+    if (!set.has(i)) return false;
+  }
+  return true;
+}
+
 export interface CustomerValidationErrors {
   name?: string;
   contact?: string;
@@ -54,10 +63,10 @@ export interface CustomerValidationErrors {
 export function validateCustomerInfo(customer: CustomerInfo): CustomerValidationErrors {
   const errors: CustomerValidationErrors = {};
   if (!customer.name.trim() || customer.name.trim().length < 2) {
-    errors.name = 'Bạn nhập giúp Buri tên hoặc nickname để dễ xưng hô nha.';
+    errors.name = 'Bạn nhập giúp Buri họ tên kèm tên tài khoản Zalo nha.';
   }
   if (!customer.contact.trim() || customer.contact.trim().length < 5) {
-    errors.contact = 'Bạn để lại SĐT, Zalo hoặc link FB/IG để Buri tiện nhắn khi hàng về nhé.';
+    errors.contact = 'Bạn để lại số điện thoại hoặc link Zalo để Buri tiện báo khi hàng về nhé.';
   }
   return errors;
 }

@@ -38,7 +38,7 @@ export function TopBar({
           type="button"
           onClick={() => onSelectStep(1)}
           aria-label={brandName}
-          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-tight text-[#3B2118] hover:text-[#D43F6B] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B] rounded-full sm:pr-1 cursor-pointer"
+          className="inline-flex items-center gap-2 sm:gap-2.5 font-display text-base sm:text-xl font-bold tracking-tight text-[#D43F6B] hover:text-[#B52B55] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B] rounded-full sm:pr-1 cursor-pointer"
         >
           <img
             src={BURI_LOGO_IMAGE}

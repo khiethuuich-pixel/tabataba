@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { BURI_LOGO_IMAGE, VIETNAM_BANKS } from '../data/catalog';
+import { BURI_LOGO_IMAGE, BURI_PAYMENT_QR_IMAGE, VIETNAM_BANKS } from '../data/catalog';
 import type {
   CartSummary,
   CustomerInfo,
@@ -81,11 +81,11 @@ export function PaymentStep({
   useEffect(() => {
     let active = true;
     QRCode.toDataURL(emvPayload, {
-      width: 240,
-      margin: 2,
+      width: 360,
+      margin: 1,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#3B2118',
+        dark: '#000000',
         light: '#FFFFFF',
       },
     })
@@ -403,10 +403,10 @@ export function PaymentStep({
             </span>
           </p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
-            Xác nhận đơn & Thanh toán VietQR
+            Xác nhận đơn và thanh toán
           </h1>
           <p className="mt-1 text-sm text-[#5C3B31]">
-            Hệ thống chỉ mở khóa gửi đơn vào Google Sheet sau khi kiểm tra chuyển khoản đủ 100% giá trị đơn hàng.
+            Hệ thống chỉ ghi nhận đơn khi kiểm tra đã thanh toán đủ và có bill chuyển khoản đúng giá trị đơn hàng
           </p>
         </div>
 
@@ -439,33 +439,27 @@ export function PaymentStep({
 
             <dl className="space-y-2 text-sm">
               <div className="flex justify-between gap-4">
-                <dt className="text-[#7A554A]">Tên khách</dt>
+                <dt className="text-[#7A554A]">Họ và tên (tên Zalo)</dt>
                 <dd className="font-bold text-[#3B2118] text-right">{customer.name}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-[#7A554A]">Liên hệ</dt>
+                <dt className="text-[#7A554A]">Số điện thoại liên hệ</dt>
                 <dd className="font-bold text-[#3B2118] text-right">{customer.contact}</dd>
               </div>
-              {customer.note && (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[#7A554A] shrink-0">Ghi chú</dt>
-                  <dd className="text-[#5C3B31] text-right">{customer.note}</dd>
-                </div>
-              )}
             </dl>
           </div>
 
           <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-2 pb-4 border-b border-dashed border-[#F5CBD8]">
-              <h2 className="font-display text-xl font-bold text-[#3B2118]">
-                Danh sách mẫu ({cartSummary.totalQty} món)
+              <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
+                Danh sách sản phẩm đã chọn ({cartSummary.totalQty} món)
               </h2>
               <button
                 type="button"
                 onClick={onBackToCatalog}
-                className="text-xs font-bold text-[#D43F6B] hover:underline cursor-pointer"
+                className="text-xs font-bold text-[#D43F6B] hover:underline shrink-0 cursor-pointer"
               >
-                Đổi món
+                Đổi sản phẩm - Chọn thêm
               </button>
             </div>
 
@@ -474,7 +468,7 @@ export function PaymentStep({
                 <div key={line.product.id} className="py-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-mono text-[#825B50]">
-                      {line.product.code} · {line.product.weight}g · {line.product.group}
+                      {line.product.code} · {line.product.group}
                     </p>
                     <p className="text-sm font-bold text-[#3B2118]">{line.product.name}</p>
                     <p className="text-xs text-[#7A554A] tabular-nums">
@@ -488,26 +482,14 @@ export function PaymentStep({
               ))}
             </div>
 
-            <div className="pt-4 border-t border-dashed border-[#F5CBD8] space-y-2 text-sm">
-              <div className="flex items-center justify-between text-[#5C3B31]">
-                <span>Tổng trọng lượng ước tính</span>
-                <span className="font-mono tabular-nums font-bold text-[#3B2118]">
-                  {formatWeight(cartSummary.totalWeightGram)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs text-[#7A554A]">
-                <span>Phí cân tạm tính ({formatVnd(settings.weightFeePerKg)}/kg — đóng khi hàng về)</span>
-                <span className="font-mono tabular-nums">~{formatVnd(cartSummary.estimatedWeightFeeVnd)}</span>
-              </div>
-              <div className="pt-3 mt-2 border-t border-dashed border-[#F5CBD8] flex items-baseline justify-between">
-                <span className="font-bold text-[#3B2118]">Tổng tiền cần chuyển khoản</span>
-                <span
-                  data-testid="step3-total-amount"
-                  className="font-mono tabular-nums text-xl font-bold text-[#D43F6B]"
-                >
-                  {formatVnd(cartSummary.subtotalVnd)}
-                </span>
-              </div>
+            <div className="pt-4 border-t border-dashed border-[#F5CBD8] flex items-baseline justify-between">
+              <span className="font-bold text-[#3B2118]">Tổng đơn</span>
+              <span
+                data-testid="step3-total-amount"
+                className="font-mono tabular-nums text-xl font-bold text-[#D43F6B]"
+              >
+                {formatVnd(cartSummary.subtotalVnd)}
+              </span>
             </div>
           </div>
         </section>
@@ -517,36 +499,44 @@ export function PaymentStep({
           {/* Dynamic VietQR Card */}
           <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6">
             <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
-              {/* Stitched Pink QR Frame */}
-              <div className="w-56 shrink-0 bg-[#FFEFF4] border-2 border-dashed border-[#F79AB3] rounded-2xl p-3.5 flex flex-col items-center">
-                <div className="w-full flex items-center justify-between text-[11px] font-bold text-[#5C3B31] mb-2 px-0.5">
-                  <span className="text-[#D43F6B]">VietQR</span>
-                  <span className="font-mono text-[#7A554A]">NAPAS 247</span>
-                </div>
-                {qrDataUrl ? (
+              {/* Official Buri Tabadi Poster with Live Dynamic VietQR (auto-fills exact amount & order code) */}
+              <div className="w-60 sm:w-64 shrink-0 flex flex-col items-center">
+                <div className="relative w-full rounded-2xl overflow-hidden border-2 border-[#F5CBD8] shadow-xs bg-[#FFEFF4]">
                   <img
-                    src={qrDataUrl}
-                    alt={`Mã VietQR thanh toán đơn ${orderCode} số tiền ${formatVnd(cartSummary.subtotalVnd)}`}
-                    className="w-48 h-48 object-contain rounded-xl bg-white border border-[#F5CBD8]"
+                    src={BURI_PAYMENT_QR_IMAGE}
+                    alt="Khung mã QR thanh toán Buri Tabadi Vietcombank"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-auto block select-none"
                   />
-                ) : (
-                  <div className="w-48 h-48 rounded-xl bg-white border border-[#F5CBD8] flex items-center justify-center text-xs text-[#7A554A]">
-                    Đang tạo mã VietQR...
+                  {/* Exact mask over the white rounded QR box in the poster */}
+                  <div className="absolute left-[16.4%] top-[34.1%] w-[67.2%] h-[39.3%] rounded-[8%] bg-white flex items-center justify-center p-[2.8%]">
+                    {qrDataUrl ? (
+                      <img
+                        src={qrDataUrl}
+                        data-testid="dynamic-vietqr-img"
+                        alt={`Mã VietQR động thanh toán ${formatVnd(cartSummary.subtotalVnd)} - Nội dung ${orderCode}`}
+                        className="h-full w-auto max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[11px] font-semibold text-[#7A554A] text-center">
+                        Đang tạo mã QR...
+                      </span>
+                    )}
                   </div>
-                )}
+                </div>
                 <p className="mt-2.5 text-[11px] text-center text-[#5C3B31] leading-snug">
-                  Quét bằng app ngân hàng để tự điền đúng số tiền & mã đơn
+                  Quét bằng app ngân hàng để tự điền đúng <strong>{formatVnd(cartSummary.subtotalVnd)}</strong> &amp; nội dung <strong className="font-mono">{orderCode}</strong>
                 </p>
               </div>
 
               {/* Banking Transfer Details */}
               <div className="flex-1 w-full space-y-3">
                 <div>
-                  <h2 className="font-display text-xl font-bold text-[#3B2118]">
-                    Chuyển khoản đúng số tiền tổng
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
+                    Chuyển đúng tổng tiền - Không tự ý thay đổi mã đơn hàng
                   </h2>
                   <p className="text-xs text-[#7A554A] mt-0.5">
-                    Giữ nguyên số tiền và nội dung chuyển khoản trên app ngân hàng để đối soát nhanh nha.
+                    Giữ nguyên số tiền và nội dung chuyển khoản đã được tạo tự động để đối soát
                   </p>
                 </div>
 
@@ -576,7 +566,7 @@ export function PaymentStep({
                     </div>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Số tiền chính xác</span>
+                    <span className="text-xs text-[#7A554A]">Số tiền cần thanh toán</span>
                     <div className="flex items-center gap-2">
                       <span className="font-mono tabular-nums font-bold text-[#D43F6B]">
                         {formatVnd(cartSummary.subtotalVnd)}
@@ -584,7 +574,7 @@ export function PaymentStep({
                       <button
                         type="button"
                         onClick={() => copyText(String(cartSummary.subtotalVnd), 'số tiền')}
-                        aria-label="Copy số tiền chính xác"
+                        aria-label="Copy số tiền cần thanh toán"
                         className="p-1.5 rounded-lg text-[#7A554A] hover:text-[#D43F6B] hover:bg-[#FFEFF4] cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" aria-hidden="true" />
@@ -592,7 +582,7 @@ export function PaymentStep({
                     </div>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Nội dung CK</span>
+                    <span className="text-xs text-[#7A554A]">Nội dung chuyển khoản</span>
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-[#3B2118]">{orderCode}</span>
                       <button
@@ -613,14 +603,9 @@ export function PaymentStep({
           {/* STRICT PAYMENT VERIFICATION GATE */}
           <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-dashed border-[#F5CBD8]">
-              <div>
-                <h2 className="font-display text-xl font-bold text-[#3B2118]">
-                  Cổng kiểm tra chuyển khoản nghiêm ngặt
-                </h2>
-                <p className="text-xs text-[#7A554A] mt-0.5">
-                  Đơn chỉ được ghi lên Google Sheet khi số tiền thực chuyển đủ {formatVnd(cartSummary.subtotalVnd)}.
-                </p>
-              </div>
+              <h2 className="font-display text-xl font-bold text-[#3B2118]">
+                CỔNG ĐỐI SOÁT THÔNG TIN
+              </h2>
 
               {/* Mode Switcher */}
               <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl self-start sm:self-auto">
@@ -655,7 +640,7 @@ export function PaymentStep({
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <label htmlFor="paid-amount-input" className="text-xs font-bold text-[#4A2E25] whitespace-nowrap">
-                        Số tiền đã CK (₫) <span className="text-[#D43F6B]">*</span>
+                        Số tiền đã thanh toán <span className="text-[#D43F6B]">*</span>
                       </label>
                       <button
                         type="button"
@@ -684,7 +669,7 @@ export function PaymentStep({
 
                   <div>
                     <label htmlFor="tx-ref-input" className="block text-xs font-bold text-[#4A2E25] mb-1.5 whitespace-nowrap">
-                      Mã giao dịch ngân hàng (FT...)
+                      Mã giao dịch (Nội dung chuyển khoản)
                     </label>
                     <input
                       id="tx-ref-input"
@@ -694,7 +679,7 @@ export function PaymentStep({
                         setTransactionRef(e.target.value);
                         setHasCheckedGate(true);
                       }}
-                      placeholder="Ví dụ: FT2612189901"
+                      placeholder={`Ví dụ: ${orderCode}`}
                       className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>
@@ -703,12 +688,12 @@ export function PaymentStep({
                 {/* Bill Upload */}
                 <div>
                   <span className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-                    Ảnh chụp bill chuyển khoản (hoặc nhập mã giao dịch ở trên)
+                    Ảnh chụp bill thanh toán
                   </span>
                   {!billFileName ? (
                     <label className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-2xl border-2 border-dashed border-[#F4AFC3] bg-[#FFF8FA] hover:border-[#D43F6B] hover:bg-[#FFEFF4] text-xs sm:text-sm font-semibold text-[#5C3B31] cursor-pointer transition-colors">
                       <Upload className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-                      <span>Chọn ảnh bill chuyển khoản từ thiết bị</span>
+                      <span>Chọn ảnh bill thanh toán từ thiết bị</span>
                       <input
                         type="file"
                         accept="image/*"

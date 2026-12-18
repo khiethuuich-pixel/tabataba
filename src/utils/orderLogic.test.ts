@@ -5,6 +5,7 @@ import {
   buildVietQrEmvPayload,
   buildVietQrUrl,
   calculateCartSummary,
+  canNavigateToRulePage,
   canUnlockAgreement,
   countCoreRulesRead,
   createOrderCode,
@@ -16,13 +17,35 @@ import {
   validateCustomerInfo,
 } from './orderLogic';
 
-test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups', () => {
+test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups with real photos', () => {
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG.length, 58);
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[0].code, 'MẪU 01');
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[57].code, 'MẪU 58');
+  assert.ok(AI_CHI_YU_YUAN_NIE_CATALOG.every((p) => Boolean(p.imageUrl && p.imageUrl.includes('assets/products/m'))));
+
+  const m03 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M03');
+  const m10 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M10');
+  const m13 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M13');
+  const m14 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M14');
+  const m42 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M42');
+  assert.equal(m03?.packagingNote, 'Túi nhám');
+  assert.equal(m10?.weight, 185);
+  assert.equal(m10?.price, 137000);
+  assert.equal(m13?.name, 'Bánh kem dừa');
+  assert.equal(m14?.name, 'Cuộn kem đôi');
+  assert.equal(m14?.packagingNote, 'Túi nhám');
+  assert.equal(m42?.group, 'Sữa bò');
+  assert.equal(m42?.price, 132000);
 });
 
 test('sequential rule gate unlocks only after reading pages 1/3, 2/3, and 3/3', () => {
+  assert.equal(canNavigateToRulePage(0, []), true);
+  assert.equal(canNavigateToRulePage(1, []), false);
+  assert.equal(canNavigateToRulePage(1, [0]), true);
+  assert.equal(canNavigateToRulePage(2, [0]), false);
+  assert.equal(canNavigateToRulePage(2, [0, 1]), true);
+  assert.equal(canNavigateToRulePage(3, [0, 1, 2]), true);
+
   assert.equal(canUnlockAgreement([0]), false);
   assert.equal(canUnlockAgreement([0, 1]), false);
   assert.equal(canUnlockAgreement([0, 1, 3]), false); // reading appendix does not bypass page 3
@@ -47,11 +70,11 @@ test('dynamic pagination hides pagination for small groups and paginates large g
     onlySelected: false,
     cart: {},
   });
-  assert.equal(suaBo.length, 4);
+  assert.equal(suaBo.length, 11);
   const smallPage = paginateItems(suaBo, 1, 12);
   assert.equal(smallPage.needsPagination, false);
   assert.equal(smallPage.totalPages, 1);
-  assert.equal(smallPage.pageItems.length, 4);
+  assert.equal(smallPage.pageItems.length, 11);
 
   const phoMaiDua = filterAndSortProducts(AI_CHI_YU_YUAN_NIE_CATALOG, {
     group: 'Phô mai dừa tươi',
@@ -86,15 +109,15 @@ test('VietQR URL and EMVCo NAPAS 247 payload encode bank, account, exact amount,
   const code = createOrderCode(new Date('2026-12-18T10:00:00Z'), 1234);
   assert.equal(code, 'BT1812-2234');
   const url = buildVietQrUrl(DEFAULT_SHOP_SETTINGS, 283000, code);
-  assert.ok(url.includes('img.vietqr.io/image/MBB-090123456789-compact2.png'));
+  assert.ok(url.includes('img.vietqr.io/image/VCB-9898902025-compact2.png'));
   assert.ok(url.includes('amount=283000'));
   assert.ok(url.includes('addInfo=BT1812-2234'));
 
   const emv = buildVietQrEmvPayload(DEFAULT_SHOP_SETTINGS, 283000, code);
   assert.ok(emv.startsWith('000201010212'));
   assert.ok(emv.includes('A000000727'));
-  assert.ok(emv.includes('970422')); // MB Bank BIN
-  assert.ok(emv.includes('090123456789'));
+  assert.ok(emv.includes('970436')); // Vietcombank BIN
+  assert.ok(emv.includes('9898902025'));
   assert.ok(emv.includes('5303704')); // VND currency
   assert.ok(emv.includes('5406283000')); // Exact amount
   assert.ok(emv.includes('BT1812-2234'));

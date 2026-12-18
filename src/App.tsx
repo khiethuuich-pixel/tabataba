@@ -22,12 +22,13 @@ import type {
 } from './types/order';
 import {
   calculateCartSummary,
+  canNavigateToRulePage,
   canUnlockAgreement,
   createOrderCode,
   validateCustomerInfo,
 } from './utils/orderLogic';
 
-const STORAGE_KEY = 'buri_tabadi_storefront_v3';
+const STORAGE_KEY = 'buri_tabadi_storefront_v9';
 
 interface PersistedState {
   settings: ShopSettings;
@@ -145,8 +146,23 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const scrollToPageTop = () => {
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+    });
+  };
+
+  useEffect(() => {
+    scrollToPageTop();
+  }, [step, ruleIndex]);
+
   const handleSelectRulePage = (idx: number) => {
+    if (idx > ruleIndex && !canNavigateToRulePage(idx, readRuleIndices)) {
+      showToast('Bạn nhớ xác nhận "Đã đọc" ở cuối trang hiện tại rồi mới qua trang tiếp được nhen!');
+      return;
+    }
     setRuleIndex(idx);
+    scrollToPageTop();
   };
 
   const handleToggleRuleRead = (idx: number, checked: boolean) => {
@@ -156,6 +172,9 @@ export default function App() {
       }
       return prev.filter((item) => item !== idx);
     });
+    if (checked) {
+      scrollToPageTop();
+    }
   };
 
   const handleSelectStep = (target: OrderStep) => {
@@ -264,7 +283,6 @@ export default function App() {
         {step === 1 && (
           <RulesStep
             batchLabel={settings.batchLabel}
-            totalCatalogCount={products.length}
             ruleDeck={ruleDeck}
             ruleIndex={ruleIndex}
             readRuleIndices={readRuleIndices}
@@ -340,17 +358,14 @@ export default function App() {
 
       {/* Quiet Footer (hidden on Step 3 where sticky cart bar sits cleanly at bottom) */}
       {step !== 3 && (
-        <footer className="border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center text-xs font-semibold text-[#825B50] flex items-center justify-center gap-2">
+        <footer className="border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center flex items-center justify-center gap-2">
           <img
             src={BURI_LOGO_IMAGE}
-            alt=""
-            aria-hidden="true"
+            alt="Logo Buri Tabadi"
             referrerPolicy="no-referrer"
-            className="w-6 h-6 rounded-full object-cover ring-1 ring-[#F8A3B9] bg-[#FFE9F0]"
+            className="w-7 h-7 rounded-full object-cover ring-2 ring-[#F8A3B9] bg-[#FFE9F0]"
           />
-          <span className="text-[#3B2118] font-bold">{settings.brandName}</span>
-          <span aria-hidden="true">·</span>
-          <span>Cổng đặt order kết nối Google Sheet</span>
+          <span className="font-display text-base font-bold text-[#D43F6B]">{settings.brandName}</span>
         </footer>
       )}
 

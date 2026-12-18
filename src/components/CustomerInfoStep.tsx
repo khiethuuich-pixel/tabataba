@@ -66,23 +66,28 @@ export function CustomerInfoStep({
               <span>Đã xác nhận đọc đủ 3/3 trang lưu ý</span>
             </p>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#3B2118]">
-              Thông tin của bạn nè
+              Điền thông tin của cục dàng ở đây nhaa
             </h1>
             <p className="text-xs sm:text-sm text-[#7A554A] mt-0.5">
-              Đợt order: {batchLabel}
+              Đợt mở order {batchLabel}
             </p>
           </div>
         </div>
 
-        <p className="text-sm text-[#5C3B31] leading-relaxed">
-          Điền tên và kênh liên hệ để Buri tiện báo khi hàng về nha. Đơn sẽ chỉ được lưu lên Google Sheet sau khi bạn hoàn tất chuyển khoản ở bước cuối.
-        </p>
+        <div className="space-y-2.5 text-sm text-[#5C3B31] leading-relaxed">
+          <p>
+            Điền đúng thông tin: họ tên (kèm tên tài khoản Zalo) - số điện thoại. Buri sẽ thông báo qua Zalo của bạn khi hàng về nha.
+          </p>
+          <p className="font-bold text-[#B02458] bg-[#FFF0F5] border-l-4 border-[#E85B88] px-3.5 py-2.5 rounded-r-xl">
+            Đơn sẽ được ghi nhận sau khi bạn hoàn tất thanh toán ở bước cuối - Nếu chưa thanh toán, đơn sẽ không được ghi nhận
+          </p>
+        </div>
 
-        {/* Only 2 Required Customer Fields (Note Input Removed per User Request) */}
+        {/* Only 2 Required Customer Fields */}
         <div className="space-y-4">
           <div>
             <label htmlFor="customer-name" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-              Tên khách / Nickname (FB, IG, TikTok) <span className="text-[#D43F6B]">*</span>
+              Tên khách hàng (điền kèm tên Zalo) <span className="text-[#D43F6B]">*</span>
             </label>
             <input
               id="customer-name"
@@ -91,7 +96,7 @@ export function CustomerInfoStep({
               autoFocus
               value={customer.name}
               onChange={(e) => handleField('name', e.target.value)}
-              placeholder="Ví dụ: hoatuongvy (Tường Vy)"
+              placeholder="Ví dụ: Nguyễn Tường Vy (Zalo: Tường Vy)"
               className={`w-full px-4 py-3 text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
                 errors.name ? 'border-[#C82838]' : 'border-[#F3D2DC]'
               }`}
@@ -105,7 +110,7 @@ export function CustomerInfoStep({
 
           <div>
             <label htmlFor="customer-contact" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-              Số điện thoại / Zalo / Link FB <span className="text-[#D43F6B]">*</span>
+              Số điện thoại (link Zalo) <span className="text-[#D43F6B]">*</span>
             </label>
             <input
               id="customer-contact"
@@ -113,7 +118,7 @@ export function CustomerInfoStep({
               required
               value={customer.contact}
               onChange={(e) => handleField('contact', e.target.value)}
-              placeholder="Ví dụ: 0912345678 hoặc fb.com/username"
+              placeholder="Ví dụ: 0912345678 hoặc zalo.me/0912345678"
               className={`w-full px-4 py-3 text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
                 errors.contact ? 'border-[#C82838]' : 'border-[#F3D2DC]'
               }`}

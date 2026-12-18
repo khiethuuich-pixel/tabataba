@@ -11,6 +11,7 @@ export interface ProductItem {
   group: string;
   weight: number; // grams
   price: number; // VND
+  packagingNote?: string;
   textureNote?: string;
   imageUrl?: string;
   inStock?: boolean;
@@ -25,8 +26,12 @@ export interface GroupMeta {
 }
 
 export interface RuleEntry {
+  sectionTitle?: string;
+  sectionNote?: string;
   heading: string;
   text: string;
+  highlightNote?: string;
+  isCalloutBox?: boolean;
 }
 
 export interface RulePage {
