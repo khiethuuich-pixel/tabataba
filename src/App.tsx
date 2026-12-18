@@ -90,8 +90,13 @@ function readInitialState(): PersistedState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    const mergedSettings: ShopSettings = {
+      ...DEFAULT_SHOP_SETTINGS,
+      ...(parsed.settings || {}),
+      gasUrl: parsed.settings?.gasUrl?.trim() || DEFAULT_SHOP_SETTINGS.gasUrl,
+    };
     return {
-      settings: { ...DEFAULT_SHOP_SETTINGS, ...(parsed.settings || {}) },
+      settings: mergedSettings,
       products:
         Array.isArray(parsed.products) && parsed.products.length > 0
           ? parsed.products

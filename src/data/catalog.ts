@@ -244,7 +244,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   batchLabel: 'Ăn Khoai Môn',
   sheetId: '1FIZ5VAM2yFn0ZMCld_hguACY0_KDlWwUrKQxkGjrIZ0',
   sheetTab: 'Ăn Khoai Môn',
-  gasUrl: '',
+  gasUrl: 'https://script.google.com/macros/s/AKfycbzKFzznHXqXKrfaEI8k9HeaYr8vuBYpkgTo-QsuGry5WNj6DHLgpo0zHgI_n1oY3UGI/exec',
   bankId: 'VCB',
   bankAccount: '9898902025',
   bankHolder: 'NGUYEN MY DUYEN',
