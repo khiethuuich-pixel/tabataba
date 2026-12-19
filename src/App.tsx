@@ -141,7 +141,13 @@ export default function App() {
   const [cart, setCart] = useState<Record<string, number>>(initial.cart);
   const [ruleIndex, setRuleIndex] = useState<number>(0);
   const [readRuleIndices, setReadRuleIndices] = useState<number[]>(initial.readRuleIndices);
-  const [orderCode, setOrderCode] = useState<string>(() => createOrderCode());
+  const [orderCode, setOrderCode] = useState<string>(() =>
+    createOrderCode(
+      new Date(),
+      undefined,
+      initial.orderHistory.map((o) => o.orderCode)
+    )
+  );
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const [orderHistory, setOrderHistory] = useState<SubmittedOrder[]>(initial.orderHistory);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -460,6 +466,10 @@ export default function App() {
         showToast('Bạn điền tên và thông tin liên hệ trước khi chọn sản phẩm nha.');
         return;
       }
+      if (submittedOrder) {
+        setSubmittedOrder(null);
+        setOrderCode(mintFreshOrderCode(submittedOrder.orderCode));
+      }
       setStep(3);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -478,8 +488,18 @@ export default function App() {
     }
   };
 
+  const mintFreshOrderCode = (extraExcluded?: string) => {
+    const used = orderHistory.map((o) => o.orderCode);
+    if (orderCode) used.push(orderCode);
+    if (extraExcluded) used.push(extraExcluded);
+    return createOrderCode(new Date(), undefined, used);
+  };
+
   const handleUpdateQty = (productId: string, nextQty: number) => {
-    setSubmittedOrder(null);
+    if (submittedOrder) {
+      setSubmittedOrder(null);
+      setOrderCode(mintFreshOrderCode(submittedOrder.orderCode));
+    }
     setCart((prev) => {
       const copy = { ...prev };
       if (nextQty <= 0) {
@@ -505,17 +525,20 @@ export default function App() {
   };
 
   const handleStartNewOrder = () => {
+    const prevCode = submittedOrder?.orderCode;
     setSubmittedOrder(null);
     setCart({});
-    setOrderCode(createOrderCode());
+    setOrderCode(mintFreshOrderCode(prevCode));
     setStep(3);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleReplaceCatalog = (items: ProductItem[], newBatchLabel?: string) => {
+    const prevCode = submittedOrder?.orderCode;
     setProducts(items);
     setCart({});
     setSubmittedOrder(null);
+    setOrderCode(mintFreshOrderCode(prevCode));
     const label = newBatchLabel?.trim() || settings.batchLabel;
     const nextBrandId = slugifyBrandId(label);
     setActiveBrandId(nextBrandId);

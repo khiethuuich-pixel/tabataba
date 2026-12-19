@@ -118,11 +118,11 @@ test('cart summary computes quantities, weights, subtotal, and estimated weight 
 
 test('VietQR URL and EMVCo NAPAS 247 payload encode bank, account, exact amount, and order code', () => {
   const code = createOrderCode(new Date('2026-12-18T10:00:00Z'), 1234);
-  assert.equal(code, 'BT1812-2234');
+  assert.match(code, /^BT1812-[A-Z2-9]{8}$/);
   const url = buildVietQrUrl(DEFAULT_SHOP_SETTINGS, 283000, code);
   assert.ok(url.includes('img.vietqr.io/image/VCB-9898902025-compact2.png'));
   assert.ok(url.includes('amount=283000'));
-  assert.ok(url.includes('addInfo=BT1812-2234'));
+  assert.ok(url.includes(`addInfo=${code}`));
 
   const emv = buildVietQrEmvPayload(DEFAULT_SHOP_SETTINGS, 283000, code);
   assert.ok(emv.startsWith('000201010212'));
@@ -131,8 +131,20 @@ test('VietQR URL and EMVCo NAPAS 247 payload encode bank, account, exact amount,
   assert.ok(emv.includes('9898902025'));
   assert.ok(emv.includes('5303704')); // VND currency
   assert.ok(emv.includes('5406283000')); // Exact amount
-  assert.ok(emv.includes('BT1812-2234'));
+  assert.ok(emv.includes(code));
   assert.match(emv.slice(-8), /^6304[0-9A-F]{4}$/);
+});
+
+test('createOrderCode generates strictly unique, non-repeating codes even within the exact same millisecond', () => {
+  const sameMoment = new Date('2026-12-19T08:30:15.123Z');
+  const seen = new Set<string>();
+  for (let i = 0; i < 500; i += 1) {
+    const code = createOrderCode(sameMoment);
+    assert.match(code, /^BT1912-[A-Z2-9]{8}$/);
+    assert.equal(seen.has(code), false, `Duplicate code generated: ${code}`);
+    seen.add(code);
+  }
+  assert.equal(seen.size, 500);
 });
 
 test('strict payment gate blocks fake/unverified uploads and underpayment, unlocks only on server-verified proof', () => {

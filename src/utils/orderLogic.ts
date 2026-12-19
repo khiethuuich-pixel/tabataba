@@ -100,14 +100,76 @@ export function formatWeight(grams: number): string {
   return `${safe}g`;
 }
 
-export function createOrderCode(date: Date = new Date(), randomSeed?: number): string {
+const ORDER_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 unambiguous chars (no 0/O/1/I/L)
+const issuedOrderCodes = new Set<string>();
+
+function encodeUnambiguous(value: number, length: number): string {
+  const base = ORDER_CODE_ALPHABET.length;
+  let remaining = Math.abs(Math.floor(value));
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out = ORDER_CODE_ALPHABET[remaining % base] + out;
+    remaining = Math.floor(remaining / base);
+  }
+  return out;
+}
+
+function generateCryptoSuffix(length: number): string {
+  const base = ORDER_CODE_ALPHABET.length;
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += ORDER_CODE_ALPHABET[bytes[i] % base];
+  }
+  return out;
+}
+
+export function createOrderCode(
+  date: Date = new Date(),
+  randomSeed?: number,
+  excludeCodes?: Iterable<string>
+): string {
   const dd = String(date.getDate()).padStart(2, '0');
   const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const num =
-    typeof randomSeed === 'number'
-      ? Math.floor(1000 + (Math.abs(randomSeed) % 9000))
-      : Math.floor(1000 + Math.random() * 9000);
-  return `BT${dd}${mm}-${num}`;
+  const msOfDay =
+    date.getHours() * 3_600_000 +
+    date.getMinutes() * 60_000 +
+    date.getSeconds() * 1000 +
+    date.getMilliseconds();
+
+  if (typeof randomSeed === 'number') {
+    const timePart = encodeUnambiguous(msOfDay, 4);
+    const seedPart = encodeUnambiguous(Math.abs(Math.floor(randomSeed)), 4);
+    return `BT${dd}${mm}-${timePart}${seedPart}`;
+  }
+
+  const blocked = new Set<string>(issuedOrderCodes);
+  if (excludeCodes) {
+    for (const c of excludeCodes) {
+      if (c) blocked.add(c.toUpperCase());
+    }
+  }
+
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const timePart = encodeUnambiguous((msOfDay + attempt) % 1_048_576, 4);
+    const randPart = generateCryptoSuffix(4);
+    const candidate = `BT${dd}${mm}-${timePart}${randPart}`;
+    if (!blocked.has(candidate)) {
+      issuedOrderCodes.add(candidate);
+      return candidate;
+    }
+  }
+
+  const fallback = `BT${dd}${mm}-${encodeUnambiguous(Date.now(), 4)}${generateCryptoSuffix(4)}`;
+  issuedOrderCodes.add(fallback);
+  return fallback;
 }
 
 export function canUnlockAgreement(readRuleIndices: number[]): boolean {

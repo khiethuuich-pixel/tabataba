@@ -756,10 +756,15 @@ export function PaymentStep({
                       </button>
                     </div>
                   </div>
-                  <div className="py-2 flex items-center justify-between gap-2">
+                  <div className="py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                     <span className="text-xs text-[#7A554A] shrink-0">Nội dung chuyển khoản</span>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono font-bold text-[#3B2118] truncate">{orderCode}</span>
+                    <div className="flex items-center justify-end gap-2 ml-auto">
+                      <span
+                        data-testid="payment-order-code"
+                        className="font-mono font-bold text-[#D43F6B] bg-[#FFF5F8] border border-[#F8D4E0] px-2.5 py-1 rounded-lg text-[13px] tracking-tight whitespace-nowrap select-all"
+                      >
+                        {orderCode}
+                      </span>
                       <button
                         type="button"
                         onClick={() => copyText(orderCode, 'nội dung chuyển khoản')}
