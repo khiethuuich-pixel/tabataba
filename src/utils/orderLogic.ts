@@ -444,8 +444,8 @@ export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGat
 }
 
 /**
- * Formats order lines into the exact 12-column schema of Buri Tabadi - Order Google Sheet:
- * [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord,
+ * Formats order lines into the exact 13-column schema of Buri Tabadi - Order Google Sheet (A..M):
+ * [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord, Tổng tiền/khách,
  *  Đã CK, Đã đặt hàng, Hãng đã chuyển phát, Đã về kho, Tổng số món/khách, Đã huỷ, Đã hoàn tiền]
  */
 export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' | 'customer' | 'summary'>): (string | number | boolean)[][] {
@@ -457,13 +457,14 @@ export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' 
     `${line.product.group} · ${getProductTexture(line.product)}`,
     line.qty,
     line.product.price.toLocaleString('vi-VN'),
-    true, // Đã CK — always true because strict gate enforces 100% payment first
-    false, // Đã đặt hàng
-    false, // Hãng đã chuyển phát
-    false, // Đã về kho
-    idx === 0 ? order.summary.totalQty : '',
-    false, // Đã huỷ
-    false, // Đã hoàn tiền
+    idx === 0 ? order.summary.subtotalVnd.toLocaleString('vi-VN') : '', // F: Tổng tiền/khách
+    true, // G: Đã CK — always true because strict gate enforces 100% payment first
+    false, // H: Đã đặt hàng
+    false, // I: Hãng đã chuyển phát
+    false, // J: Đã về kho
+    idx === 0 ? order.summary.totalQty : '', // K: Tổng số món/khách
+    false, // L: Đã huỷ
+    false, // M: Đã hoàn tiền
   ]);
 }
 

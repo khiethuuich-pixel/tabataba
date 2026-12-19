@@ -1364,10 +1364,10 @@ export function SettingsModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-[#3B2118]">
-                    Mã Google Apps Script (12 cột đơn hàng + cột M Link Bill CK + cột N Đối chiếu Bill)
+                    Mã Google Apps Script (Chuẩn 13 cột A..M + cột N hiện Hình Bill CK + cột O Link & Đối chiếu)
                   </h3>
                   <p className="text-xs text-[#7A554A] mt-0.5">
-                    Giữ nguyên 12 cột cũ, tự lưu ảnh bill đã duyệt vào Google Drive thư mục “Buri Tabadi - Bill Chuyen Khoan”, gắn link xem bill ở cột M và ghi mã đơn + số tiền đối chiếu ở cột N (chống ghi trùng đơn). Sau khi dán mã mới, nhớ bấm <strong>Deploy → New version</strong> và cấp quyền Google Drive.
+                    Khớp đúng cột <strong>F (Tổng tiền/khách)</strong>, tự lưu ảnh bill vào Google Drive và hiện thẳng hình ảnh bill ở <strong>cột N</strong> + link bấm mở nét ở <strong>cột O</strong>. Sau khi dán mã mới: chọn chạy hàm <strong>capQuyenDriveVaSheet</strong> (nút Run) 1 lần để cấp quyền Drive → bấm <strong>Deploy → Manage deployments → Edit → New version → Deploy</strong>.
                   </p>
                 </div>
                 <button

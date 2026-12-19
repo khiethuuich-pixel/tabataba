@@ -234,11 +234,11 @@ export const BURI_RULE_DECK: RulePage[] = [
 ];
 
 export const BURI_APPS_SCRIPT_CODE = `/**
- * BURI TABADI — Google Apps Script (Chuẩn 12 cột đơn hàng + cột M Link Bill CK + cột N Đối chiếu Bill)
- * Cột A..L: [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord,
+ * BURI TABADI — Google Apps Script (Chuẩn 13 cột A..M + cột N hiện thẳng Hình Bill CK + cột O Link & Đối chiếu)
+ * Cột A..M: [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord, Tổng tiền/khách,
  *            Đã CK, Đã đặt hàng, Hãng đã chuyển phát, Đã về kho, Tổng số món/khách, Đã huỷ, Đã hoàn tiền]
- * Cột M:    Link Bill CK (tự lưu ảnh bill vào Google Drive "Buri Tabadi - Bill Chuyen Khoan" và gắn link xem trực tiếp)
- * Cột N:    Đối chiếu Bill (Mã đơn | Số tiền AI duyệt | Mã tham chiếu — tự động chống ghi trùng mã đơn)
+ * Cột N:    Hình Bill CK (hiển thị trực tiếp ảnh bill ngay trong ô Google Sheet bằng =IMAGE)
+ * Cột O:    Link Bill & Đối chiếu (bấm mở ảnh bill gốc nét trên Drive + Mã đơn + Số tiền đã duyệt)
  */
 
 var BILL_DRIVE_FOLDER_NAME = 'Buri Tabadi - Bill Chuyen Khoan';
@@ -249,6 +249,7 @@ var HEADERS = [
   'Ghi chú chất',
   'Số lượng',
   'Giá ord',
+  'Tổng tiền/khách',
   'Đã CK',
   'Đã đặt hàng',
   'Hãng đã chuyển phát',
@@ -256,9 +257,19 @@ var HEADERS = [
   'Tổng số món/khách',
   'Đã huỷ',
   'Đã hoàn tiền',
-  'Link Bill CK',
-  'Đối chiếu Bill'
+  'Hình Bill CK',
+  'Link Bill & Đối chiếu'
 ];
+
+// Chạy hàm này 1 lần trên thanh công cụ Apps Script (nút Run) để cấp quyền Google Drive + Sheet
+function capQuyenDriveVaSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var folders = DriveApp.getFoldersByName(BILL_DRIVE_FOLDER_NAME);
+  if (!folders.hasNext()) {
+    DriveApp.createFolder(BILL_DRIVE_FOLDER_NAME);
+  }
+  Logger.log('Đã cấp quyền thành công cho Sheet: ' + ss.getName());
+}
 
 function jsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
@@ -273,14 +284,14 @@ function getOrCreateTab(ss, tabName) {
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
   } else {
-    // Tự động bổ sung cột M (Link Bill CK) và cột N (Đối chiếu Bill) cho các tab cũ 12 cột
-    var billHeaderCell = sheet.getRange(1, 13);
-    if (!String(billHeaderCell.getValue() || '').trim()) {
-      billHeaderCell.setValue('Link Bill CK').setFontWeight('bold');
+    // Tự động bổ sung cột N (Hình Bill CK) và cột O (Link Bill & Đối chiếu) cho tab đang dùng
+    var imgHeaderCell = sheet.getRange(1, 14);
+    if (!String(imgHeaderCell.getValue() || '').trim()) {
+      imgHeaderCell.setValue('Hình Bill CK').setFontWeight('bold');
     }
-    var auditHeaderCell = sheet.getRange(1, 14);
-    if (!String(auditHeaderCell.getValue() || '').trim()) {
-      auditHeaderCell.setValue('Đối chiếu Bill').setFontWeight('bold');
+    var linkHeaderCell = sheet.getRange(1, 15);
+    if (!String(linkHeaderCell.getValue() || '').trim()) {
+      linkHeaderCell.setValue('Link Bill & Đối chiếu').setFontWeight('bold');
     }
   }
   return sheet;
@@ -291,7 +302,7 @@ function isDuplicateOrderCode(sheet, orderCode) {
   if (!code) return false;
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return false;
-  var colValues = sheet.getRange(2, 14, lastRow - 1, 1).getValues();
+  var colValues = sheet.getRange(2, 15, lastRow - 1, 1).getValues();
   for (var i = 0; i < colValues.length; i++) {
     var cell = String(colValues[i][0] || '').toUpperCase();
     if (cell.indexOf(code) !== -1) {
@@ -307,7 +318,7 @@ function formatVndBasic(amount) {
 }
 
 function saveBillImageToDrive(base64Data, mimeType, orderCode, customerName) {
-  if (!base64Data) return '';
+  if (!base64Data) return null;
   var folders = DriveApp.getFoldersByName(BILL_DRIVE_FOLDER_NAME);
   var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(BILL_DRIVE_FOLDER_NAME);
 
@@ -328,9 +339,14 @@ function saveBillImageToDrive(base64Data, mimeType, orderCode, customerName) {
   try {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (shareErr) {
-    // Nếu tài khoản Google Workspace khóa chia sẻ công khai, vẫn dùng được link trực tiếp của chủ shop
+    // Nếu Google Workspace khóa chia sẻ công khai, vẫn dùng được link xem cho chủ shop
   }
-  return file.getUrl();
+  var fileId = file.getId();
+  return {
+    fileId: fileId,
+    viewUrl: 'https://drive.google.com/file/d/' + fileId + '/view',
+    imageUrl: 'https://lh3.googleusercontent.com/d/' + fileId + '=w600'
+  };
 }
 
 function doPost(e) {
@@ -367,60 +383,73 @@ function doPost(e) {
       });
     }
 
-    var billUrl = '';
+    var savedBill = null;
     var billNote = '';
     if (data.bill_image_base64) {
       try {
-        billUrl = saveBillImageToDrive(
+        savedBill = saveBillImageToDrive(
           data.bill_image_base64,
           data.bill_image_mime,
           data.order_code,
           data.customer_name
         );
       } catch (driveErr) {
-        billNote = ' (Chưa cấp quyền Google Drive cho Apps Script để lưu ảnh bill)';
+        billNote = ' (Chưa cấp quyền Google Drive: hãy mở Apps Script chạy hàm capQuyenDriveVaSheet 1 lần rồi Deploy lại)';
       }
     }
 
     var startRow = sheet.getLastRow() + 1;
 
-    var normalized = rows.map(function (r) {
-      var arr = Array.isArray(r) ? r.slice(0, 12) : [];
-      while (arr.length < 12) arr.push('');
+    var normalized = rows.map(function (r, idx) {
+      var arr = Array.isArray(r) ? r.slice() : [];
+      // Tương thích ngược nếu client gửi 12 cột cũ -> chèn Tổng tiền/khách vào cột F (index 5)
+      if (arr.length === 12) {
+        arr.splice(5, 0, idx === 0 ? formatVndBasic(data.order_subtotal).replace('đ', '') : '');
+      }
+      arr = arr.slice(0, 13);
+      while (arr.length < 13) arr.push('');
       return arr;
     });
 
-    sheet.getRange(startRow, 1, normalized.length, 12).setValues(normalized);
-    // Insert checkboxes for boolean columns F..I (6..9) and K..L (11..12)
-    sheet.getRange(startRow, 6, normalized.length, 4).insertCheckboxes();
-    sheet.getRange(startRow, 11, normalized.length, 2).insertCheckboxes();
+    sheet.getRange(startRow, 1, normalized.length, 13).setValues(normalized);
+    // Insert checkboxes for boolean columns G..J (7..10) and L..M (12..13)
+    sheet.getRange(startRow, 7, normalized.length, 4).insertCheckboxes();
+    sheet.getRange(startRow, 12, normalized.length, 2).insertCheckboxes();
 
-    // Cột 13 (M): Gắn link bấm xem ảnh bill trên Google Drive ngay tại dòng đầu tiên của đơn
-    if (billUrl) {
-      var safeCodeLabel = String(data.order_code || 'CK').replace(/[^A-Za-z0-9_-]/g, '');
-      var safeUrl = billUrl.replace(/"/g, '');
+    var safeCodeLabel = String(data.order_code || 'CK').replace(/[^A-Za-z0-9_-]/g, '');
+    var auditLabel =
+      (safeCodeLabel ? safeCodeLabel + ' | ' : '') +
+      formatVndBasic(data.paid_amount) +
+      (data.tx_ref ? ' | ' + String(data.tx_ref).replace(/"/g, '').trim() : '');
+
+    if (savedBill && savedBill.imageUrl) {
+      // Cột N (14): Hiển thị trực tiếp HÌNH ẢNH BILL trong ô Google Sheet
+      var safeImgUrl = savedBill.imageUrl.replace(/"/g, '');
+      sheet.getRange(startRow, 14).setFormula('=IMAGE("' + safeImgUrl + '")');
+      sheet.setRowHeight(startRow, 110);
+      if (sheet.getColumnWidth(14) < 150) {
+        sheet.setColumnWidth(14, 150);
+      }
+
+      // Cột O (15): Link mở ảnh bill gốc nét trên Drive + thông tin đối chiếu
+      var safeViewUrl = savedBill.viewUrl.replace(/"/g, '');
       sheet
-        .getRange(startRow, 13)
-        .setFormula('=HYPERLINK("' + safeUrl + '", "Xem Bill ' + safeCodeLabel + '")');
+        .getRange(startRow, 15)
+        .setFormula('=HYPERLINK("' + safeViewUrl + '", "Xem Bill ' + auditLabel + '")');
+    } else {
+      sheet.getRange(startRow, 15).setValue('Đã duyệt: ' + auditLabel);
     }
-
-    // Cột 14 (N): Ghi thông tin đối chiếu bill (mã đơn · số tiền đã duyệt · mã tham chiếu)
-    var auditParts = [];
-    if (data.order_code) auditParts.push(String(data.order_code).trim());
-    auditParts.push('Đã duyệt: ' + formatVndBasic(data.paid_amount));
-    if (data.tx_ref) auditParts.push('Ref: ' + String(data.tx_ref).trim());
-    sheet.getRange(startRow, 14).setValue(auditParts.join(' | '));
 
     return jsonResponse({
       ok: true,
       order_code: data.order_code || '',
       rows_written: normalized.length,
-      bill_url: billUrl,
+      bill_url: savedBill ? savedBill.viewUrl : '',
       message:
         'Đã ghi ' +
         normalized.length +
         ' dòng đơn hàng' +
-        (billUrl ? ' kèm link ảnh bill' : '') +
+        (savedBill ? ' kèm hình ảnh bill' : '') +
         ' vào tab "' +
         sheet.getName() +
         '".' +
@@ -432,6 +461,6 @@ function doPost(e) {
 }
 
 function doGet() {
-  return jsonResponse({ ok: true, status: 'Buri Tabadi Order & Bill Sync WebApp ready' });
+  return jsonResponse({ ok: true, status: 'Buri Tabadi Order & Bill Image Sync WebApp ready' });
 }
 `;

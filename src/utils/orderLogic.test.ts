@@ -182,7 +182,7 @@ test('strict payment gate blocks fake/unverified uploads and underpayment, unloc
   assert.equal(verified.shortfallVnd, 0);
 });
 
-test('formatOrderRowsForSheet matches Buri Tabadi 12-column live sheet layout', () => {
+test('formatOrderRowsForSheet matches Buri Tabadi 13-column live sheet layout (A..M)', () => {
   const summary = calculateCartSummary(AI_CHI_YU_YUAN_NIE_CATALOG, { M01: 1, M38: 2 });
   const rows = formatOrderRowsForSheet({
     orderCode: 'BT1812-4321',
@@ -190,13 +190,15 @@ test('formatOrderRowsForSheet matches Buri Tabadi 12-column live sheet layout', 
     summary,
   });
   assert.equal(rows.length, 2);
-  assert.equal(rows[0].length, 12);
+  assert.equal(rows[0].length, 13);
   assert.ok(String(rows[0][0]).includes('Minh Anh'));
-  assert.equal(rows[0][4], '101.000'); // Giá ord formatted like live sheet
-  assert.equal(rows[0][5], true); // Đã CK = TRUE
-  assert.equal(rows[0][9], 3); // Tổng số món/khách on row 1
+  assert.equal(rows[0][4], '101.000'); // E: Giá ord formatted like live sheet
+  assert.equal(rows[0][5], summary.subtotalVnd.toLocaleString('vi-VN')); // F: Tổng tiền/khách on row 1
+  assert.equal(rows[0][6], true); // G: Đã CK = TRUE
+  assert.equal(rows[0][10], 3); // K: Tổng số món/khách on row 1
   assert.equal(rows[1][0], ''); // Subsequent row leaves customer name blank
-  assert.equal(rows[1][9], ''); // Subsequent row leaves item count blank
+  assert.equal(rows[1][5], ''); // Subsequent row leaves customer total blank
+  assert.equal(rows[1][10], ''); // Subsequent row leaves item count blank
 });
 
 test('brand library helpers generate Firestore-safe brand IDs and merge built-in with saved brands', () => {
