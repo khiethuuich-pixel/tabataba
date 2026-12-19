@@ -8,6 +8,7 @@ import {
   Download,
   FileCheck2,
   Lock,
+  PackageSearch,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -38,6 +39,7 @@ interface PaymentStepProps {
   onBackToCatalog: () => void;
   onBackToInfo: () => void;
   onOpenSettings: () => void;
+  onOpenOrderTracking?: () => void;
   onOrderConfirmed: (order: SubmittedOrder) => void;
   onStartNewOrder: () => void;
   onNotify: (message: string) => void;
@@ -52,6 +54,7 @@ export function PaymentStep({
   onBackToCatalog,
   onBackToInfo,
   onOpenSettings,
+  onOpenOrderTracking,
   onOrderConfirmed,
   onStartNewOrder,
   onNotify,
@@ -547,14 +550,27 @@ export function PaymentStep({
 
           {/* Actions */}
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => copyText(summaryText, 'biên lai đơn hàng')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#3B2118] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
-            >
-              <Copy className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-              <span>Copy biên lai gửi Buri</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => copyText(summaryText, 'biên lai đơn hàng')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#3B2118] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+              >
+                <Copy className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
+                <span>Copy biên lai gửi Buri</span>
+              </button>
+
+              {onOpenOrderTracking && (
+                <button
+                  type="button"
+                  onClick={onOpenOrderTracking}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#D43F6B] bg-white hover:bg-[#FFF5F8] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+                >
+                  <PackageSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Theo dõi đơn (Tab 5)</span>
+                </button>
+              )}
+            </div>
 
             <button
               type="button"

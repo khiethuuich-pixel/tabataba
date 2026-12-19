@@ -1,4 +1,52 @@
-export type OrderStep = 1 | 2 | 3 | 4;
+export type OrderStep = 1 | 2 | 3 | 4 | 5;
+
+export type TrackedOrderStage =
+  | 'pending'
+  | 'paid'
+  | 'ordered'
+  | 'shipped'
+  | 'arrived'
+  | 'cancelled'
+  | 'refunded';
+
+export interface TrackedOrderProduct {
+  productName: string;
+  textureNote: string;
+  qty: number;
+  stage: TrackedOrderStage;
+  paid: boolean;
+  ordered: boolean;
+  shipped: boolean;
+  arrived: boolean;
+  cancelled: boolean;
+  refunded: boolean;
+}
+
+export interface TrackedOrderRecord {
+  id: string;
+  customerName: string;
+  phoneLast3: string;
+  maskedCustomerLabel: string;
+  sheetTab: string;
+  totalQty: number;
+  stage: TrackedOrderStage;
+  paid: boolean;
+  ordered: boolean;
+  shipped: boolean;
+  arrived: boolean;
+  cancelled: boolean;
+  refunded: boolean;
+  items: TrackedOrderProduct[];
+}
+
+export interface OrderTrackingResponse {
+  ok: boolean;
+  source: 'apps_script' | 'google_sheet_csv' | 'unavailable';
+  sheetTab: string;
+  updatedAtMs: number;
+  orders: TrackedOrderRecord[];
+  message?: string;
+}
 
 export type PaymentGateMode = 'strict_manual';
 

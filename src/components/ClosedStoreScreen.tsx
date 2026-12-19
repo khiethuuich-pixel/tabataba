@@ -1,4 +1,4 @@
-import { Clock, Eye, Lock, ShieldCheck } from 'lucide-react';
+import { Clock, Eye, Lock, PackageSearch, ShieldCheck } from 'lucide-react';
 import { BURI_LOGO_IMAGE } from '../data/catalog';
 import type { StoreSchedule, StoreScheduleStatus } from '../types/order';
 import { DEFAULT_CLOSED_MESSAGE, formatCloseTimeVi } from '../utils/orderLogic';
@@ -7,6 +7,7 @@ interface ClosedStoreScreenProps {
   schedule: StoreSchedule;
   status: StoreScheduleStatus;
   isAdmin: boolean;
+  onOpenOrderTracking: () => void;
   onOpenAdminSettings: () => void;
   onToggleAdminPreview: () => void;
 }
@@ -15,6 +16,7 @@ export function ClosedStoreScreen({
   schedule,
   status,
   isAdmin,
+  onOpenOrderTracking,
   onOpenAdminSettings,
   onToggleAdminPreview,
 }: ClosedStoreScreenProps) {
@@ -63,6 +65,17 @@ export function ClosedStoreScreen({
 
         <div className="rounded-2xl bg-[#FFF8FA] border border-dashed border-[#F5CBD8] px-4 py-4 text-sm text-[#5C3B31] leading-relaxed whitespace-pre-line">
           {schedule.closedMessage?.trim() || DEFAULT_CLOSED_MESSAGE}
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={onOpenOrderTracking}
+            className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border-2 border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+          >
+            <PackageSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Theo dõi đơn hàng đã đặt (Tab 5)</span>
+          </button>
         </div>
 
         <div className="pt-2 border-t border-dashed border-[#F5CBD8]">

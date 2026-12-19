@@ -34,7 +34,7 @@ export const LEGACY_RETIRED_GAS_URLS = new Set<string>([
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   brandName: 'Buri Tabadi',
   batchLabel: 'Ăn Khoai Môn',
-  sheetId: '',
+  sheetId: '1FIZ5VAM2yFn0ZMCId_hguACY0_KDIWwUrKQxkGjrlZ0',
   sheetTab: 'Ăn Khoai Môn',
   gasUrl:
     'https://script.google.com/macros/s/AKfycbyd2Mmf3wOyRAMW2OGYTFCWwBm-by8Eq1sKd6QMIo_12p6vIdsrNdEY5RCLDwmE3yKvWQ/exec',
@@ -893,10 +893,166 @@ function handleAdminVaultAction(action, data) {
   return jsonResponse({ ok: false, message: 'Hành động Kho Admin không hợp lệ.' });
 }
 
+function maskCustomerForTracker(rawColA) {
+  var raw = String(rawColA || '').trim();
+  if (!raw) return { customerName: 'Khách hàng', phoneLast3: '', maskedCustomerLabel: 'Khách hàng' };
+  var withoutCode = raw.replace(/\\[[^\\]]*\\]/g, ' ').trim();
+  var phoneLast3 = '';
+  var parenMatch = withoutCode.match(/\\(([^)]+)\\)/);
+  if (parenMatch && parenMatch[1]) {
+    var digits = parenMatch[1].replace(/\\D/g, '');
+    if (digits.length >= 3) phoneLast3 = digits.slice(-3);
+  }
+  if (!phoneLast3) {
+    var loose = withoutCode.match(/\\d[\\d\\s.-]{5,15}\\d/);
+    if (loose) {
+      var d2 = loose[0].replace(/\\D/g, '');
+      if (d2.length >= 3) phoneLast3 = d2.slice(-3);
+    }
+  }
+  var nameClean = withoutCode
+    .replace(/\\([^)]*\\)/g, ' ')
+    .replace(/https?:\\/\\/\\S+/gi, ' ')
+    .replace(/\\b\\d{6,}\\b/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  var customerName = nameClean || 'Khách hàng';
+  return {
+    customerName: customerName,
+    phoneLast3: phoneLast3,
+    maskedCustomerLabel: phoneLast3 ? customerName + ' (***' + phoneLast3 + ')' : customerName
+  };
+}
+
+function toTrackerBool(val) {
+  if (val === true || val === 1) return true;
+  var s = String(val || '').trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'yes' || s === 'x' || s === '✓';
+}
+
+function buildPublicOrderTrackerResponse(ss, requestedTab) {
+  var tabName = String(requestedTab || 'Ăn Khoai Môn').trim();
+  if (!tabName || tabName.toLowerCase() === VAULT_TAB_NAME.toLowerCase()) {
+    tabName = 'Ăn Khoai Môn';
+  }
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    var allTabs = ss.getSheets();
+    for (var t = 0; t < allTabs.length; t++) {
+      if (allTabs[t].getName() !== VAULT_TAB_NAME) {
+        sheet = allTabs[t];
+        tabName = sheet.getName();
+        break;
+      }
+    }
+  }
+  if (!sheet || sheet.getLastRow() < 2) {
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      tracker_supported: true,
+      sheet_tab: tabName,
+      orders: []
+    });
+  }
+
+  var lastRow = sheet.getLastRow();
+  var maxCol = Math.min(13, Math.max(6, sheet.getLastColumn()));
+  var values = sheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+  var orders = [];
+  var current = null;
+
+  for (var i = 0; i < values.length; i++) {
+    var r = values[i];
+    var colA = String(r[0] || '').trim();
+    var productName = String(r[1] || '').trim().slice(0, 160);
+    var textureNote = String(r[2] || '').trim().slice(0, 120);
+    var qty = Math.max(1, Math.round(Number(r[3]) || 1));
+    if (!colA && !productName) continue;
+
+    var colF = String(r[5] || '').trim().toLowerCase();
+    var isLegacy12 = colF === 'true' || colF === 'false';
+    var flags = isLegacy12
+      ? {
+          paid: toTrackerBool(r[5]),
+          ordered: toTrackerBool(r[6]),
+          shipped: toTrackerBool(r[7]),
+          arrived: toTrackerBool(r[8]),
+          cancelled: toTrackerBool(r[10]),
+          refunded: toTrackerBool(r[11])
+        }
+      : {
+          paid: toTrackerBool(r[6]),
+          ordered: toTrackerBool(r[7]),
+          shipped: toTrackerBool(r[8]),
+          arrived: toTrackerBool(r[9]),
+          cancelled: toTrackerBool(r[11]),
+          refunded: toTrackerBool(r[12])
+        };
+
+    if (colA) {
+      var idInfo = maskCustomerForTracker(colA);
+      current = {
+        id: 'trk_' + (i + 2) + '_' + (idInfo.phoneLast3 || 'x'),
+        customerName: idInfo.customerName,
+        phoneLast3: idInfo.phoneLast3,
+        maskedCustomerLabel: idInfo.maskedCustomerLabel,
+        sheetTab: tabName,
+        paid: flags.paid,
+        ordered: flags.ordered,
+        shipped: flags.shipped,
+        arrived: flags.arrived,
+        cancelled: flags.cancelled,
+        refunded: flags.refunded,
+        items: []
+      };
+      orders.push(current);
+    }
+
+    if (!current || !productName) continue;
+    current.items.push({
+      productName: productName,
+      textureNote: textureNote,
+      qty: qty,
+      paid: flags.paid,
+      ordered: flags.ordered,
+      shipped: flags.shipped,
+      arrived: flags.arrived,
+      cancelled: flags.cancelled,
+      refunded: flags.refunded
+    });
+    current.paid = current.paid || flags.paid;
+    current.ordered = current.ordered || flags.ordered;
+    current.shipped = current.shipped || flags.shipped;
+    current.arrived = current.arrived || flags.arrived;
+  }
+
+  var nonEmpty = [];
+  for (var j = orders.length - 1; j >= 0; j--) {
+    if (orders[j].items.length > 0) {
+      nonEmpty.push(orders[j]);
+      if (nonEmpty.length >= 300) break;
+    }
+  }
+
+  return jsonResponse({
+    ok: true,
+    version: SCRIPT_VERSION,
+    tracker_supported: true,
+    sheet_tab: tabName,
+    orders: nonEmpty
+  });
+}
+
 function doPost(e) {
   try {
     var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var action = String(data.action || '').trim();
+
+    if (action === 'public_order_tracker') {
+      return buildPublicOrderTrackerResponse(SpreadsheetApp.getActiveSpreadsheet(), data.sheet_tab);
+    }
 
     if (action.indexOf('vault_') === 0) {
       return handleAdminVaultAction(action, data);
@@ -995,6 +1151,7 @@ function doPost(e) {
       ok: true,
       version: SCRIPT_VERSION,
       vault_supported: true,
+      tracker_supported: true,
       order_code: data.order_code || '',
       rows_written: normalized.length,
       image_embedded: imageEmbedded,
@@ -1014,13 +1171,19 @@ function doPost(e) {
   }
 }
 
-function doGet() {
+function doGet(e) {
+  var action = e && e.parameter && e.parameter.action ? String(e.parameter.action).trim() : '';
+  if (action === 'tracker') {
+    var reqTab = e && e.parameter && e.parameter.sheetTab ? String(e.parameter.sheetTab).trim() : '';
+    return buildPublicOrderTrackerResponse(SpreadsheetApp.getActiveSpreadsheet(), reqTab);
+  }
   return jsonResponse({
     ok: true,
     version: SCRIPT_VERSION,
     bill_image_supported: true,
     vault_supported: true,
-    status: 'Buri Tabadi Order, Bill Image & Private Admin Vault v4 ready'
+    tracker_supported: true,
+    status: 'Buri Tabadi Order, Bill Image, Tracker & Private Admin Vault v4 ready'
   });
 }
 `;

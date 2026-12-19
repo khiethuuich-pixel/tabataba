@@ -33,6 +33,12 @@ import {
   sanitizeVaultCreateInput,
   sanitizeVaultPatchInput,
 } from './vaultLogic.ts';
+import {
+  parseAllowedGoogleSheetId,
+  parseCsvMatrix,
+  parseSheetRowsToTrackedOrders,
+  sanitizeTrackedOrdersFromApi,
+} from './orderTracking.ts';
 import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS } from '../data/catalog.ts';
 import type { AdminVaultItem, SavedBrandCatalog, StoreSchedule } from '../types/order.ts';
 
@@ -694,16 +700,31 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
       const billImageSupported = json.bill_image_supported === true;
       const vaultSupported = json.vault_supported === true;
+      const trackerSupported = json.tracker_supported === true;
       const version = typeof json.version === 'string' ? json.version : '';
+
+      if (billImageSupported && vaultSupported && trackerSupported) {
+        res.json({
+          ok: true,
+          billImageSupported: true,
+          vaultSupported: true,
+          trackerSupported: true,
+          version,
+          message:
+            'Đã kết nối chuẩn bản v4 mới nhất! Ảnh bill tự hiện ở cột N + Kho lưu trữ Admin đồng bộ vĩnh viễn + Tab 5 Theo dõi đơn hàng cập nhật trực tiếp từ Google Sheet.',
+        });
+        return;
+      }
 
       if (billImageSupported && vaultSupported) {
         res.json({
           ok: true,
           billImageSupported: true,
           vaultSupported: true,
+          trackerSupported: false,
           version,
           message:
-            'Đã kết nối chuẩn bản v4 mới nhất! Ảnh bill tự hiện ở cột N + Kho lưu trữ Admin đồng bộ vĩnh viễn trên Google Sheet & Drive (không bao giờ mất khi deploy lại).',
+            'Đã có ảnh bill cột N & Kho Admin, nhưng cần cập nhật lại Mã Apps Script v4 mới nhất (Deploy → New version) để bật đồng bộ trực tiếp Tab 5 Theo dõi đơn hàng từ Google Sheet.',
         });
         return;
       }
@@ -713,9 +734,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           ok: true,
           billImageSupported: true,
           vaultSupported: false,
+          trackerSupported: false,
           version,
           message:
-            'Đã có ảnh bill ở cột N (bản v3), nhưng chưa bật lưu vĩnh viễn Kho Admin! Hãy copy Mã Apps Script v4 ở tab "Mã Apps Script" và bấm Deploy → New version để Kho Admin không bị mất dữ liệu trên Vercel.',
+            'Đã có ảnh bill ở cột N (bản v3), nhưng chưa bật Kho Admin & Tab 5 Theo dõi đơn! Hãy copy Mã Apps Script v4 ở tab "Mã Apps Script" và bấm Deploy → New version.',
         });
         return;
       }
@@ -738,6 +760,96 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         message: 'Không thể kiểm tra link Apps Script lúc này. Vui lòng thử lại sau vài giây.',
       });
     }
+  });
+
+  // ==================== PUBLIC PRIVACY-SAFE ORDER TRACKING (TAB 5) ====================
+  app.get('/api/orders/track', async (req, res) => {
+    const rawTab = typeof req.query.sheetTab === 'string' ? req.query.sheetTab.trim().slice(0, 80) : '';
+    const sheetTab =
+      !rawTab || rawTab.toLowerCase() === 'khoadmin' ? DEFAULT_SHOP_SETTINGS.sheetTab : rawTab;
+    const allowedGasUrl = parseAllowedGasUrl(req.query.gasUrl, fallbackGasUrl);
+    const allowedSheetId =
+      parseAllowedGoogleSheetId(req.query.sheetId) ||
+      parseAllowedGoogleSheetId(DEFAULT_SHOP_SETTINGS.sheetId);
+
+    res.setHeader('Cache-Control', 'no-store');
+
+    // 1. Primary path: Apps Script v4 privacy-safe public_order_tracker (works even when Google Sheet is Private)
+    if (allowedGasUrl) {
+      try {
+        const gasRes = await fetchImpl(allowedGasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'public_order_tracker',
+            sheet_tab: sheetTab,
+          }),
+          redirect: 'follow',
+        });
+        const text = await gasRes.text();
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          parsed = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          parsed = null;
+        }
+        if (gasRes.ok && parsed && parsed.ok === true && parsed.tracker_supported === true) {
+          const resolvedTab =
+            typeof parsed.sheet_tab === 'string' && parsed.sheet_tab.trim()
+              ? parsed.sheet_tab.trim().slice(0, 80)
+              : sheetTab;
+          const safeOrders = sanitizeTrackedOrdersFromApi(parsed.orders, resolvedTab);
+          res.json({
+            ok: true,
+            source: 'apps_script',
+            sheetTab: resolvedTab,
+            updatedAtMs: Date.now(),
+            orders: safeOrders,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to Google Sheet CSV fallback
+      }
+    }
+
+    // 2. Fallback path: Server-side Google Sheet GViz CSV (strictly masked server-side before returning)
+    if (allowedSheetId) {
+      try {
+        const csvUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(allowedSheetId)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetTab)}`;
+        const csvRes = await fetchImpl(csvUrl, {
+          method: 'GET',
+          redirect: 'follow',
+        });
+        const contentType = (csvRes.headers.get('content-type') || '').toLowerCase();
+        const csvText = await csvRes.text();
+        const looksLikeHtml = /^\s*<!doctype|^\s*<html/i.test(csvText);
+        if (csvRes.ok && !looksLikeHtml && (contentType.includes('csv') || contentType.includes('text/plain') || csvText.includes(','))) {
+          const matrix = parseCsvMatrix(csvText);
+          const safeOrders = parseSheetRowsToTrackedOrders(matrix, sheetTab);
+          res.json({
+            ok: true,
+            source: 'google_sheet_csv',
+            sheetTab,
+            updatedAtMs: Date.now(),
+            orders: safeOrders,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to unavailable response
+      }
+    }
+
+    res.json({
+      ok: false,
+      source: 'unavailable',
+      sheetTab,
+      updatedAtMs: Date.now(),
+      orders: [],
+      message:
+        'Chưa đồng bộ được danh sách đơn từ Google Sheet. Chủ shop vui lòng cập nhật Mã Apps Script v4 mới nhất (Deploy → New version) trong Cài đặt Admin.',
+    });
   });
 
   // ==================== SERVER-SIDE AI BILL VERIFICATION (GEMINI VISION) ====================

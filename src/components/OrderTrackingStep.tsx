@@ -1,0 +1,672 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock,
+  Package,
+  PackageCheck,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Truck,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type {
+  OrderTrackingResponse,
+  SubmittedOrder,
+  TrackedOrderRecord,
+  TrackedOrderStage,
+} from '../types/order';
+
+interface OrderTrackingStepProps {
+  batchLabel: string;
+  sheetTab: string;
+  sheetId: string;
+  gasUrl: string;
+  isStoreClosed: boolean;
+  isAdmin: boolean;
+  localOrderHistory: SubmittedOrder[];
+  onBackToOrder: () => void;
+  onOpenSettings: () => void;
+}
+
+type FilterStage = 'all' | 'paid' | 'ordered' | 'shipped' | 'arrived' | 'cancelled';
+
+const STAGE_FILTER_OPTIONS: { key: FilterStage; label: string }[] = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'paid', label: 'Đã CK' },
+  { key: 'ordered', label: 'Đã đặt hàng' },
+  { key: 'shipped', label: 'Hãng đã chuyển' },
+  { key: 'arrived', label: 'Đã về kho' },
+  { key: 'cancelled', label: 'Huỷ / Hoàn tiền' },
+];
+
+const PROGRESS_STEPS: {
+  key: 'paid' | 'ordered' | 'shipped' | 'arrived';
+  label: string;
+  shortLabel: string;
+}[] = [
+  { key: 'paid', label: 'Đã chuyển khoản', shortLabel: 'Đã CK' },
+  { key: 'ordered', label: 'Đã đặt hàng', shortLabel: 'Đã đặt' },
+  { key: 'shipped', label: 'Hãng đã chuyển phát', shortLabel: 'Hãng chuyển' },
+  { key: 'arrived', label: 'Đã về kho', shortLabel: 'Về kho' },
+];
+
+function normalizeSearchText(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
+function maskLocalPhoneLast3(contact: string): string {
+  const matches = String(contact || '').match(/\d{6,15}/g);
+  if (matches && matches.length > 0) {
+    return matches[matches.length - 1].slice(-3);
+  }
+  const digits = String(contact || '').replace(/\D/g, '');
+  return digits.length >= 3 ? digits.slice(-3) : '';
+}
+
+function mapLocalHistoryToMaskedOrders(
+  history: SubmittedOrder[],
+  sheetTab: string
+): TrackedOrderRecord[] {
+  return history.map((order, idx) => {
+    const cleanName = order.customer.name.trim() || 'Khách hàng';
+    const phoneLast3 = maskLocalPhoneLast3(order.customer.contact);
+    const items = order.summary.items.map((line) => ({
+      productName: `${line.product.code} - ${line.product.name}`,
+      textureNote: line.product.textureNote || line.product.group || '',
+      qty: line.qty,
+      stage: 'paid' as TrackedOrderStage,
+      paid: true,
+      ordered: false,
+      shipped: false,
+      arrived: false,
+      cancelled: false,
+      refunded: false,
+    }));
+    return {
+      id: `local_${order.orderCode || idx}`,
+      customerName: cleanName,
+      phoneLast3,
+      maskedCustomerLabel: phoneLast3 ? `${cleanName} (***${phoneLast3})` : cleanName,
+      sheetTab,
+      totalQty: order.summary.totalQty,
+      stage: 'paid',
+      paid: true,
+      ordered: false,
+      shipped: false,
+      arrived: false,
+      cancelled: false,
+      refunded: false,
+      items,
+    };
+  });
+}
+
+function getStageDisplay(stage: TrackedOrderStage): {
+  label: string;
+  badgeClass: string;
+  Icon: typeof CheckCircle2;
+} {
+  switch (stage) {
+    case 'arrived':
+      return {
+        label: 'Đã về kho',
+        badgeClass: 'bg-[#EEF9F3] border-[#BFE6D0] text-[#14653E]',
+        Icon: PackageCheck,
+      };
+    case 'shipped':
+      return {
+        label: 'Hãng đã chuyển phát',
+        badgeClass: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]',
+        Icon: Truck,
+      };
+    case 'ordered':
+      return {
+        label: 'Đã đặt hàng',
+        badgeClass: 'bg-[#FFF8E6] border-[#F4DB9A] text-[#8A5A12]',
+        Icon: Package,
+      };
+    case 'paid':
+      return {
+        label: 'Đã chuyển khoản',
+        badgeClass: 'bg-[#FFEFF4] border-[#F5C5D4] text-[#C22F5B]',
+        Icon: CheckCircle2,
+      };
+    case 'refunded':
+      return {
+        label: 'Đã hoàn tiền',
+        badgeClass: 'bg-[#F3F4F6] border-[#D1D5DB] text-[#4B5563]',
+        Icon: XCircle,
+      };
+    case 'cancelled':
+      return {
+        label: 'Đã huỷ',
+        badgeClass: 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]',
+        Icon: XCircle,
+      };
+    default:
+      return {
+        label: 'Đang đối chiếu',
+        badgeClass: 'bg-[#FAF5F0] border-[#E7D6CE] text-[#6A483E]',
+        Icon: Clock,
+      };
+  }
+}
+
+function formatSyncTime(ms: number): string {
+  if (!ms) return '';
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).format(new Date(ms));
+  } catch {
+    return '';
+  }
+}
+
+export function OrderTrackingStep({
+  batchLabel,
+  sheetTab,
+  sheetId,
+  gasUrl,
+  isStoreClosed,
+  isAdmin,
+  localOrderHistory,
+  onBackToOrder,
+  onOpenSettings,
+}: OrderTrackingStepProps) {
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState<FilterStage>('all');
+  const [trackingState, setTrackingState] = useState<OrderTrackingResponse | null>(null);
+  const [fetchError, setFetchError] = useState('');
+
+  const activeSheetTab = sheetTab.trim() || batchLabel.trim() || 'Ăn Khoai Môn';
+
+  const loadTrackedOrders = useCallback(
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setFetchError('');
+      try {
+        const params = new URLSearchParams();
+        params.set('sheetTab', activeSheetTab);
+        if (gasUrl.trim()) params.set('gasUrl', gasUrl.trim());
+        if (sheetId.trim()) params.set('sheetId', sheetId.trim());
+
+        const res = await fetch(`/api/orders/track?${params.toString()}`, {
+          method: 'GET',
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => null)) as OrderTrackingResponse | null;
+        if (!res.ok || !data) {
+          setFetchError('Không thể kết nối máy chủ tra cứu đơn hàng lúc này. Bạn thử bấm làm mới nha.');
+          return;
+        }
+        setTrackingState(data);
+      } catch {
+        setFetchError('Kết nối mạng bị gián đoạn khi tải danh sách từ Google Sheet.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [activeSheetTab, gasUrl, sheetId]
+  );
+
+  useEffect(() => {
+    void loadTrackedOrders(false);
+  }, [loadTrackedOrders]);
+
+  const isLiveFromSheet = Boolean(trackingState?.ok && trackingState.source !== 'unavailable');
+
+  const displayOrders = useMemo<TrackedOrderRecord[]>(() => {
+    if (isLiveFromSheet && trackingState) {
+      return trackingState.orders;
+    }
+    if (localOrderHistory.length > 0) {
+      return mapLocalHistoryToMaskedOrders(localOrderHistory, activeSheetTab);
+    }
+    return [];
+  }, [isLiveFromSheet, trackingState, localOrderHistory, activeSheetTab]);
+
+  const stageCounts = useMemo(() => {
+    const counts: Record<FilterStage, number> = {
+      all: displayOrders.length,
+      paid: 0,
+      ordered: 0,
+      shipped: 0,
+      arrived: 0,
+      cancelled: 0,
+    };
+    for (const order of displayOrders) {
+      if (order.cancelled || order.refunded || order.stage === 'cancelled' || order.stage === 'refunded') {
+        counts.cancelled += 1;
+      } else if (order.stage === 'arrived') {
+        counts.arrived += 1;
+      } else if (order.stage === 'shipped') {
+        counts.shipped += 1;
+      } else if (order.stage === 'ordered') {
+        counts.ordered += 1;
+      } else if (order.stage === 'paid') {
+        counts.paid += 1;
+      }
+    }
+    return counts;
+  }, [displayOrders]);
+
+  const filteredOrders = useMemo(() => {
+    const q = normalizeSearchText(searchQuery);
+    const digitsOnly = searchQuery.replace(/\D/g, '');
+
+    return displayOrders.filter((order) => {
+      if (stageFilter !== 'all') {
+        if (stageFilter === 'cancelled') {
+          if (!order.cancelled && !order.refunded) return false;
+        } else if (order.stage !== stageFilter) {
+          return false;
+        }
+      }
+
+      if (!q && !digitsOnly) return true;
+
+      const haystack = normalizeSearchText(
+        [
+          order.customerName,
+          order.phoneLast3,
+          order.maskedCustomerLabel,
+          ...order.items.map((it) => `${it.productName} ${it.textureNote}`),
+        ].join(' ')
+      );
+
+      if (q && haystack.includes(q)) return true;
+      if (digitsOnly && order.phoneLast3 && order.phoneLast3.includes(digitsOnly.slice(-3))) {
+        return true;
+      }
+      return false;
+    });
+  }, [displayOrders, searchQuery, stageFilter]);
+
+  const resolvedTabLabel = trackingState?.sheetTab || activeSheetTab;
+  const syncTimeLabel = trackingState?.updatedAtMs ? formatSyncTime(trackingState.updatedAtMs) : '';
+
+  return (
+    <main className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-5 sm:py-9 space-y-5 sm:space-y-6">
+      {/* Page Header */}
+      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-dashed border-[#F5CBD8]">
+        <div className="space-y-1.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-[#825B50] flex items-center flex-wrap gap-2">
+            <span>Bước 5 · Theo dõi đơn hàng</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-[#D43F6B]">Đợt {resolvedTabLabel}</span>
+          </p>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
+            Tra cứu trạng thái đơn hàng
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5C3B31] max-w-2xl leading-relaxed">
+            Dữ liệu cập nhật trực tiếp từ Google Sheet của shop. Tìm bằng <strong>tên khách</strong>,{' '}
+            <strong>3 số cuối số điện thoại</strong>, <strong>tên sản phẩm</strong> hoặc{' '}
+            <strong>ghi chú chất</strong>.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!isStoreClosed && (
+            <button
+              type="button"
+              onClick={onBackToOrder}
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#5C3B31] bg-white hover:bg-[#FFEFF4] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
+              <span>Quay lại đặt đơn</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="tracker-refresh-btn"
+            disabled={loading || refreshing}
+            onClick={() => void loadTrackedOrders(true)}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-60 rounded-2xl transition-all cursor-pointer"
+          >
+            <RefreshCw
+              className={`w-4 h-4 shrink-0 ${loading || refreshing ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{refreshing ? 'Đang cập nhật...' : 'Cập nhật từ Sheet'}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Search & Filter Controls */}
+      <section
+        aria-label="Tìm kiếm và lọc đơn hàng"
+        className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-5 space-y-4"
+      >
+        <div className="relative">
+          <Search
+            className="w-4 h-4 text-[#A4796E] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            data-testid="tracker-search-input"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm tên khách, 3 số cuối SĐT, sản phẩm hoặc chất..."
+            aria-label="Tìm đơn hàng theo tên, 3 số cuối số điện thoại, sản phẩm hoặc ghi chú chất"
+            className="w-full min-h-[48px] pl-10 pr-11 py-2.5 text-sm text-[#3B2118] placeholder:text-[#A4837A] bg-[#FFF8FA] border-2 border-[#F5CBD8] focus:border-[#D43F6B] focus:bg-white focus:outline-none rounded-2xl transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Xóa từ khóa tìm kiếm"
+              className="w-10 h-10 inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-[#8A635A] hover:text-[#D43F6B] rounded-xl cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {/* Stage Filter Tabs */}
+        <div
+          role="tablist"
+          aria-label="Lọc theo trạng thái đơn hàng"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+        >
+          {STAGE_FILTER_OPTIONS.map((opt) => {
+            const active = stageFilter === opt.key;
+            const count = stageCounts[opt.key];
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStageFilter(opt.key)}
+                className={`min-h-[40px] px-3 sm:px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#D43F6B] text-white border-[#D43F6B]'
+                    : 'bg-[#FFF8FA] text-[#5C3B31] border-[#F5CBD8] hover:bg-[#FFEFF4]'
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span
+                  className={`font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-md ${
+                    active ? 'bg-white/20 text-white' : 'bg-white text-[#825B50]'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quiet Metadata + Privacy Notice Row */}
+        <div className="pt-2 border-t border-dashed border-[#F5CBD8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A554A]">
+          <p className="inline-flex items-center gap-1.5 font-semibold text-[#5C3B31]">
+            <ShieldCheck className="w-4 h-4 text-[#18804E] shrink-0" aria-hidden="true" />
+            <span>Bảo mật: chỉ hiển thị tên &amp; 3 số cuối SĐT (không lộ SĐT đầy đủ hay ảnh bill).</span>
+          </p>
+          <p className="font-mono tabular-nums text-[11px] sm:text-xs text-[#825B50]">
+            {isLiveFromSheet
+              ? `Đồng bộ Google Sheet${syncTimeLabel ? ` · ${syncTimeLabel}` : ''} · ${filteredOrders.length}/${displayOrders.length} đơn`
+              : localOrderHistory.length > 0
+                ? `Hiển thị ${filteredOrders.length} đơn gửi từ máy này`
+                : 'Chưa có dữ liệu từ Sheet'}
+          </p>
+        </div>
+      </section>
+
+      {/* Connection / Setup Notice when Live Sheet Sync Unavailable */}
+      {(fetchError || (trackingState && !isLiveFromSheet)) && (
+        <section
+          role="status"
+          data-testid="tracker-sync-notice"
+          className="rounded-3xl bg-[#FFF9E8] border-2 border-[#F2DC9B] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertCircle className="w-5 h-5 text-[#B57B22] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-1 text-xs sm:text-sm text-[#6B4A1E] min-w-0">
+              <p className="font-bold text-[#4A2E14]">
+                {fetchError
+                  ? 'Tạm chưa tải được dữ liệu từ Google Sheet'
+                  : 'Đang chờ chủ shop cập nhật kết nối Google Sheet (bản v4)'}
+              </p>
+              <p className="leading-relaxed">
+                {fetchError ||
+                  trackingState?.message ||
+                  'Chủ shop vui lòng dán Mã Apps Script v4 mới nhất và bấm Deploy → New version để khách tra cứu đơn trực tiếp từ Google Sheet.'}
+              </p>
+              {localOrderHistory.length > 0 && (
+                <p className="text-xs font-semibold text-[#8A5A12]">
+                  Bên dưới đang hiển thị tạm {localOrderHistory.length} đơn bạn đã đặt trên thiết bị này.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-[#3B2118] bg-white hover:bg-[#FFF3CC] border border-[#E6C775] rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-[#B57B22]" aria-hidden="true" />
+              <span>Mở Cài đặt Admin</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Main Orders List */}
+      {loading ? (
+        <section aria-label="Đang tải danh sách đơn hàng" className="space-y-4">
+          {[0, 1, 2].map((skeleton) => (
+            <div
+              key={skeleton}
+              className="bg-white border-2 border-[#F5CBD8] rounded-3xl p-5 space-y-4 animate-pulse"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="h-6 w-48 bg-[#FCE8EF] rounded-xl" />
+                <div className="h-7 w-28 bg-[#FCE8EF] rounded-xl" />
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                <div className="h-8 bg-[#FFF3F7] rounded-xl" />
+                <div className="h-8 bg-[#FFF3F7] rounded-xl" />
+                <div className="h-8 bg-[#FFF3F7] rounded-xl" />
+                <div className="h-8 bg-[#FFF3F7] rounded-xl" />
+              </div>
+              <div className="h-14 bg-[#FFF8FA] rounded-2xl" />
+            </div>
+          ))}
+        </section>
+      ) : filteredOrders.length === 0 ? (
+        <section
+          data-testid="tracker-empty-state"
+          className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-8 sm:p-10 text-center space-y-3"
+        >
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-[#FFEFF4] border border-[#F5C5D4] flex items-center justify-center text-[#D43F6B]">
+            <Package className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
+            {searchQuery || stageFilter !== 'all'
+              ? 'Không tìm thấy đơn phù hợp'
+              : 'Chưa có đơn hàng nào trong tab này'}
+          </h2>
+          <p className="text-xs sm:text-sm text-[#7A554A] max-w-md mx-auto leading-relaxed">
+            {searchQuery || stageFilter !== 'all'
+              ? 'Thử nhập lại tên không dấu, 3 số cuối số điện thoại hoặc chọn bộ lọc "Tất cả" để xem toàn bộ danh sách.'
+              : `Tab "${resolvedTabLabel}" trên Google Sheet hiện chưa có đơn nào được ghi nhận hoặc đang chờ cập nhật kết nối.`}
+          </p>
+          {(searchQuery || stageFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setStageFilter('all');
+              }}
+              className="mt-2 min-h-[44px] inline-flex items-center justify-center px-4 py-2 text-xs sm:text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+            >
+              Xem tất cả đơn hàng
+            </button>
+          )}
+        </section>
+      ) : (
+        <section aria-label="Danh sách đơn hàng theo dõi" className="space-y-4">
+          {filteredOrders.map((order) => {
+            const stageMeta = getStageDisplay(order.stage);
+            const StageIcon = stageMeta.Icon;
+            const isTerminated = order.cancelled || order.refunded;
+
+            return (
+              <article
+                key={order.id}
+                data-testid="tracked-order-card"
+                className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl overflow-hidden"
+              >
+                {/* Card Header: Masked Name + Last 3 Phone Digits + Overall Status */}
+                <div className="px-4 sm:px-6 py-4 bg-[#FFF8FA] border-b border-dashed border-[#F5CBD8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-base sm:text-lg font-bold text-[#3B2118] break-words">
+                        {order.customerName}
+                      </h2>
+                      {order.phoneLast3 && (
+                        <span
+                          data-testid="tracked-phone-last3"
+                          className="font-mono tabular-nums text-xs sm:text-sm font-bold text-[#D43F6B] bg-white border border-[#F5C5D4] px-2 py-0.5 rounded-lg"
+                        >
+                          ***{order.phoneLast3}
+                        </span>
+                      )}
+                      {!isLiveFromSheet && (
+                        <span className="text-[11px] font-bold text-[#8A5A12] bg-[#FFF4D6] border border-[#F2DC9B] px-2 py-0.5 rounded-lg">
+                          Đơn từ thiết bị này
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#7A554A] tabular-nums">
+                      Tổng <strong className="text-[#3B2118]">{order.totalQty}</strong> sản phẩm · Tab{' '}
+                      <strong className="text-[#3B2118]">{order.sheetTab}</strong>
+                    </p>
+                  </div>
+
+                  <div
+                    className={`self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold border rounded-xl shrink-0 ${stageMeta.badgeClass}`}
+                  >
+                    <StageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{stageMeta.label}</span>
+                  </div>
+                </div>
+
+                {/* Progress Milestones (for active non-cancelled orders) */}
+                {!isTerminated && (
+                  <div className="px-4 sm:px-6 py-3.5 border-b border-[#FCE8EF] bg-white">
+                    <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {PROGRESS_STEPS.map((stepMeta, idx) => {
+                        const done = Boolean(order[stepMeta.key]);
+                        return (
+                          <li
+                            key={stepMeta.key}
+                            className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs font-bold ${
+                              done
+                                ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#14653E]'
+                                : 'bg-[#FFFBFD] border-[#F5E2E8] text-[#A2857E]'
+                            }`}
+                          >
+                            <span
+                              className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] shrink-0 ${
+                                done ? 'bg-[#18804E] text-white' : 'bg-[#F5E2E8] text-[#8A6B63]'
+                              }`}
+                            >
+                              {done ? <Check className="w-3 h-3" aria-hidden="true" /> : idx + 1}
+                            </span>
+                            <span className="hidden sm:inline truncate">{stepMeta.label}</span>
+                            <span className="sm:hidden truncate">{stepMeta.shortLabel}</span>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
+                )}
+
+                {/* Itemized Products: Product Name + Texture Note + Qty */}
+                <div className="px-4 sm:px-6 py-3.5">
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-3 pb-2 border-b border-[#FCE8EF] text-[11px] font-bold uppercase tracking-wider text-[#8A635A]">
+                    <span className="col-span-6">Tên sản phẩm</span>
+                    <span className="col-span-4">Ghi chú chất</span>
+                    <span className="col-span-2 text-right">Số lượng</span>
+                  </div>
+
+                  <ul className="divide-y divide-[#FCE8EF]">
+                    {order.items.map((item, idx) => {
+                      const itemDifferentStage = item.stage !== order.stage;
+                      const itemStageMeta = itemDifferentStage ? getStageDisplay(item.stage) : null;
+                      return (
+                        <li
+                          key={`${order.id}_${idx}`}
+                          className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-1.5 sm:gap-3 items-start sm:items-center"
+                        >
+                          <div className="sm:col-span-6 min-w-0">
+                            <p className="text-sm font-bold text-[#3B2118] break-words">
+                              {item.productName}
+                            </p>
+                            {itemStageMeta && (
+                              <span
+                                className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold border rounded-lg ${itemStageMeta.badgeClass}`}
+                              >
+                                {itemStageMeta.label}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="sm:col-span-4 flex items-baseline justify-between sm:block gap-2">
+                            <span className="sm:hidden text-[11px] font-bold text-[#8A635A] shrink-0">
+                              Ghi chú chất:
+                            </span>
+                            <p className="text-xs sm:text-sm font-semibold text-[#6A483E] text-right sm:text-left break-words">
+                              {item.textureNote || 'Theo mẫu gốc'}
+                            </p>
+                          </div>
+
+                          <div className="sm:col-span-2 flex items-baseline justify-between sm:justify-end gap-2">
+                            <span className="sm:hidden text-[11px] font-bold text-[#8A635A]">
+                              Số lượng:
+                            </span>
+                            <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-[#D43F6B]">
+                              × {item.qty}
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+    </main>
+  );
+}

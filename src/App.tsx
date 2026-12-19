@@ -4,6 +4,7 @@ import { Clock, EyeOff } from 'lucide-react';
 import { CatalogStep } from './components/CatalogStep';
 import { ClosedStoreScreen } from './components/ClosedStoreScreen';
 import { CustomerInfoStep } from './components/CustomerInfoStep';
+import { OrderTrackingStep } from './components/OrderTrackingStep';
 import { PaymentStep } from './components/PaymentStep';
 import { RulesStep } from './components/RulesStep';
 import { SettingsModal } from './components/SettingsModal';
@@ -114,9 +115,11 @@ function readInitialState(): PersistedState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const savedGasUrl = parsed.settings?.gasUrl?.trim() || '';
+    const savedSheetId = parsed.settings?.sheetId?.trim() || '';
     const mergedSettings: ShopSettings = {
       ...DEFAULT_SHOP_SETTINGS,
       ...(parsed.settings || {}),
+      sheetId: savedSheetId || DEFAULT_SHOP_SETTINGS.sheetId,
       gasUrl:
         savedGasUrl && !LEGACY_RETIRED_GAS_URLS.has(savedGasUrl)
           ? savedGasUrl
@@ -510,6 +513,11 @@ export default function App() {
   };
 
   const handleSelectStep = (target: OrderStep) => {
+    if (target === 5) {
+      setStep(5);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (target === 1) {
       setStep(1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -873,11 +881,30 @@ export default function App() {
       )}
 
       <div className="flex-1 w-full min-w-0">
-        {effectiveStoreClosed ? (
+        {step === 5 ? (
+          <OrderTrackingStep
+            batchLabel={settings.batchLabel}
+            sheetTab={settings.sheetTab}
+            sheetId={settings.sheetId}
+            gasUrl={settings.gasUrl}
+            isStoreClosed={effectiveStoreClosed}
+            isAdmin={isAdmin}
+            localOrderHistory={orderHistory}
+            onBackToOrder={() => {
+              setStep(canAccessStep3 ? 3 : 1);
+              scrollToPageTop();
+            }}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        ) : effectiveStoreClosed ? (
           <ClosedStoreScreen
             schedule={storeSchedule}
             status={scheduleStatus}
             isAdmin={isAdmin}
+            onOpenOrderTracking={() => {
+              setStep(5);
+              scrollToPageTop();
+            }}
             onOpenAdminSettings={() => setSettingsOpen(true)}
             onToggleAdminPreview={() => setAdminPreviewBypass(true)}
           />
@@ -951,6 +978,10 @@ export default function App() {
                   scrollToPageTop();
                 }}
                 onOpenSettings={() => setSettingsOpen(true)}
+                onOpenOrderTracking={() => {
+                  setStep(5);
+                  scrollToPageTop();
+                }}
                 onOrderConfirmed={handleOrderConfirmed}
                 onStartNewOrder={handleStartNewOrder}
                 onNotify={showToast}
