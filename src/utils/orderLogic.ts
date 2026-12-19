@@ -642,3 +642,136 @@ export function parseCatalogImport(rawText: string, fallbackGroup: string = 'Đ�
 
   return items;
 }
+
+function normalizeMatchKey(text: string): string {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function extractProductCodeNumber(text: string): number | null {
+  const normalized = normalizeMatchKey(text);
+  const match = normalized.match(/\b(?:mau|m)\s*0*(\d{1,3})\b/);
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+/**
+ * Matches a Google Sheet tracked row (productName + textureNote) back to its catalog ProductItem image.
+ * Checks active catalog first, then saved/built-in brand library catalogs, with group/texture disambiguation.
+ */
+export function resolveTrackedProductImage(
+  productName: string,
+  textureNote: string,
+  activeProducts: ProductItem[],
+  brandLibrary: SavedBrandCatalog[] = []
+): string {
+  const rawName = String(productName || '').trim();
+  const rawTexture = String(textureNote || '').trim();
+  if (!rawName) return '';
+
+  // Build ordered candidate pool: active catalog first, then all saved/built-in brands (deduped by id+imageUrl)
+  const pool: ProductItem[] = [];
+  const seen = new Set<string>();
+  const pushProduct = (p: ProductItem) => {
+    const img = String(p.imageUrl || '').trim();
+    if (!img) return;
+    const key = `${p.id}|${p.code}|${img}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    pool.push(p);
+  };
+
+  for (const p of activeProducts) pushProduct(p);
+  for (const brand of brandLibrary) {
+    for (const p of brand.products || []) pushProduct(p);
+  }
+
+  if (pool.length === 0) return '';
+
+  const normRowName = normalizeMatchKey(rawName);
+  const strippedRowName = normRowName.replace(/^(?:mau|m)\s*0*\d{1,3}\s*/, '').trim();
+  const normTexture = normalizeMatchKey(rawTexture);
+  const rowCodeNum = extractProductCodeNumber(rawName);
+
+  // 1. Code match (e.g. "MẪU 04 - Bánh gạo nhỏ" -> code number 4 -> M04)
+  if (rowCodeNum !== null) {
+    const codeMatches = pool.filter((p) => {
+      const pCodeNum = extractProductCodeNumber(p.code) ?? extractProductCodeNumber(p.id);
+      return pCodeNum === rowCodeNum;
+    });
+    if (codeMatches.length === 1) {
+      return codeMatches[0].imageUrl || '';
+    }
+    if (codeMatches.length > 1) {
+      const scored = codeMatches
+        .map((p) => {
+          const pName = normalizeMatchKey(p.name);
+          const pGroup = normalizeMatchKey(p.group);
+          let score = 0;
+          if (strippedRowName && (pName === strippedRowName || strippedRowName.includes(pName) || pName.includes(strippedRowName))) {
+            score += 4;
+          }
+          if (normTexture && pGroup && (normTexture.includes(pGroup) || pGroup.includes(normTexture))) {
+            score += 2;
+          }
+          return { p, score };
+        })
+        .sort((a, b) => b.score - a.score);
+      return scored[0].p.imageUrl || '';
+    }
+  }
+
+  // 2. Product name match (preferring texture/group match when duplicate names exist across texture groups)
+  const targetName = strippedRowName || normRowName;
+  if (targetName) {
+    let bestProduct: ProductItem | null = null;
+    let bestScore = 0;
+
+    for (const p of pool) {
+      const pName = normalizeMatchKey(p.name);
+      const pCodeAndName = normalizeMatchKey(`${p.code} ${p.name}`);
+      const pGroup = normalizeMatchKey(p.group);
+      let score = 0;
+
+      if (pCodeAndName === normRowName) {
+        score = 10;
+      } else if (pName === targetName) {
+        score = 8;
+      } else if (pName.length >= 3 && (targetName.includes(pName) || pName.includes(targetName))) {
+        score = 5;
+      }
+
+      if (score > 0 && normTexture && pGroup && (normTexture.includes(pGroup) || pGroup.includes(normTexture))) {
+        score += 3;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestProduct = p;
+      }
+    }
+
+    if (bestProduct && bestScore >= 5) {
+      return bestProduct.imageUrl || '';
+    }
+  }
+
+  // 3. Fallback: group meta representative image if textureNote matches a known group exactly
+  if (normTexture) {
+    for (const [groupName, meta] of Object.entries(GROUP_META_MAP)) {
+      const normGroup = normalizeMatchKey(groupName);
+      if (normGroup && normTexture.includes(normGroup) && meta.imageSrc) {
+        return meta.imageSrc;
+      }
+    }
+  }
+
+  return '';
+}
+

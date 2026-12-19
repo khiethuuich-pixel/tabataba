@@ -18,6 +18,7 @@ import {
   mergeBrandLibrary,
   paginateItems,
   parseCatalogImport,
+  resolveTrackedProductImage,
   slugifyBrandId,
   validateCustomerInfo,
 } from './orderLogic';
@@ -296,3 +297,32 @@ test('storefront schedule computes duration, counts down, and auto-closes at exp
   assert.equal(alwaysOpen.isOpen, true);
   assert.equal(alwaysOpen.reason, 'always_open');
 });
+
+test('resolveTrackedProductImage matches tracked Sheet rows by code, name, and texture group', () => {
+  // Exact code match (even when Sheet shortens the product name)
+  assert.equal(
+    resolveTrackedProductImage('MẪU 04 - Bánh gạo nhỏ', 'Phô mai sữa dừa', AI_CHI_YU_YUAN_NIE_CATALOG),
+    './assets/products/m04.jpg'
+  );
+  assert.equal(
+    resolveTrackedProductImage('MẪU 31 - Cuộn ống', 'Sữa lạnh rượu gạo', AI_CHI_YU_YUAN_NIE_CATALOG),
+    './assets/products/m31.jpg'
+  );
+
+  // Name match with texture group disambiguation ("Swiss roll đôi" exists in M07 Phô mai sữa dừa & M32 Sữa lạnh rượu gạo)
+  assert.equal(
+    resolveTrackedProductImage('Swiss roll đôi', 'Phô mai sữa dừa', AI_CHI_YU_YUAN_NIE_CATALOG),
+    './assets/products/m07.jpg'
+  );
+  assert.equal(
+    resolveTrackedProductImage('Swiss roll đôi', 'Sữa lạnh rượu gạo', AI_CHI_YU_YUAN_NIE_CATALOG),
+    './assets/products/m32.jpg'
+  );
+
+  // Unknown item without matching group returns empty string cleanly (UI renders fallback icon)
+  assert.equal(
+    resolveTrackedProductImage('Sản phẩm đặt riêng', 'Chất đặc biệt', AI_CHI_YU_YUAN_NIE_CATALOG),
+    ''
+  );
+});
+

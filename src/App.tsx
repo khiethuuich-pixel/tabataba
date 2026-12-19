@@ -887,6 +887,8 @@ export default function App() {
             sheetTab={settings.sheetTab}
             sheetId={settings.sheetId}
             gasUrl={settings.gasUrl}
+            products={products}
+            brandLibrary={brandLibrary}
             isStoreClosed={effectiveStoreClosed}
             isAdmin={isAdmin}
             localOrderHistory={orderHistory}

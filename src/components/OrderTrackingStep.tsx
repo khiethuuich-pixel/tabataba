@@ -17,16 +17,21 @@ import {
 } from 'lucide-react';
 import type {
   OrderTrackingResponse,
+  ProductItem,
+  SavedBrandCatalog,
   SubmittedOrder,
   TrackedOrderRecord,
   TrackedOrderStage,
 } from '../types/order';
+import { resolveTrackedProductImage } from '../utils/orderLogic';
 
 interface OrderTrackingStepProps {
   batchLabel: string;
   sheetTab: string;
   sheetId: string;
   gasUrl: string;
+  products: ProductItem[];
+  brandLibrary: SavedBrandCatalog[];
   isStoreClosed: boolean;
   isAdmin: boolean;
   localOrderHistory: SubmittedOrder[];
@@ -183,6 +188,8 @@ export function OrderTrackingStep({
   sheetTab,
   sheetId,
   gasUrl,
+  products,
+  brandLibrary,
   isStoreClosed,
   isAdmin,
   localOrderHistory,
@@ -195,6 +202,13 @@ export function OrderTrackingStep({
   const [stageFilter, setStageFilter] = useState<FilterStage>('all');
   const [trackingState, setTrackingState] = useState<OrderTrackingResponse | null>(null);
   const [fetchError, setFetchError] = useState('');
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [previewItem, setPreviewItem] = useState<{
+    imageUrl: string;
+    productName: string;
+    textureNote: string;
+    qty: number;
+  } | null>(null);
 
   const activeSheetTab = sheetTab.trim() || batchLabel.trim() || 'Ăn Khoai Môn';
 
@@ -610,50 +624,99 @@ export function OrderTrackingStep({
                   </div>
                 )}
 
-                {/* Itemized Products: Product Name + Texture Note + Qty */}
+                {/* Itemized Products: Photo + Product Name + Texture Note + Qty */}
                 <div className="px-4 sm:px-6 py-3.5">
                   <div className="hidden sm:grid sm:grid-cols-12 gap-3 pb-2 border-b border-[#FCE8EF] text-[11px] font-bold uppercase tracking-wider text-[#8A635A]">
-                    <span className="col-span-6">Tên sản phẩm</span>
+                    <span className="col-span-6">Sản phẩm đã mua</span>
                     <span className="col-span-4">Ghi chú chất</span>
                     <span className="col-span-2 text-right">Số lượng</span>
                   </div>
 
                   <ul className="divide-y divide-[#FCE8EF]">
                     {order.items.map((item, idx) => {
+                      const itemKey = `${order.id}_${idx}`;
                       const itemDifferentStage = item.stage !== order.stage;
                       const itemStageMeta = itemDifferentStage ? getStageDisplay(item.stage) : null;
+                      const resolvedImage = resolveTrackedProductImage(
+                        item.productName,
+                        item.textureNote,
+                        products,
+                        brandLibrary
+                      );
+                      const hasValidImage = Boolean(resolvedImage && !failedImages[itemKey]);
+
                       return (
                         <li
-                          key={`${order.id}_${idx}`}
-                          className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-1.5 sm:gap-3 items-start sm:items-center"
+                          key={itemKey}
+                          className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-start sm:items-center"
                         >
-                          <div className="sm:col-span-6 min-w-0">
-                            <p className="text-sm font-bold text-[#3B2118] break-words">
-                              {item.productName}
-                            </p>
-                            {itemStageMeta && (
-                              <span
-                                className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold border rounded-lg ${itemStageMeta.badgeClass}`}
+                          <div className="sm:col-span-6 flex items-center gap-3 min-w-0">
+                            {hasValidImage ? (
+                              <button
+                                type="button"
+                                data-testid="tracked-product-thumb"
+                                onClick={() =>
+                                  setPreviewItem({
+                                    imageUrl: resolvedImage,
+                                    productName: item.productName,
+                                    textureNote: item.textureNote || 'Theo mẫu gốc',
+                                    qty: item.qty,
+                                  })
+                                }
+                                aria-label={`Xem phóng to ảnh ${item.productName}`}
+                                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border-2 border-[#F5CBD8] bg-[#FFF8FA] shrink-0 group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
                               >
-                                {itemStageMeta.label}
-                              </span>
+                                <img
+                                  src={resolvedImage}
+                                  alt={item.productName}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setFailedImages((prev) => (prev[itemKey] ? prev : { ...prev, [itemKey]: true }))
+                                  }
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                />
+                              </button>
+                            ) : (
+                              <div
+                                aria-hidden="true"
+                                className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border-2 border-dashed border-[#F5CBD8] bg-[#FFF8FA] text-[#D89AB0] flex items-center justify-center shrink-0"
+                              >
+                                <Package className="w-5 h-5" />
+                              </div>
                             )}
+
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-bold text-[#3B2118] break-words leading-snug">
+                                {item.productName}
+                              </p>
+                              <div className="sm:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                                <span className="font-semibold text-[#6A483E]">
+                                  {item.textureNote || 'Theo mẫu gốc'}
+                                </span>
+                                <span aria-hidden="true" className="text-[#E2B5C3]">·</span>
+                                <span className="font-mono tabular-nums font-bold text-[#D43F6B]">
+                                  SL: ×{item.qty}
+                                </span>
+                              </div>
+                              {itemStageMeta && (
+                                <span
+                                  className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold border rounded-lg ${itemStageMeta.badgeClass}`}
+                                >
+                                  {itemStageMeta.label}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
-                          <div className="sm:col-span-4 flex items-baseline justify-between sm:block gap-2">
-                            <span className="sm:hidden text-[11px] font-bold text-[#8A635A] shrink-0">
-                              Ghi chú chất:
-                            </span>
-                            <p className="text-xs sm:text-sm font-semibold text-[#6A483E] text-right sm:text-left break-words">
+                          <div className="hidden sm:block sm:col-span-4 min-w-0">
+                            <p className="text-sm font-semibold text-[#6A483E] break-words">
                               {item.textureNote || 'Theo mẫu gốc'}
                             </p>
                           </div>
 
-                          <div className="sm:col-span-2 flex items-baseline justify-between sm:justify-end gap-2">
-                            <span className="sm:hidden text-[11px] font-bold text-[#8A635A]">
-                              Số lượng:
-                            </span>
-                            <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-[#D43F6B]">
+                          <div className="hidden sm:flex sm:col-span-2 sm:justify-end">
+                            <span className="font-mono tabular-nums text-sm font-bold text-[#D43F6B]">
                               × {item.qty}
                             </span>
                           </div>
@@ -666,6 +729,48 @@ export function OrderTrackingStep({
             );
           })}
         </section>
+      )}
+
+      {/* Lightbox Photo Preview Modal */}
+      {previewItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ảnh phóng to ${previewItem.productName}`}
+          onClick={() => setPreviewItem(null)}
+          className="fixed inset-0 z-50 bg-[#2A1510]/75 backdrop-blur-xs p-4 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white border-2 border-[#F5CBD8] rounded-3xl overflow-hidden shadow-2xl"
+          >
+            <div className="relative bg-[#FFF8FA]">
+              <img
+                src={previewItem.imageUrl}
+                alt={previewItem.productName}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[65vh] object-contain bg-[#FFF8FA]"
+              />
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                aria-label="Đóng xem ảnh phóng to"
+                className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/95 hover:bg-[#FFEFF4] text-[#3B2118] border border-[#F5CBD8] shadow-sm inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-5 space-y-1 border-t border-dashed border-[#F5CBD8]">
+              <p className="font-display text-base sm:text-lg font-bold text-[#3B2118]">
+                {previewItem.productName}
+              </p>
+              <p className="text-xs sm:text-sm text-[#6A483E] font-semibold">
+                Ghi chú chất: <span className="text-[#3B2118]">{previewItem.textureNote}</span> · Số lượng:{' '}
+                <span className="font-mono font-bold text-[#D43F6B]">× {previewItem.qty}</span>
+              </p>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );
