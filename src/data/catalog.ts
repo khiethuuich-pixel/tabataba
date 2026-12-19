@@ -34,7 +34,7 @@ export const LEGACY_RETIRED_GAS_URLS = new Set<string>([
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   brandName: 'Buri Tabadi',
   batchLabel: 'Ăn Khoai Môn',
-  sheetId: '1FIZ5VAM2yFn0ZMCId_hguACY0_KDIWwUrKQxkGjrlZ0',
+  sheetId: '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY',
   sheetTab: 'Ăn Khoai Môn',
   gasUrl:
     'https://script.google.com/macros/s/AKfycbyd2Mmf3wOyRAMW2OGYTFCWwBm-by8Eq1sKd6QMIo_12p6vIdsrNdEY5RCLDwmE3yKvWQ/exec',
@@ -352,7 +352,7 @@ function tryOpenOwnedSpreadsheetById(sheetId, requireExpectedOwner) {
 }
 
 function getTargetSpreadsheet() {
-  // 1. Ưu tiên mở đúng Google Sheet đang gắn Apps Script nếu không bị xóa và thuộc mail hutiuxaobo@gmail.com
+  // 1. Ưu tiên mở đúng Google Sheet đang gắn Apps Script nếu truy cập được, chưa bị xóa và không thuộc mail khác
   var active = null;
   try {
     active = SpreadsheetApp.getActiveSpreadsheet();
@@ -360,15 +360,30 @@ function getTargetSpreadsheet() {
     active = null;
   }
   if (active) {
+    var activeAllowed = true;
     try {
+      active.getSheets();
       var activeFile = DriveApp.getFileById(active.getId());
-      if (!activeFile.isTrashed() && isFileOwnedByExpectedUser(activeFile)) {
-        active.getSheets();
-        cacheTargetSheetId(active.getId());
-        return active;
+      if (activeFile.isTrashed()) {
+        activeAllowed = false;
+      } else {
+        var activeOwner = activeFile.getOwner();
+        var activeOwnerEmail = activeOwner ? String(activeOwner.getEmail() || '').trim() : '';
+        if (activeOwnerEmail && !isExpectedOwnerEmail(activeOwnerEmail)) {
+          activeAllowed = false;
+        }
       }
     } catch (activeErr) {
-      // Nếu file gắn kèm thuộc mail khác hoặc bị khóa quyền -> tiếp tục tìm Sheet của hutiuxaobo@gmail.com
+      // Nếu anonymous Web App không đọc được metadata chủ sở hữu nhưng active.getSheets() vẫn đọc được thì vẫn dùng active
+      try {
+        active.getSheets();
+      } catch (readErr) {
+        activeAllowed = false;
+      }
+    }
+    if (activeAllowed) {
+      cacheTargetSheetId(active.getId());
+      return active;
     }
   }
 
@@ -1348,10 +1363,13 @@ function doPost(e) {
     });
   } catch (err) {
     var errMsg = String((err && err.message) || err || '');
+    var runningMail = getRunningOwnerEmail();
     if (/permission to access the requested document|do not have permission/i.test(errMsg)) {
       return jsonResponse({
         ok: false,
         code: 'SHEET_PERMISSION_DENIED',
+        running_email: runningMail,
+        raw_error: errMsg,
         message:
           'Apps Script chưa có quyền mở Google Sheet! Chủ shop hãy mở Apps Script bằng đúng mail ' +
           EXPECTED_OWNER_EMAIL +
@@ -1360,7 +1378,7 @@ function doPost(e) {
           ') và Who has access: Anyone → Version: New version → Deploy.'
       });
     }
-    return jsonResponse({ ok: false, message: 'Lỗi Apps Script: ' + errMsg });
+    return jsonResponse({ ok: false, running_email: runningMail, raw_error: errMsg, message: 'Lỗi Apps Script: ' + errMsg });
   }
 }
 

@@ -565,4 +565,76 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   }
 });
 
+test('PUT /api/admin/settings enforces Admin auth, validates gasUrl/sheetId, and syncs shopSettings to GET /api/store/state', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-settings-'));
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_USERNAME = 'settingsadmin';
+  process.env.ADMIN_PASSWORD = 'SettingsPass987!';
+
+  const app = createApiApp({ rootDir: tmpDir });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    const newGasUrl = 'https://script.google.com/macros/s/AKfycbzHUTIUXAOBO_NEW_URL_123456/exec';
+    const newSheetId = '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY';
+
+    // 1. Unauthenticated caller must be blocked
+    const unauthRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gasUrl: newGasUrl, sheetId: newSheetId }),
+    });
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Login as Admin
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'settingsadmin', password: 'SettingsPass987!' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const { token } = (await loginRes.json()) as { token: string };
+
+    // 3. Invalid non-GAS URL must be rejected
+    const badRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ gasUrl: 'https://evil.example.com/exec' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // 4. Valid settings save & broadcast to GET /api/store/state for phones/customers
+    const saveRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        gasUrl: newGasUrl,
+        sheetId: newSheetId,
+        sheetTab: 'Ăn Khoai Môn',
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+
+    const stateRes = await fetch(`${baseUrl}/api/store/state`);
+    assert.equal(stateRes.status, 200);
+    const stateJson = (await stateRes.json()) as {
+      shopSettings: { gasUrl: string; sheetId: string; sheetTab: string } | null;
+    };
+    assert.equal(stateJson.shopSettings?.gasUrl, newGasUrl);
+    assert.equal(stateJson.shopSettings?.sheetId, newSheetId);
+    assert.equal(stateJson.shopSettings?.sheetTab, 'Ăn Khoai Môn');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    else delete process.env.ADMIN_USERNAME;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    else delete process.env.ADMIN_PASSWORD;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
 

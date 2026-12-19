@@ -424,8 +424,12 @@ export function SettingsModal({
         trackerSupported?: boolean;
         ownerEmailMatched?: boolean;
         sheetAccessible?: boolean;
+        spreadsheetId?: string;
         message?: string;
       } | null;
+      if (data?.spreadsheetId) {
+        setDraft((prev) => ({ ...prev, sheetId: data.spreadsheetId || prev.sheetId }));
+      }
       setGasCheckResult({
         supported:
           data?.billImageSupported === true &&
@@ -1055,6 +1059,20 @@ export function SettingsModal({
                       {gasCheckResult.message}
                     </p>
                   )}
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-sheet-id" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    Google Sheet ID (tự cập nhật khi bấm Kiểm tra bản Script)
+                  </label>
+                  <input
+                    id="cfg-sheet-id"
+                    type="text"
+                    value={draft.sheetId}
+                    onChange={(e) => setDraft({ ...draft, sheetId: e.target.value.trim() })}
+                    placeholder="VD: 135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY"
+                    className="w-full px-3 py-2 text-xs font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                  />
                 </div>
               </div>
 

@@ -40,7 +40,7 @@ import {
   sanitizeTrackedOrdersFromApi,
 } from './orderTracking.ts';
 import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS } from '../data/catalog.ts';
-import type { AdminVaultItem, SavedBrandCatalog, StoreSchedule } from '../types/order.ts';
+import type { AdminVaultItem, SavedBrandCatalog, ShopSettings, StoreSchedule } from '../types/order.ts';
 
 dotenv.config();
 
@@ -57,6 +57,7 @@ interface StoredServerState {
   schedule: StoreSchedule | null;
   activeCatalog: SavedBrandCatalog | null;
   brandLibrary: SavedBrandCatalog[];
+  shopSettings: Partial<ShopSettings> | null;
 }
 
 interface AuthedRequest extends Request {
@@ -155,12 +156,21 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     message?: string;
   }
 
+  function resolveEffectiveGasUrl(rawGasUrl: unknown): string | null {
+    const savedGasUrl = parseAllowedGasUrl(readStoreState().shopSettings?.gasUrl);
+    const requested = parseAllowedGasUrl(rawGasUrl);
+    if (savedGasUrl && (!requested || requested === DEFAULT_SHOP_SETTINGS.gasUrl)) {
+      return savedGasUrl;
+    }
+    return requested || savedGasUrl || parseAllowedGasUrl(fallbackGasUrl);
+  }
+
   async function callGasVault(
     rawGasUrl: unknown,
     action: string,
     payload: Record<string, unknown> = {}
   ): Promise<GasVaultCallResult> {
-    const allowedUrl = parseAllowedGasUrl(rawGasUrl, fallbackGasUrl);
+    const allowedUrl = resolveEffectiveGasUrl(rawGasUrl);
     if (!allowedUrl) {
       return { ok: false, supported: false, message: 'Chưa cấu hình link Google Apps Script hợp lệ.' };
     }
@@ -360,16 +370,18 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   function readStoreState(): StoredServerState {
     try {
       if (!fs.existsSync(storeStateFile)) {
-        return { schedule: null, activeCatalog: null, brandLibrary: [] };
+        return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null };
       }
       const parsed = JSON.parse(fs.readFileSync(storeStateFile, 'utf8')) as Partial<StoredServerState>;
       return {
         schedule: parsed.schedule || null,
         activeCatalog: parsed.activeCatalog || null,
         brandLibrary: Array.isArray(parsed.brandLibrary) ? parsed.brandLibrary : [],
+        shopSettings:
+          parsed.shopSettings && typeof parsed.shopSettings === 'object' ? parsed.shopSettings : null,
       };
     } catch {
-      return { schedule: null, activeCatalog: null, brandLibrary: [] };
+      return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null };
     }
   }
 
@@ -422,17 +434,19 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     res.json({
       schedule: state.schedule,
       activeCatalog: state.activeCatalog,
+      shopSettings: state.shopSettings,
     });
   });
 
   // ==================== SERVER-SIDE GOOGLE APPS SCRIPT ORDER SYNC PROXY ====================
   app.post('/api/orders/sync', async (req, res) => {
     const rawGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl.trim() : '';
+    const effectiveGasUrl = resolveEffectiveGasUrl(rawGasUrl) || rawGasUrl;
     const payload = req.body?.payload;
 
     let parsedUrl: URL;
     try {
-      parsedUrl = new URL(rawGasUrl);
+      parsedUrl = new URL(effectiveGasUrl);
     } catch {
       res.status(400).json({ ok: false, message: 'Link Google Apps Script không hợp lệ.' });
       return;
@@ -576,14 +590,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       }
 
       if (json.ok === false) {
-        const rawErrMsg = String(json.message || 'Google Sheet từ chối ghi đơn hàng.');
+        const rawErrMsg = String(json.raw_error || json.message || 'Google Sheet từ chối ghi đơn hàng.');
+        const runningMail = typeof json.running_email === 'string' ? json.running_email.trim() : '';
+        const shortGasSuffix = parsedUrl.pathname.slice(-16);
         const isPermissionDenied =
           json.code === 'SHEET_PERMISSION_DENIED' ||
           /permission to access the requested document|do not have permission/i.test(rawErrMsg);
         res.status(400).json({
           ok: false,
           message: isPermissionDenied
-            ? 'Apps Script chưa có quyền ghi vào Google Sheet (lỗi phân quyền Google). Chủ shop hãy mở Apps Script bằng đúng mail hutiuxaobo@gmail.com → cập nhật Mã Apps Script v4 → bấm Run hàm capQuyenDriveVaSheet → vào Deploy → Manage deployments → Edit → chọn Execute as: Me (hutiuxaobo@gmail.com) và Who has access: Anyone → Version: New version → Deploy.'
+            ? `Apps Script (${shortGasSuffix}${runningMail ? ` · mail chạy: ${runningMail}` : ''}) chưa có quyền ghi vào Google Sheet (${rawErrMsg}). Hãy vào Deploy → Manage deployments → Edit → chọn Execute as: Me (hutiuxaobo@gmail.com) và Who has access: Anyone → Version: New version → Deploy, sau đó dán đúng link /exec mới vào Cài đặt Admin → Sheet & VietQR rồi bấm Lưu cài đặt.`
             : rawErrMsg,
         });
         return;
@@ -718,6 +734,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           : ownerEmail
             ? ownerEmail.toLowerCase() === expectedOwnerEmail.toLowerCase()
             : true;
+      const spreadsheetId = parseAllowedGoogleSheetId(json.spreadsheet_id) || '';
       const spreadsheetName = typeof json.spreadsheet_name === 'string' ? json.spreadsheet_name.trim() : '';
       const sheetAccessible = json.sheet_accessible !== false;
       const sheetError = typeof json.sheet_error === 'string' ? json.sheet_error.trim() : '';
@@ -733,6 +750,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           expectedOwnerEmail,
           ownerEmailMatched: false,
           sheetAccessible,
+          spreadsheetId,
           version,
           message: `Apps Script hiện đang chạy bằng mail ${ownerEmail}, chưa phải ${expectedOwnerEmail}! Hãy đăng nhập Google bằng mail ${expectedOwnerEmail}, mở Google Sheet của mail đó, dán Mã Apps Script v4 và Deploy link Web App mới.`,
         });
@@ -750,6 +768,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           ownerEmailMatched: true,
           sheetAccessible: false,
           sheetError,
+          spreadsheetId,
           version,
           message: `Apps Script chưa có quyền mở Google Sheet của ${expectedOwnerEmail}${sheetError ? ` (${sheetError})` : ''}! Hãy vào Apps Script bằng mail ${expectedOwnerEmail} → bấm Run hàm capQuyenDriveVaSheet → vào Deploy → Manage deployments → Edit → chọn Execute as: Me (${expectedOwnerEmail}) và Who has access: Anyone → Version: New version → Deploy.`,
         });
@@ -769,6 +788,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           expectedOwnerEmail,
           ownerEmailMatched: true,
           sheetAccessible: true,
+          spreadsheetId,
           spreadsheetName,
           version,
           message: `Đã kết nối chuẩn bản v4${accountNote}! Ảnh bill tự hiện ở cột N + Kho Admin đồng bộ vĩnh viễn + Tab 5 Theo dõi đơn cập nhật trực tiếp từ Google Sheet.`,
@@ -827,9 +847,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     const rawTab = typeof req.query.sheetTab === 'string' ? req.query.sheetTab.trim().slice(0, 80) : '';
     const sheetTab =
       !rawTab || rawTab.toLowerCase() === 'khoadmin' ? DEFAULT_SHOP_SETTINGS.sheetTab : rawTab;
-    const allowedGasUrl = parseAllowedGasUrl(req.query.gasUrl, fallbackGasUrl);
+    const allowedGasUrl = resolveEffectiveGasUrl(req.query.gasUrl);
+    const savedSheetId = parseAllowedGoogleSheetId(readStoreState().shopSettings?.sheetId);
     const allowedSheetId =
       parseAllowedGoogleSheetId(req.query.sheetId) ||
+      savedSheetId ||
       parseAllowedGoogleSheetId(DEFAULT_SHOP_SETTINGS.sheetId);
 
     res.setHeader('Cache-Control', 'no-store');
@@ -1201,6 +1223,66 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   });
 
   // ==================== PROTECTED ADMIN MUTATIONS ====================
+  app.put('/api/admin/settings', requireAdminAuth, (req: AuthedRequest, res) => {
+    const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
+    if (!raw) {
+      res.status(400).json({ error: 'Dữ liệu cài đặt shop không hợp lệ.' });
+      return;
+    }
+
+    const rawGasUrl = typeof raw.gasUrl === 'string' ? raw.gasUrl.trim() : '';
+    const validatedGasUrl = rawGasUrl ? parseAllowedGasUrl(rawGasUrl) : null;
+    if (rawGasUrl && !validatedGasUrl) {
+      res.status(400).json({
+        error: 'Link Google Apps Script phải có dạng https://script.google.com/macros/s/.../exec',
+      });
+      return;
+    }
+
+    const rawSheetId = typeof raw.sheetId === 'string' ? raw.sheetId.trim() : '';
+    const validatedSheetId = rawSheetId ? parseAllowedGoogleSheetId(rawSheetId) : null;
+    if (rawSheetId && !validatedSheetId) {
+      res.status(400).json({ error: 'Google Sheet ID không hợp lệ.' });
+      return;
+    }
+
+    const state = readStoreState();
+    const prev = state.shopSettings || {};
+    const nextShopSettings: Partial<ShopSettings> = {
+      ...prev,
+      ...(typeof raw.brandName === 'string' && raw.brandName.trim()
+        ? { brandName: raw.brandName.trim().slice(0, 80) }
+        : {}),
+      ...(typeof raw.batchLabel === 'string' && raw.batchLabel.trim()
+        ? { batchLabel: raw.batchLabel.trim().slice(0, 120) }
+        : {}),
+      ...(typeof raw.sheetTab === 'string' && raw.sheetTab.trim()
+        ? { sheetTab: raw.sheetTab.trim().slice(0, 120) }
+        : {}),
+      ...(validatedGasUrl ? { gasUrl: validatedGasUrl } : {}),
+      ...(validatedSheetId ? { sheetId: validatedSheetId } : {}),
+      ...(typeof raw.bankId === 'string' && /^[A-Za-z0-9]{2,20}$/.test(raw.bankId.trim())
+        ? { bankId: raw.bankId.trim().toUpperCase() }
+        : {}),
+      ...(typeof raw.bankAccount === 'string' && raw.bankAccount.trim()
+        ? { bankAccount: raw.bankAccount.trim().slice(0, 32) }
+        : {}),
+      ...(typeof raw.bankHolder === 'string' && raw.bankHolder.trim()
+        ? { bankHolder: raw.bankHolder.trim().slice(0, 80) }
+        : {}),
+      ...(Number.isFinite(Number(raw.weightFeePerKg)) && Number(raw.weightFeePerKg) >= 0
+        ? { weightFeePerKg: Math.min(1_000_000, Math.round(Number(raw.weightFeePerKg))) }
+        : {}),
+    };
+
+    writeStoreState({
+      ...state,
+      shopSettings: nextShopSettings,
+    });
+
+    res.json({ shopSettings: nextShopSettings });
+  });
+
   app.put('/api/admin/schedule', requireAdminAuth, (req: AuthedRequest, res) => {
     const result = sanitizeScheduleInput(req.body, req.adminUsername || 'admin');
     if (!result.ok) {

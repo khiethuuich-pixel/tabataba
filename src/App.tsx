@@ -23,6 +23,7 @@ import {
   publishActiveCatalogViaApi,
   saveBrandViaApi,
   saveScheduleViaApi,
+  saveShopSettingsViaApi,
   updateAdminVaultItemViaApi,
   type AdminAuthMode,
   type CreateVaultItemPayload,
@@ -255,6 +256,12 @@ export default function App() {
     const syncServerStoreState = () => {
       void fetchStoreState().then((state) => {
         if (!active || !state) return;
+        if (state.shopSettings) {
+          setSettings((prev) => ({
+            ...prev,
+            ...state.shopSettings,
+          }));
+        }
         if (state.schedule) {
           setStoreSchedule(state.schedule);
           if (state.schedule.batchLabel) {
@@ -1166,6 +1173,16 @@ export default function App() {
             return;
           }
           setSettings(next);
+          if (adminToken) {
+            void saveShopSettingsViaApi(adminToken, next)
+              .then((saved) => {
+                setSettings((prev) => ({ ...prev, ...saved }));
+                showToast('Đã lưu cài đặt Sheet & đồng bộ sang mọi thiết bị!');
+              })
+              .catch((err) => {
+                showToast(err instanceof Error ? err.message : 'Đã lưu cục bộ (chưa đồng bộ được máy chủ).');
+              });
+          }
         }}
         onSaveRuleDeck={(next) => {
           if (!isAdmin) {
