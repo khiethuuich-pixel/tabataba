@@ -178,7 +178,10 @@ export function RulesStep({
         </div>
 
         {/* Active Rule Card */}
-        <article className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8">
+        <article
+          key={activeRule.id}
+          className="[overflow-anchor:none] bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8"
+        >
           <div className="pb-4 sm:pb-5 border-b border-dashed border-[#F5CBD8]">
             <p className="text-xs font-bold text-[#D43F6B] tabular-nums">{activeRule.pagerLabel}</p>
             <h2 className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#3B2118]">
@@ -347,9 +350,13 @@ export function RulesStep({
             >
               <span className="flex items-center gap-3.5">
                 <input
+                  key={`read-check-${activeRule.id}`}
                   type="checkbox"
                   checked={isCurrentRead}
-                  onChange={(e) => onToggleRuleRead(activeRule.index, e.target.checked)}
+                  onChange={(e) => {
+                    e.currentTarget.blur();
+                    onToggleRuleRead(activeRule.index, e.target.checked);
+                  }}
                   className="h-6 w-6 accent-[#D43F6B] rounded-md cursor-pointer shrink-0"
                 />
                 <span>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { Clock, EyeOff } from 'lucide-react';
 import { CatalogStep } from './components/CatalogStep';
@@ -368,19 +368,44 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const scrollToPageTop = () => {
+  const forceJumpToPageTop = () => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    const html = document.documentElement;
+    const prevScrollBehavior = html.style.scrollBehavior;
+    html.style.scrollBehavior = 'auto';
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    html.scrollTop = 0;
+    document.body.scrollTop = 0;
+    html.scrollLeft = 0;
+    document.body.scrollLeft = 0;
+    if (document.scrollingElement) {
+      document.scrollingElement.scrollTop = 0;
+      document.scrollingElement.scrollLeft = 0;
+    }
+    html.style.scrollBehavior = prevScrollBehavior;
+  };
+
+  const scrollToPageTop = () => {
+    forceJumpToPageTop();
     window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-      document.documentElement.scrollLeft = 0;
-      document.body.scrollLeft = 0;
+      forceJumpToPageTop();
     });
   };
 
-  useEffect(() => {
-    scrollToPageTop();
+  useLayoutEffect(() => {
+    forceJumpToPageTop();
+    const rafId = window.requestAnimationFrame(() => {
+      forceJumpToPageTop();
+    });
+    const timerId = window.setTimeout(() => {
+      forceJumpToPageTop();
+    }, 60);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
   }, [step, ruleIndex]);
 
   const handleSelectRulePage = (idx: number) => {
@@ -890,9 +915,27 @@ export default function App() {
         onSignOutAdmin={handleSignOutAdmin}
         onSaveStoreSchedule={handleSaveStoreSchedule}
         onClose={() => setSettingsOpen(false)}
-        onSaveSettings={setSettings}
-        onSaveRuleDeck={setRuleDeck}
-        onReplaceCatalog={handleReplaceCatalog}
+        onSaveSettings={(next) => {
+          if (!isAdmin) {
+            showToast('Chỉ Admin sau khi đăng nhập mới có thể sửa cài đặt.');
+            return;
+          }
+          setSettings(next);
+        }}
+        onSaveRuleDeck={(next) => {
+          if (!isAdmin) {
+            showToast('Chỉ Admin sau khi đăng nhập mới có thể sửa nội dung lưu ý.');
+            return;
+          }
+          setRuleDeck(next);
+        }}
+        onReplaceCatalog={(items, newBatchLabel) => {
+          if (!isAdmin) {
+            showToast('Chỉ Admin sau khi đăng nhập mới có thể đổi danh mục sản phẩm.');
+            return;
+          }
+          handleReplaceCatalog(items, newBatchLabel);
+        }}
         onNotify={showToast}
       />
 

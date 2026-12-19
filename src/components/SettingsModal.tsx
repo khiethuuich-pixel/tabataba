@@ -166,6 +166,7 @@ export function SettingsModal({
   useEffect(() => {
     if (!open) return;
     setDraft(settings);
+    setDraftRules(ruleDeck);
     setLoginError('');
     setScheduleBatchLabel(storeSchedule.batchLabel || settings.batchLabel);
     setClosedMessageDraft(storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE);
@@ -176,7 +177,7 @@ export function SettingsModal({
           : Date.now() + 2 * 24 * 60 * 60 * 1000
       )
     );
-  }, [open, settings, storeSchedule]);
+  }, [open, settings, ruleDeck, storeSchedule]);
 
   if (!open) return null;
 
@@ -189,6 +190,7 @@ export function SettingsModal({
   const hasValidDuration = durationDays > 0 || durationHours > 0 || durationMinutes > 0;
 
   const handleApplyDurationTimer = async () => {
+    if (!isAdmin) return;
     if (!hasValidDuration) {
       onNotify('Bạn nhập ít nhất 1 phút thời gian mở web nha.');
       return;
@@ -208,6 +210,7 @@ export function SettingsModal({
   };
 
   const handleApplyExactCloseTime = async () => {
+    if (!isAdmin) return;
     const parsedMs = new Date(exactCloseInput).getTime();
     if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
       onNotify('Thời điểm đóng web phải lớn hơn thời gian hiện tại nha.');
@@ -222,6 +225,7 @@ export function SettingsModal({
   };
 
   const handleManualCloseNow = async () => {
+    if (!isAdmin) return;
     await onSaveStoreSchedule({
       mode: 'manual_closed',
       closeAtMs: 0,
@@ -231,6 +235,7 @@ export function SettingsModal({
   };
 
   const handleOpenAlways = async () => {
+    if (!isAdmin) return;
     await onSaveStoreSchedule({
       mode: 'always_open',
       closeAtMs: 0,
@@ -270,12 +275,14 @@ export function SettingsModal({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isAdmin) return;
     onSaveSettings(draft);
     onNotify('Đã lưu cấu hình Buri Tabadi & Google Sheet.');
     onClose();
   };
 
   const handleFetchCatalogFromSheet = async () => {
+    if (!isAdmin) return;
     setImportError('');
     setSyncingSheet(true);
     try {
@@ -314,6 +321,7 @@ export function SettingsModal({
   };
 
   const handleManualImport = () => {
+    if (!isAdmin) return;
     setImportError('');
     try {
       const parsed = parseCatalogImport(importText, importBatchName.trim() || 'Đợt mới');
@@ -330,6 +338,7 @@ export function SettingsModal({
   };
 
   const handleResetDefaultCatalog = () => {
+    if (!isAdmin) return;
     onReplaceCatalog(AI_CHI_YU_YUAN_NIE_CATALOG, 'Ăn Khoai Môn');
     setDraft((prev) => ({ ...prev, batchLabel: 'Ăn Khoai Môn', sheetTab: 'Ăn Khoai Môn' }));
     onNotify('Đã khôi phục đầy đủ 58 mẫu Ăn Khoai Môn.');
@@ -355,7 +364,7 @@ export function SettingsModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[92dvh] sm:max-h-[90dvh] bg-white border-t-2 sm:border-2 border-[#F5CBD8] sm:shadow-[0_6px_0_#FCE3EB] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden animate-sheet-up"
+        className={`w-full ${isAdmin ? 'max-w-4xl' : 'max-w-lg'} max-h-[92dvh] sm:max-h-[90dvh] bg-white border-t-2 sm:border-2 border-[#F5CBD8] sm:shadow-[0_6px_0_#FCE3EB] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden animate-sheet-up`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Bottom Sheet Grab Handle */}
@@ -367,10 +376,12 @@ export function SettingsModal({
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
-              Cài đặt Buri Tabadi &amp; Google Sheet
+              {isAdmin ? 'Cài đặt Buri Tabadi & Google Sheet' : 'Khu vực quản trị Admin'}
             </h2>
             <p className="text-xs text-[#7A554A] line-clamp-1 sm:line-clamp-none">
-              Hẹn giờ mở/đóng web, kết nối Google Sheet, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng
+              {isAdmin
+                ? 'Hẹn giờ mở/đóng web, kết nối Google Sheet, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng'
+                : 'Chỉ chủ shop sau khi đăng nhập Admin mới xem và chỉnh sửa được cài đặt'}
             </p>
           </div>
           <button
@@ -383,77 +394,79 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* Modal Tabs */}
-        <div className="px-3 sm:px-6 pt-1 border-b border-[#F5CBD8] flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar snap-x bg-white shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveTab('schedule')}
-            className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-              activeTab === 'schedule'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
-            }`}
-          >
-            <Clock className="w-4 h-4" aria-hidden="true" />
-            <span>Hẹn giờ mở web</span>
-          </button>
+        {/* Modal Tabs (Admin-only) */}
+        {isAdmin && (
+          <div className="px-3 sm:px-6 pt-1 border-b border-[#F5CBD8] flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar snap-x bg-white shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('schedule')}
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'schedule'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <Clock className="w-4 h-4" aria-hidden="true" />
+              <span>Hẹn giờ mở web</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('connection')}
-            className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-              activeTab === 'connection'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
-            }`}
-          >
-            <Settings2 className="w-4 h-4" aria-hidden="true" />
-            <span>Sheet &amp; VietQR</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('connection')}
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'connection'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <Settings2 className="w-4 h-4" aria-hidden="true" />
+              <span>Sheet &amp; VietQR</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('rules')}
-            className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-              activeTab === 'rules'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
-            }`}
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            <span>Sửa nội dung Lưu ý</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('rules')}
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'rules'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>Sửa nội dung Lưu ý</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('catalog')}
-            className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-              activeTab === 'catalog'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
-            }`}
-          >
-            <FolderArchive className="w-4 h-4" aria-hidden="true" />
-            <span>Thư viện hãng ({brandLibrary.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('catalog')}
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'catalog'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <FolderArchive className="w-4 h-4" aria-hidden="true" />
+              <span>Thư viện hãng ({brandLibrary.length})</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('script')}
-            className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-              activeTab === 'script'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
-            }`}
-          >
-            <Code2 className="w-4 h-4" aria-hidden="true" />
-            <span>Mã Apps Script</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('script')}
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'script'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <Code2 className="w-4 h-4" aria-hidden="true" />
+              <span>Mã Apps Script</span>
+            </button>
+          </div>
+        )}
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-          {activeTab === 'schedule' && (
+          {(!isAdmin || activeTab === 'schedule') && (
             <div className="space-y-5">
               {/* Live Storefront Status Banner */}
               <div
@@ -835,7 +848,7 @@ export function SettingsModal({
             </div>
           )}
 
-          {activeTab === 'connection' && (
+          {isAdmin && activeTab === 'connection' && (
             <form id="settings-form" onSubmit={handleSave} className="space-y-6">
               {/* Google Sheet Section */}
               <div className="space-y-4">
@@ -1014,7 +1027,7 @@ export function SettingsModal({
             </form>
           )}
 
-          {activeTab === 'rules' && (
+          {isAdmin && activeTab === 'rules' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl">
@@ -1130,7 +1143,7 @@ export function SettingsModal({
             </div>
           )}
 
-          {activeTab === 'catalog' && (
+          {isAdmin && activeTab === 'catalog' && (
             <div className="space-y-6">
               {/* Saved Brand Catalog Library */}
               <div className="p-4 sm:p-5 rounded-2xl bg-[#FFF8FA] border-2 border-[#F5CBD8] space-y-4">
@@ -1346,7 +1359,7 @@ export function SettingsModal({
             </div>
           )}
 
-          {activeTab === 'script' && (
+          {isAdmin && activeTab === 'script' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -1392,7 +1405,7 @@ export function SettingsModal({
           >
             Đóng
           </button>
-          {activeTab === 'connection' && (
+          {isAdmin && activeTab === 'connection' && (
             <button
               type="submit"
               form="settings-form"
@@ -1401,10 +1414,11 @@ export function SettingsModal({
               Lưu cài đặt
             </button>
           )}
-          {activeTab === 'rules' && (
+          {isAdmin && activeTab === 'rules' && (
             <button
               type="button"
               onClick={() => {
+                if (!isAdmin) return;
                 onSaveRuleDeck(draftRules);
                 onNotify('Đã cập nhật nội dung lưu ý Trang 1.');
                 onClose();
