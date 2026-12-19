@@ -270,9 +270,50 @@ function getOrCreateTab(ss, tabName) {
   return sheet;
 }
 
+function getConfiguredApiKey() {
+  return String(
+    PropertiesService.getScriptProperties().getProperty('PAYMENT_VERIFY_API_KEY') || ''
+  ).trim();
+}
+
+function getOrCreateTxLogSheet(ss) {
+  var sheet = ss.getSheetByName('BienDongSoDu');
+  if (!sheet) {
+    sheet = ss.insertSheet('BienDongSoDu');
+    sheet.appendRow(['ThoiGian', 'MaGiaoDich', 'NoiDungCK', 'SoTien', 'Nguon']);
+    sheet.getRange(1, 1, 1, 5).setFontWeight('bold');
+  }
+  return sheet;
+}
+
 function doPost(e) {
   try {
-    var data = JSON.parse(e.postData.contents || '{}');
+    var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+
+    // 1. SePay / Casso bank transaction webhook ingestion (configure webhook URL with ?api_key=...)
+    var isSePay = data && (data.transferAmount !== undefined || data.content !== undefined);
+    var isCasso = data && Array.isArray(data.data);
+    if (isSePay || isCasso) {
+      var expectedKey = getConfiguredApiKey();
+      var providedKey = String((e && e.parameter && e.parameter.api_key) || data.api_key || '').trim();
+      if (expectedKey && providedKey !== expectedKey) {
+        return jsonResponse({ ok: false, message: 'API key webhook không hợp lệ.' });
+      }
+      var ssTx = SpreadsheetApp.getActiveSpreadsheet();
+      var txSheet = getOrCreateTxLogSheet(ssTx);
+      var txList = isCasso ? data.data : [data];
+      txList.forEach(function (tx) {
+        var amount = Number(tx.transferAmount || tx.amount || 0);
+        var content = String(tx.content || tx.description || '').trim();
+        var ref = String(tx.referenceCode || tx.tid || tx.id || '').trim();
+        if (amount > 0 && content) {
+          txSheet.appendRow([new Date(), ref, content, amount, isCasso ? 'Casso' : 'SePay']);
+        }
+      });
+      return jsonResponse({ ok: true, message: 'Đã ghi nhận biến động số dư.' });
+    }
+
+    // 2. Storefront verified order submission
     if (!data.daThanhToanDu || Number(data.paid_amount || 0) < Number(data.order_subtotal || 0)) {
       return jsonResponse({
         ok: false,
@@ -280,9 +321,13 @@ function doPost(e) {
       });
     }
 
-    var rows = Array.isArray(data.sheet_rows) ? data.sheet_rows : [];
+    var rows = Array.isArray(data.sheet_rows)
+      ? data.sheet_rows
+      : Array.isArray(data.rows)
+        ? data.rows
+        : [];
     if (rows.length === 0) {
-      return jsonResponse({ ok: false, message: 'Không có dòng sản phẩm nào để ghi.' });
+      return jsonResponse({ ok: false, rows_written: 0, message: 'Không có dòng sản phẩm nào để ghi.' });
     }
 
     var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -302,6 +347,8 @@ function doPost(e) {
 
     return jsonResponse({
       ok: true,
+      order_code: data.order_code || '',
+      rows_written: normalized.length,
       message: 'Đã ghi ' + normalized.length + ' dòng đơn hàng vào tab "' + sheet.getName() + '".'
     });
   } catch (err) {
@@ -312,10 +359,48 @@ function doPost(e) {
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) || '';
   if (action === 'verify_payment') {
+    var expectedKey = getConfiguredApiKey();
+    var providedKey = String((e && e.parameter && e.parameter.api_key) || '').trim();
+    if (expectedKey && providedKey !== expectedKey) {
+      return jsonResponse({
+        ok: false,
+        verified: false,
+        received_amount: 0,
+        message: 'API key đối chiếu thanh toán không hợp lệ.'
+      });
+    }
+
+    var orderCode = String((e && e.parameter && e.parameter.order_code) || '').trim().toUpperCase();
+    var expectedAmount = Number((e && e.parameter && e.parameter.expected_amount) || 0);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var txSheet = getOrCreateTxLogSheet(ss);
+    var values = txSheet.getDataRange().getValues();
+
+    var totalReceived = 0;
+    var matchedRef = '';
+    for (var i = 1; i < values.length; i++) {
+      var ref = String(values[i][1] || '');
+      var content = String(values[i][2] || '').toUpperCase();
+      var amount = Number(values[i][3] || 0);
+      if (orderCode && content.indexOf(orderCode) !== -1 && amount > 0) {
+        totalReceived += amount;
+        matchedRef = ref || matchedRef;
+      }
+    }
+
+    var verified = totalReceived > 0 && totalReceived >= expectedAmount;
     return jsonResponse({
-      verified: false,
-      received_amount: 0,
-      message: 'Chưa kết nối webhook ngân hàng (SePay/Casso) trong Apps Script.'
+      ok: true,
+      order_code: orderCode,
+      expected_amount: expectedAmount,
+      received_amount: totalReceived,
+      tx_ref: matchedRef,
+      verified: verified,
+      message: verified
+        ? 'Đã đối chiếu đủ ' + totalReceived + '₫ cho mã đơn ' + orderCode + '.'
+        : totalReceived > 0
+          ? 'Mới nhận ' + totalReceived + '₫, còn thiếu ' + Math.max(0, expectedAmount - totalReceived) + '₫.'
+          : 'Chưa ghi nhận giao dịch khớp mã ' + orderCode + '.'
     });
   }
   return jsonResponse({ ok: true, status: 'Buri Tabadi Order WebApp ready' });

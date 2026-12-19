@@ -207,26 +207,55 @@ export function PaymentStep({
 
     setWebhookChecking(true);
     try {
-      const url = new URL(settings.gasUrl.trim());
-      url.searchParams.set('action', 'verify_payment');
-      url.searchParams.set('order_code', orderCode);
-      url.searchParams.set('expected_amount', String(cartSummary.subtotalVnd));
+      const gasUrl = settings.gasUrl.trim();
+      let data: Record<string, unknown> | null = null;
+      let useDirectFallback = false;
 
-      const res = await fetch(url.toString(), { method: 'GET' });
-      const data = await res.json();
+      try {
+        const proxyRes = await fetch('/api/payments/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gasUrl,
+            orderCode,
+            expectedAmount: cartSummary.subtotalVnd,
+          }),
+        });
+        if (proxyRes.status === 404) {
+          useDirectFallback = true;
+        } else {
+          data = (await proxyRes.json().catch(() => null)) as Record<string, unknown> | null;
+          if (!data) {
+            useDirectFallback = true;
+          }
+        }
+      } catch {
+        useDirectFallback = true;
+      }
 
-      const received = Number(data.received_amount || 0);
+      if (useDirectFallback) {
+        const url = new URL(gasUrl);
+        url.searchParams.set('action', 'verify_payment');
+        url.searchParams.set('order_code', orderCode);
+        url.searchParams.set('expected_amount', String(cartSummary.subtotalVnd));
+
+        const res = await fetch(url.toString(), { method: 'GET', redirect: 'follow' });
+        data = (await res.json()) as Record<string, unknown>;
+      }
+
+      const received = Number(data?.received_amount || 0);
+      const isVerified = Boolean(data?.verified) && received >= cartSummary.subtotalVnd;
       setWebhookReceivedAmount(received);
-      setWebhookVerified(Boolean(data.verified) && received >= cartSummary.subtotalVnd);
+      setWebhookVerified(isVerified);
       setWebhookMessage(
         String(
-          data.message ||
-            (data.verified
+          data?.message ||
+            (isVerified
               ? 'Đã đối chiếu đủ tiền từ ngân hàng.'
               : 'Chưa nhận được giao dịch khớp mã đơn.')
         )
       );
-      if (data.tx_ref) {
+      if (data?.tx_ref) {
         setTransactionRef(String(data.tx_ref));
       }
     } catch {
@@ -264,6 +293,7 @@ export function PaymentStep({
 
     if (settings.gasUrl.trim()) {
       try {
+        const gasUrl = settings.gasUrl.trim();
         const payload = {
           daThanhToanDu: true,
           order_code: draftOrder.orderCode,
@@ -277,24 +307,69 @@ export function PaymentStep({
           total_qty: cartSummary.totalQty,
           total_gram: cartSummary.totalWeightGram,
           sheet_rows: sheetRows,
+          rows: sheetRows,
         };
 
-        const res = await fetch(settings.gasUrl.trim(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload),
-        });
-
-        let syncedOk = res.ok;
+        let syncedOk = false;
         let serverMsg = `Đã ghi ${sheetRows.length} dòng đơn hàng vào tab "${settings.sheetTab}" trên Google Sheet.`;
+        let useDirectFallback = false;
+
         try {
-          const json = await res.json();
-          if (json && typeof json.ok === 'boolean') {
-            syncedOk = json.ok;
-            if (json.message) serverMsg = String(json.message);
+          const proxyRes = await fetch('/api/orders/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gasUrl, payload }),
+          });
+
+          if (proxyRes.status === 404) {
+            useDirectFallback = true;
+          } else {
+            const proxyJson = (await proxyRes.json().catch(() => null)) as Record<string, unknown> | null;
+            if (!proxyJson) {
+              useDirectFallback = true;
+            } else {
+              syncedOk = proxyRes.ok && proxyJson.ok === true;
+              if (proxyJson.message) serverMsg = String(proxyJson.message);
+            }
           }
         } catch {
-          // Some Apps Script responses return opaque text on CORS; treat HTTP 200 as sent
+          useDirectFallback = true;
+        }
+
+        if (useDirectFallback) {
+          const res = await fetch(gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload),
+            redirect: 'follow',
+          });
+
+          const rawText = await res.text();
+          let json: Record<string, unknown> | null = null;
+          try {
+            json = JSON.parse(rawText) as Record<string, unknown>;
+          } catch {
+            json = null;
+          }
+
+          if (!res.ok || !json) {
+            setSubmitError(
+              'Google Apps Script chưa trả về xác nhận hợp lệ. Hãy kiểm tra quyền Web App (Anyone) và link /exec rồi thử lại.'
+            );
+            setSubmitting(false);
+            return;
+          }
+
+          if (json.ok === false || (typeof json.rows_written === 'number' && json.rows_written <= 0)) {
+            setSubmitError(
+              String(json.message || 'Google Sheet chưa ghi được dòng sản phẩm nào. Vui lòng kiểm tra lại Apps Script.')
+            );
+            setSubmitting(false);
+            return;
+          }
+
+          syncedOk = true;
+          if (json.message) serverMsg = String(json.message);
         }
 
         if (!syncedOk) {
@@ -310,7 +385,7 @@ export function PaymentStep({
         });
       } catch {
         setSubmitError(
-          'Gửi tới Google Apps Script thất bại do mạng hoặc CORS. Bạn có thể kiểm tra lại URL Web App trong Cài đặt Sheet rồi thử lại.'
+          'Gửi tới Google Apps Script thất bại do mạng hoặc cấu hình Web App. Vui lòng thử bấm gửi lại sau vài giây.'
         );
       } finally {
         setSubmitting(false);

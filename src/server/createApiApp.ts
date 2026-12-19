@@ -211,6 +211,229 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     });
   });
 
+  // ==================== SERVER-SIDE GOOGLE APPS SCRIPT ORDER SYNC PROXY ====================
+  app.post('/api/orders/sync', async (req, res) => {
+    const rawGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl.trim() : '';
+    const payload = req.body?.payload;
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawGasUrl);
+    } catch {
+      res.status(400).json({ ok: false, message: 'Link Google Apps Script không hợp lệ.' });
+      return;
+    }
+
+    if (
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname !== 'script.google.com' ||
+      !parsedUrl.pathname.startsWith('/macros/s/') ||
+      !parsedUrl.pathname.endsWith('/exec')
+    ) {
+      res.status(400).json({
+        ok: false,
+        message: 'Chỉ hỗ trợ link Web App chính thức từ Google Apps Script (https://script.google.com/macros/s/.../exec).',
+      });
+      return;
+    }
+
+    if (!payload || typeof payload !== 'object') {
+      res.status(400).json({ ok: false, message: 'Thiếu dữ liệu đơn hàng cần đồng bộ.' });
+      return;
+    }
+
+    const orderPayload = payload as Record<string, unknown>;
+    const rows = Array.isArray(orderPayload.sheet_rows)
+      ? orderPayload.sheet_rows
+      : Array.isArray(orderPayload.rows)
+        ? orderPayload.rows
+        : [];
+    if (
+      orderPayload.daThanhToanDu !== true ||
+      Number(orderPayload.paid_amount || 0) < Number(orderPayload.order_subtotal || 0) ||
+      rows.length === 0
+    ) {
+      res.status(400).json({
+        ok: false,
+        message: 'Đơn hàng chưa đạt điều kiện chuyển khoản đủ 100% hoặc không có sản phẩm.',
+      });
+      return;
+    }
+
+    try {
+      const gasRes = await fetch(parsedUrl.toString(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(orderPayload),
+        redirect: 'follow',
+      });
+
+      const rawText = await gasRes.text();
+      let json: Record<string, unknown> | null = null;
+      try {
+        json = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        json = null;
+      }
+
+      if (!gasRes.ok || !json) {
+        res.status(502).json({
+          ok: false,
+          message:
+            'Google Apps Script chưa phản hồi JSON hợp lệ. Hãy kiểm tra quyền Web App (Who has access: Anyone) và URL /exec.',
+        });
+        return;
+      }
+
+      if (json.ok === false) {
+        res.status(400).json({
+          ok: false,
+          message: String(json.message || 'Google Sheet từ chối ghi đơn hàng.'),
+        });
+        return;
+      }
+
+      if (typeof json.rows_written === 'number' && json.rows_written <= 0) {
+        res.status(502).json({
+          ok: false,
+          message:
+            'Apps Script đã nhận yêu cầu nhưng ghi 0 dòng vào Sheet. Hãy cập nhật mã Apps Script mới nhất và bấm Deploy → New version.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        rows_written: typeof json.rows_written === 'number' ? json.rows_written : rows.length,
+        message: String(
+          json.message ||
+            `Đã ghi ${rows.length} dòng đơn hàng vào tab "${String(orderPayload.sheet_tab || 'Ăn Khoai Môn')}" trên Google Sheet.`
+        ),
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        message: 'Không thể kết nối từ máy chủ tới Google Apps Script lúc này. Vui lòng thử lại sau vài giây.',
+      });
+    }
+  });
+
+  // ==================== SERVER-SIDE PAYMENT VERIFY PROXY (SEPAY / CASSO VIA GAS) ====================
+  app.post('/api/payments/verify', async (req, res) => {
+    if (!checkRateLimit(req)) {
+      res.status(429).json({
+        ok: false,
+        verified: false,
+        received_amount: 0,
+        message: 'Kiểm tra quá nhiều lần liên tiếp. Vui lòng đợi vài phút rồi thử lại.',
+      });
+      return;
+    }
+
+    const rawGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl.trim() : '';
+    const orderCode = typeof req.body?.orderCode === 'string' ? req.body.orderCode.trim() : '';
+    const expectedAmount = Math.round(Number(req.body?.expectedAmount || 0));
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawGasUrl);
+    } catch {
+      res.status(400).json({ ok: false, verified: false, received_amount: 0, message: 'Link Google Apps Script không hợp lệ.' });
+      return;
+    }
+
+    if (
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname !== 'script.google.com' ||
+      !parsedUrl.pathname.startsWith('/macros/s/') ||
+      !parsedUrl.pathname.endsWith('/exec')
+    ) {
+      res.status(400).json({
+        ok: false,
+        verified: false,
+        received_amount: 0,
+        message: 'Chỉ hỗ trợ link Web App chính thức từ Google Apps Script (https://script.google.com/macros/s/.../exec).',
+      });
+      return;
+    }
+
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(orderCode)) {
+      res.status(400).json({ ok: false, verified: false, received_amount: 0, message: 'Mã đơn hàng không hợp lệ.' });
+      return;
+    }
+
+    if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || expectedAmount > 1_000_000_000) {
+      res.status(400).json({ ok: false, verified: false, received_amount: 0, message: 'Số tiền cần đối chiếu không hợp lệ.' });
+      return;
+    }
+
+    const verifyApiKey = normalizeEnvValue(process.env.PAYMENT_VERIFY_API_KEY);
+    const targetUrl = new URL(parsedUrl.toString());
+    targetUrl.searchParams.set('action', 'verify_payment');
+    targetUrl.searchParams.set('order_code', orderCode);
+    targetUrl.searchParams.set('expected_amount', String(expectedAmount));
+    if (verifyApiKey) {
+      // Apps Script doGet(e) reads e.parameter.api_key since custom HTTP headers are not exposed to Apps Script
+      targetUrl.searchParams.set('api_key', verifyApiKey);
+    }
+
+    try {
+      const headers: Record<string, string> = {};
+      if (verifyApiKey) {
+        headers['x-api-key'] = verifyApiKey;
+        headers.Authorization = `Bearer ${verifyApiKey}`;
+      }
+
+      const gasRes = await fetch(targetUrl.toString(), {
+        method: 'GET',
+        headers,
+        redirect: 'follow',
+      });
+
+      const rawText = await gasRes.text();
+      let json: Record<string, unknown> | null = null;
+      try {
+        json = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        json = null;
+      }
+
+      if (!gasRes.ok || !json) {
+        res.status(502).json({
+          ok: false,
+          verified: false,
+          received_amount: 0,
+          message:
+            'Google Apps Script chưa phản hồi JSON hợp lệ. Kiểm tra lại quyền Web App (Anyone) và cấu hình verify_payment.',
+        });
+        return;
+      }
+
+      const received = Number(json.received_amount || 0);
+      const verified = Boolean(json.verified) && Number.isFinite(received) && received >= expectedAmount;
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        ok: json.ok !== false,
+        verified,
+        received_amount: Number.isFinite(received) ? received : 0,
+        tx_ref: typeof json.tx_ref === 'string' ? json.tx_ref.slice(0, 128) : '',
+        message: String(
+          json.message ||
+            (verified
+              ? 'Đã đối chiếu đủ tiền từ ngân hàng.'
+              : `Chưa ghi nhận giao dịch khớp mã ${orderCode}.`)
+        ),
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        verified: false,
+        received_amount: 0,
+        message: 'Không kết nối được từ máy chủ tới Google Apps Script lúc này. Vui lòng thử lại sau vài giây.',
+      });
+    }
+  });
+
   // ==================== ADMIN AUTH STATUS ====================
   app.get('/api/admin/status', (req, res) => {
     const envCfg = getEnvAdminConfig();
