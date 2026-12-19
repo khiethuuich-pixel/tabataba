@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Baloo 2", "Nunito", sans-serif;
-  --font-sans: "Nunito", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -10,34 +10,8 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-    background-color: #FFF8FA;
-    color: #3B2118;
-    -webkit-text-size-adjust: 100%;
-    text-size-adjust: 100%;
-    overflow-x: clip;
-  }
-
-  body {
-    overflow-x: clip;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  button,
-  a,
-  label,
-  input,
-  select,
-  textarea {
-    touch-action: manipulation;
-  }
-
-  @media (max-width: 767px) {
-    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-    select,
-    textarea {
-      font-size: 16px;
-    }
+    background-color: #FAF9F7;
+    color: #1F1B18;
   }
 
   h1, h2, .font-display {
@@ -47,15 +21,6 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

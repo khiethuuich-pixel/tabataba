@@ -1,35 +1,8 @@
-export type OrderStep = 1 | 2 | 3 | 4;
+export type OrderStep = 1 | 2 | 3;
 
 export type PaymentGateMode = 'strict_manual' | 'webhook_auto';
 
 export type SortOption = 'default' | 'price_asc' | 'price_desc' | 'weight_desc' | 'weight_asc';
-
-export type StoreScheduleMode = 'always_open' | 'timed' | 'manual_closed';
-
-export interface StoreSchedule {
-  mode: StoreScheduleMode;
-  closeAtMs: number;
-  batchLabel: string;
-  closedMessage: string;
-  updatedBy?: string;
-  updatedAtMs?: number;
-}
-
-export interface StoreScheduleStatus {
-  isOpen: boolean;
-  reason: 'always_open' | 'timed_open' | 'expired' | 'manual_closed';
-  remainingMs: number;
-}
-
-export interface SavedBrandCatalog {
-  brandId: string;
-  brandName: string;
-  sheetTab: string;
-  itemCount: number;
-  products: ProductItem[];
-  updatedAtMs?: number;
-  isBuiltIn?: boolean;
-}
 
 export interface ProductItem {
   id: string;
@@ -38,7 +11,6 @@ export interface ProductItem {
   group: string;
   weight: number; // grams
   price: number; // VND
-  packagingNote?: string;
   textureNote?: string;
   imageUrl?: string;
   inStock?: boolean;
@@ -53,12 +25,8 @@ export interface GroupMeta {
 }
 
 export interface RuleEntry {
-  sectionTitle?: string;
-  sectionNote?: string;
   heading: string;
   text: string;
-  highlightNote?: string;
-  isCalloutBox?: boolean;
 }
 
 export interface RulePage {

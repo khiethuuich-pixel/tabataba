@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { BURI_LOGO_IMAGE, BURI_PAYMENT_QR_IMAGE, VIETNAM_BANKS } from '../data/catalog';
+import { VIETNAM_BANKS } from '../data/catalog';
 import type {
   CartSummary,
   CustomerInfo,
@@ -37,7 +37,7 @@ interface PaymentStepProps {
   submittedOrder: SubmittedOrder | null;
   onChangePaymentMode: (mode: PaymentGateMode) => void;
   onBackToCatalog: () => void;
-  onBackToInfo: () => void;
+  onBackToRules: () => void;
   onOpenSettings: () => void;
   onOrderConfirmed: (order: SubmittedOrder) => void;
   onStartNewOrder: () => void;
@@ -52,7 +52,7 @@ export function PaymentStep({
   submittedOrder,
   onChangePaymentMode,
   onBackToCatalog,
-  onBackToInfo,
+  onBackToRules,
   onOpenSettings,
   onOrderConfirmed,
   onStartNewOrder,
@@ -81,11 +81,11 @@ export function PaymentStep({
   useEffect(() => {
     let active = true;
     QRCode.toDataURL(emvPayload, {
-      width: 360,
-      margin: 1,
+      width: 240,
+      margin: 2,
       errorCorrectionLevel: 'M',
       color: {
-        dark: '#000000',
+        dark: '#1F1B18',
         light: '#FFFFFF',
       },
     })
@@ -289,77 +289,71 @@ export function PaymentStep({
     ].join('\n');
 
     return (
-      <main className="w-full max-w-3xl mx-auto px-3 sm:px-6 py-6 sm:py-10">
-        <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8 space-y-6">
-          <div className="flex items-start gap-3.5 sm:gap-4 pb-5 sm:pb-6 border-b border-dashed border-[#F5CBD8]">
-            <div className="shrink-0 rounded-full p-0.5 bg-white ring-2 ring-[#F89BB4]">
-              <img
-                src={BURI_LOGO_IMAGE}
-                alt="Logo Buri Tabadi"
-                referrerPolicy="no-referrer"
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover bg-[#FFE9F0]"
-              />
+      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
+        <div className="bg-white border border-[#EAE5DF] rounded-2xl p-6 sm:p-8 space-y-6">
+          <div className="flex items-start gap-4 pb-6 border-b border-[#EFEBE6]">
+            <div className="w-11 h-11 rounded-xl bg-[#EEF8F2] text-[#157F4D] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
             </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[#18804E] inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Đã xác nhận chuyển khoản đủ 100%</span>
+            <div>
+              <p className="text-xs font-medium text-[#157F4D]">
+                Đã xác nhận chuyển khoản đủ 100%
               </p>
-              <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#3B2118] break-words">
+              <h1 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#1F1B18]">
                 Đặt order thành công · {submittedOrder.orderCode}
               </h1>
-              <p className="mt-1.5 text-xs sm:text-sm text-[#5C3B31]">{submittedOrder.syncNote}</p>
+              <p className="mt-1.5 text-sm text-[#5C544E]">{submittedOrder.syncNote}</p>
             </div>
           </div>
 
           {/* Receipt Customer + Payment Meta */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div className="p-4 rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] space-y-1">
-              <p className="text-xs font-bold text-[#825B50]">Người đặt</p>
-              <p className="font-bold text-[#3B2118]">{submittedOrder.customer.name}</p>
-              <p className="text-xs text-[#5C3B31]">{submittedOrder.customer.contact}</p>
+            <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#EFEBE6] space-y-1">
+              <p className="text-xs font-medium text-[#665E58]">Người đặt</p>
+              <p className="font-semibold text-[#1F1B18]">{submittedOrder.customer.name}</p>
+              <p className="text-xs text-[#5C544E]">{submittedOrder.customer.contact}</p>
               {submittedOrder.customer.note && (
-                <p className="text-xs text-[#7A554A] pt-1">Ghi chú: {submittedOrder.customer.note}</p>
+                <p className="text-xs text-[#665E58] pt-1">Ghi chú: {submittedOrder.customer.note}</p>
               )}
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] space-y-1">
-              <p className="text-xs font-bold text-[#825B50]">Thanh toán đã xác nhận</p>
-              <p className="font-mono tabular-nums font-bold text-[#18804E] text-base">
+            <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#EFEBE6] space-y-1">
+              <p className="text-xs font-medium text-[#665E58]">Thanh toán đã xác nhận</p>
+              <p className="font-mono tabular-nums font-semibold text-[#157F4D] text-base">
                 {formatVnd(submittedOrder.paidAmount)}
               </p>
-              <p className="text-xs font-mono text-[#5C3B31]">Mã tham chiếu: {submittedOrder.transactionRef}</p>
-              <p className="text-xs text-[#7A554A]">
-                Tab Sheet đích: <strong className="text-[#3B2118]">{settings.sheetTab}</strong> ({sheetRows.length} dòng)
+              <p className="text-xs font-mono text-[#5C544E]">Mã tham chiếu: {submittedOrder.transactionRef}</p>
+              <p className="text-xs text-[#665E58]">
+                Tab Sheet đích: <strong className="text-[#1F1B18]">{settings.sheetTab}</strong> ({sheetRows.length} dòng)
               </p>
             </div>
           </div>
 
           {/* Itemized Receipt */}
           <div>
-            <h2 className="text-sm font-bold text-[#3B2118] mb-3">
+            <h2 className="text-sm font-semibold text-[#1F1B18] mb-3">
               Chi tiết đơn hàng ({submittedOrder.summary.totalQty} món · {formatWeight(submittedOrder.summary.totalWeightGram)})
             </h2>
-            <div className="divide-y divide-[#FCE6EE] border-t border-b border-dashed border-[#F5CBD8]">
+            <div className="divide-y divide-[#F0ECE7] border-t border-b border-[#EFEBE6]">
               {submittedOrder.summary.items.map((line) => (
                 <div key={line.product.id} className="py-3 flex items-center justify-between gap-3 text-sm">
                   <div className="min-w-0">
-                    <p className="font-bold text-[#3B2118] truncate">
+                    <p className="font-medium text-[#1F1B18] truncate">
                       {line.product.code} — {line.product.name}
                     </p>
-                    <p className="text-xs text-[#7A554A]">
+                    <p className="text-xs text-[#665E58]">
                       {line.product.group} · {line.product.weight}g × {line.qty}
                     </p>
                   </div>
-                  <span className="font-mono tabular-nums font-bold text-[#3B2118] shrink-0">
+                  <span className="font-mono tabular-nums font-semibold text-[#1F1B18] shrink-0">
                     {formatVnd(line.lineTotal)}
                   </span>
                 </div>
               ))}
             </div>
             <div className="pt-4 flex items-center justify-between text-sm">
-              <span className="text-[#5C3B31] font-semibold">Tổng tiền order (chưa gồm phí cân & ship)</span>
-              <span className="font-mono tabular-nums text-lg font-bold text-[#D43F6B]">
+              <span className="text-[#5C544E]">Tổng tiền order (chưa gồm phí cân & ship)</span>
+              <span className="font-mono tabular-nums text-lg font-bold text-[#B83B5E]">
                 {formatVnd(submittedOrder.summary.subtotalVnd)}
               </span>
             </div>
@@ -370,16 +364,16 @@ export function PaymentStep({
             <button
               type="button"
               onClick={() => copyText(summaryText, 'biên lai đơn hàng')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-[#3B2118] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-[#1F1B18] bg-[#F4F1EC] hover:bg-[#EAE5DF] rounded-xl transition-colors cursor-pointer"
             >
-              <Copy className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
+              <Copy className="w-4 h-4" aria-hidden="true" />
               <span>Copy biên lai gửi Buri</span>
             </button>
 
             <button
               type="button"
               onClick={onStartNewOrder}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] rounded-2xl transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-xl transition-colors cursor-pointer"
             >
               <span>Tạo đơn order mới</span>
             </button>
@@ -391,205 +385,215 @@ export function PaymentStep({
 
   // ==================== CHECKOUT + STRICT PAYMENT GATE ====================
   return (
-    <main className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-10">
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4 pb-5 sm:pb-6 border-b border-dashed border-[#F5CBD8]">
-        <div className="min-w-0">
-          <p className="text-xs sm:text-sm font-semibold text-[#825B50] flex items-center flex-wrap gap-2">
-            <span>Bước 4 / 4</span>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#EAE5DF]">
+        <div>
+          <p className="text-xs sm:text-sm text-[#665E58] flex items-center flex-wrap gap-2">
+            <span>Bước 3 / 3</span>
             <span aria-hidden="true">·</span>
             <span>
-              Mã đơn: <strong className="font-mono text-[#D43F6B] break-all">{orderCode}</strong>
+              Mã đơn: <strong className="font-mono text-[#B83B5E]">{orderCode}</strong>
             </span>
           </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
-            Xác nhận đơn và thanh toán
+          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#1F1B18]">
+            Xác nhận đơn & Thanh toán VietQR
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-[#5C3B31]">
-            Hệ thống chỉ ghi nhận đơn khi kiểm tra đã thanh toán đủ và có bill chuyển khoản đúng giá trị đơn hàng
+          <p className="mt-1.5 text-sm text-[#5C544E]">
+            Hệ thống chỉ mở khóa gửi đơn vào Google Sheet sau khi kiểm tra chuyển khoản đủ 100% giá trị đơn hàng.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onBackToCatalog}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#7A554A] hover:text-[#D43F6B] whitespace-nowrap cursor-pointer"
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#5C544E] hover:text-[#1F1B18] whitespace-nowrap cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           <span>Quay lại chọn mẫu</span>
         </button>
       </div>
 
-      <div className="mt-6 sm:mt-8 grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-start">
+      <div className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Column (5 cols): Order & Customer Summary */}
-        <section aria-label="Tóm tắt đơn hàng" className="lg:col-span-5 space-y-5 sm:space-y-6 min-w-0">
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-4 sm:space-y-5">
-            <div className="flex items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-dashed border-[#F5CBD8]">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
+        <section aria-label="Tóm tắt đơn hàng" className="lg:col-span-5 space-y-6">
+          <div className="bg-white border border-[#EAE5DF] rounded-2xl p-6 space-y-5">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#EFEBE6]">
+              <h2 className="font-display text-lg font-semibold text-[#1F1B18]">
                 Thông tin người nhận
               </h2>
               <button
                 type="button"
-                onClick={onBackToInfo}
-                className="text-xs font-bold text-[#D43F6B] hover:underline shrink-0 cursor-pointer"
+                onClick={onBackToRules}
+                className="text-xs font-medium text-[#B83B5E] hover:underline cursor-pointer"
               >
                 Chỉnh sửa
               </button>
             </div>
 
-            <dl className="space-y-2.5 text-xs sm:text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#7A554A] shrink-0">Họ và tên (tên Zalo)</dt>
-                <dd className="font-bold text-[#3B2118] text-right break-words min-w-0">{customer.name}</dd>
+            <dl className="space-y-2 text-sm">
+              <div className="flex justify-between gap-4">
+                <dt className="text-[#665E58]">Tên khách</dt>
+                <dd className="font-medium text-[#1F1B18] text-right">{customer.name}</dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#7A554A] shrink-0">Số điện thoại liên hệ</dt>
-                <dd className="font-bold text-[#3B2118] text-right break-all min-w-0">{customer.contact}</dd>
+              <div className="flex justify-between gap-4">
+                <dt className="text-[#665E58]">Liên hệ</dt>
+                <dd className="font-medium text-[#1F1B18] text-right">{customer.contact}</dd>
               </div>
+              {customer.note && (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-[#665E58] shrink-0">Ghi chú</dt>
+                  <dd className="text-[#4F4742] text-right">{customer.note}</dd>
+                </div>
+              )}
             </dl>
           </div>
 
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-4 border-b border-dashed border-[#F5CBD8]">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
-                Danh sách sản phẩm đã chọn ({cartSummary.totalQty} món)
+          <div className="bg-white border border-[#EAE5DF] rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#EFEBE6]">
+              <h2 className="font-display text-lg font-semibold text-[#1F1B18]">
+                Danh sách mẫu ({cartSummary.totalQty} món)
               </h2>
               <button
                 type="button"
                 onClick={onBackToCatalog}
-                className="text-xs font-bold text-[#D43F6B] hover:underline shrink-0 cursor-pointer"
+                className="text-xs font-medium text-[#B83B5E] hover:underline cursor-pointer"
               >
-                Đổi sản phẩm - Chọn thêm
+                Đổi món
               </button>
             </div>
 
-            <div className="max-h-72 overflow-y-auto divide-y divide-[#FCE6EE] pr-1">
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#F0ECE7] pr-1">
               {cartSummary.items.map((line) => (
                 <div key={line.product.id} className="py-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-mono text-[#825B50]">
-                      {line.product.code} · {line.product.group}
+                    <p className="text-xs font-mono text-[#665E58]">
+                      {line.product.code} · {line.product.weight}g · {line.product.group}
                     </p>
-                    <p className="text-sm font-bold text-[#3B2118]">{line.product.name}</p>
-                    <p className="text-xs text-[#7A554A] tabular-nums">
+                    <p className="text-sm font-medium text-[#1F1B18]">{line.product.name}</p>
+                    <p className="text-xs text-[#665E58] tabular-nums">
                       {formatVnd(line.product.price)} × {line.qty}
                     </p>
                   </div>
-                  <span className="font-mono tabular-nums text-sm font-bold text-[#3B2118] shrink-0">
+                  <span className="font-mono tabular-nums text-sm font-semibold text-[#1F1B18] shrink-0">
                     {formatVnd(line.lineTotal)}
                   </span>
                 </div>
               ))}
             </div>
 
-            <div className="pt-4 border-t border-dashed border-[#F5CBD8] flex items-baseline justify-between">
-              <span className="font-bold text-[#3B2118]">Tổng đơn</span>
-              <span
-                data-testid="step3-total-amount"
-                className="font-mono tabular-nums text-xl font-bold text-[#D43F6B]"
-              >
-                {formatVnd(cartSummary.subtotalVnd)}
-              </span>
+            <div className="pt-4 border-t border-[#EFEBE6] space-y-2 text-sm">
+              <div className="flex items-center justify-between text-[#5C544E]">
+                <span>Tổng trọng lượng ước tính</span>
+                <span className="font-mono tabular-nums font-medium text-[#1F1B18]">
+                  {formatWeight(cartSummary.totalWeightGram)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-[#665E58]">
+                <span>Phí cân tạm tính ({formatVnd(settings.weightFeePerKg)}/kg — đóng khi hàng về)</span>
+                <span className="font-mono tabular-nums">~{formatVnd(cartSummary.estimatedWeightFeeVnd)}</span>
+              </div>
+              <div className="pt-3 mt-2 border-t border-[#EFEBE6] flex items-baseline justify-between">
+                <span className="font-semibold text-[#1F1B18]">Tổng tiền cần chuyển khoản</span>
+                <span
+                  data-testid="step3-total-amount"
+                  className="font-mono tabular-nums text-xl font-bold text-[#B83B5E]"
+                >
+                  {formatVnd(cartSummary.subtotalVnd)}
+                </span>
+              </div>
             </div>
           </div>
         </section>
 
         {/* Right Column (7 cols): VietQR + Strict Verification Gate */}
-        <section aria-label="Mã VietQR và cổng kiểm tra thanh toán" className="lg:col-span-7 space-y-5 sm:space-y-6 min-w-0">
+        <section aria-label="Mã VietQR và cổng kiểm tra thanh toán" className="lg:col-span-7 space-y-6">
           {/* Dynamic VietQR Card */}
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6">
-            <div className="flex flex-col md:flex-row gap-5 sm:gap-6 items-center md:items-start">
-              {/* Official Buri Tabadi Poster with Live Dynamic VietQR (auto-fills exact amount & order code) */}
-              <div className="w-full max-w-[256px] sm:max-w-[264px] shrink-0 flex flex-col items-center">
-                <div className="relative w-full rounded-2xl overflow-hidden border-2 border-[#F5CBD8] shadow-xs bg-[#FFEFF4]">
-                  <img
-                    src={BURI_PAYMENT_QR_IMAGE}
-                    alt="Khung mã QR thanh toán Buri Tabadi Vietcombank"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-auto block select-none"
-                  />
-                  {/* Exact mask over the white rounded QR box in the poster */}
-                  <div className="absolute left-[16.4%] top-[34.1%] w-[67.2%] h-[39.3%] rounded-[8%] bg-white flex items-center justify-center p-[2.8%]">
-                    {qrDataUrl ? (
-                      <img
-                        src={qrDataUrl}
-                        data-testid="dynamic-vietqr-img"
-                        alt={`Mã VietQR động thanh toán ${formatVnd(cartSummary.subtotalVnd)} - Nội dung ${orderCode}`}
-                        className="h-full w-auto max-w-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-[11px] font-semibold text-[#7A554A] text-center">
-                        Đang tạo mã QR...
-                      </span>
-                    )}
-                  </div>
+          <div className="bg-white border border-[#EAE5DF] rounded-2xl p-6">
+            <div className="flex flex-col md:flex-row gap-6 items-center md:items-start">
+              {/* QR Frame */}
+              <div className="w-56 shrink-0 bg-[#FAF9F7] border border-[#EAE5DF] rounded-xl p-3.5 flex flex-col items-center">
+                <div className="w-full flex items-center justify-between text-[11px] font-medium text-[#5C544E] mb-2 px-0.5">
+                  <span className="font-semibold text-[#B83B5E]">VietQR</span>
+                  <span className="font-mono text-[#665E58]">NAPAS 247</span>
                 </div>
-                <p className="mt-2.5 text-[11px] text-center text-[#5C3B31] leading-snug">
-                  Quét bằng app ngân hàng để tự điền đúng <strong>{formatVnd(cartSummary.subtotalVnd)}</strong> &amp; nội dung <strong className="font-mono">{orderCode}</strong>
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt={`Mã VietQR thanh toán đơn ${orderCode} số tiền ${formatVnd(cartSummary.subtotalVnd)}`}
+                    className="w-48 h-48 object-contain rounded-lg bg-white border border-[#EFEBE6]"
+                  />
+                ) : (
+                  <div className="w-48 h-48 rounded-lg bg-white border border-[#EFEBE6] flex items-center justify-center text-xs text-[#665E58]">
+                    Đang tạo mã VietQR...
+                  </div>
+                )}
+                <p className="mt-2.5 text-[11px] text-center text-[#665E58] leading-snug">
+                  Quét bằng app ngân hàng để tự điền đúng số tiền & mã đơn
                 </p>
               </div>
 
               {/* Banking Transfer Details */}
               <div className="flex-1 w-full space-y-3">
                 <div>
-                  <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
-                    Chuyển đúng tổng tiền - Không tự ý thay đổi mã đơn hàng
+                  <h2 className="font-display text-lg font-semibold text-[#1F1B18]">
+                    Chuyển khoản đúng số tiền tổng
                   </h2>
-                  <p className="text-xs text-[#7A554A] mt-0.5">
-                    Giữ nguyên số tiền và nội dung chuyển khoản đã được tạo tự động để đối soát
+                  <p className="text-xs text-[#665E58] mt-0.5">
+                    Giữ nguyên số tiền và nội dung chuyển khoản trên app ngân hàng để đối soát nhanh.
                   </p>
                 </div>
 
-                <div className="divide-y divide-[#FCE6EE] border-t border-b border-dashed border-[#F5CBD8] text-sm">
+                <div className="divide-y divide-[#F0ECE7] border-t border-b border-[#EFEBE6] text-sm">
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Ngân hàng</span>
-                    <span className="font-bold text-[#3B2118]">{bankName}</span>
+                    <span className="text-xs text-[#665E58]">Ngân hàng</span>
+                    <span className="font-medium text-[#1F1B18]">{bankName}</span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Chủ tài khoản</span>
-                    <span className="font-bold text-[#3B2118]">{settings.bankHolder}</span>
+                    <span className="text-xs text-[#665E58]">Chủ tài khoản</span>
+                    <span className="font-medium text-[#1F1B18]">{settings.bankHolder}</span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Số tài khoản</span>
+                    <span className="text-xs text-[#665E58]">Số tài khoản</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono tabular-nums font-bold text-[#3B2118]">
+                      <span className="font-mono tabular-nums font-semibold text-[#1F1B18]">
                         {settings.bankAccount}
                       </span>
                       <button
                         type="button"
                         onClick={() => copyText(settings.bankAccount, 'số tài khoản')}
                         aria-label="Copy số tài khoản"
-                        className="p-1.5 rounded-lg text-[#7A554A] hover:text-[#D43F6B] hover:bg-[#FFEFF4] cursor-pointer"
+                        className="p-1.5 rounded-md text-[#665E58] hover:text-[#1F1B18] hover:bg-[#F4F1EC] cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Số tiền cần thanh toán</span>
+                    <span className="text-xs text-[#665E58]">Số tiền chính xác</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono tabular-nums font-bold text-[#D43F6B]">
+                      <span className="font-mono tabular-nums font-bold text-[#B83B5E]">
                         {formatVnd(cartSummary.subtotalVnd)}
                       </span>
                       <button
                         type="button"
                         onClick={() => copyText(String(cartSummary.subtotalVnd), 'số tiền')}
-                        aria-label="Copy số tiền cần thanh toán"
-                        className="p-1.5 rounded-lg text-[#7A554A] hover:text-[#D43F6B] hover:bg-[#FFEFF4] cursor-pointer"
+                        aria-label="Copy số tiền chính xác"
+                        className="p-1.5 rounded-md text-[#665E58] hover:text-[#1F1B18] hover:bg-[#F4F1EC] cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
                   <div className="py-2.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#7A554A]">Nội dung chuyển khoản</span>
+                    <span className="text-xs text-[#665E58]">Nội dung CK</span>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-[#3B2118]">{orderCode}</span>
+                      <span className="font-mono font-semibold text-[#1F1B18]">{orderCode}</span>
                       <button
                         type="button"
                         onClick={() => copyText(orderCode, 'nội dung chuyển khoản')}
                         aria-label="Copy nội dung chuyển khoản"
-                        className="p-1.5 rounded-lg text-[#7A554A] hover:text-[#D43F6B] hover:bg-[#FFEFF4] cursor-pointer"
+                        className="p-1.5 rounded-md text-[#665E58] hover:text-[#1F1B18] hover:bg-[#F4F1EC] cursor-pointer"
                       >
                         <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -601,21 +605,26 @@ export function PaymentStep({
           </div>
 
           {/* STRICT PAYMENT VERIFICATION GATE */}
-          <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-dashed border-[#F5CBD8]">
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
-                CỔNG ĐỐI SOÁT THÔNG TIN
-              </h2>
+          <div className="bg-white border border-[#EAE5DF] rounded-2xl p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EFEBE6]">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#1F1B18]">
+                  Cổng kiểm tra chuyển khoản nghiêm ngặt
+                </h2>
+                <p className="text-xs text-[#665E58] mt-0.5">
+                  Đơn chỉ được ghi lên Google Sheet khi số tiền thực chuyển đủ {formatVnd(cartSummary.subtotalVnd)}.
+                </p>
+              </div>
 
               {/* Mode Switcher */}
-              <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl self-start sm:self-auto max-w-full">
+              <div className="inline-flex items-center gap-1 p-1 bg-[#F2EEE9] rounded-lg self-start sm:self-auto">
                 <button
                   type="button"
                   onClick={() => onChangePaymentMode('strict_manual')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     settings.paymentMode === 'strict_manual'
-                      ? 'bg-white text-[#D43F6B] shadow-xs'
-                      : 'text-[#6A483E] hover:text-[#3B2118]'
+                      ? 'bg-white text-[#1F1B18] shadow-xs'
+                      : 'text-[#5C544E] hover:text-[#1F1B18]'
                   }`}
                 >
                   Đối soát Bill
@@ -623,10 +632,10 @@ export function PaymentStep({
                 <button
                   type="button"
                   onClick={() => onChangePaymentMode('webhook_auto')}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     settings.paymentMode === 'webhook_auto'
-                      ? 'bg-white text-[#D43F6B] shadow-xs'
-                      : 'text-[#6A483E] hover:text-[#3B2118]'
+                      ? 'bg-white text-[#1F1B18] shadow-xs'
+                      : 'text-[#5C544E] hover:text-[#1F1B18]'
                   }`}
                 >
                   Webhook Tự động
@@ -637,10 +646,10 @@ export function PaymentStep({
             {settings.paymentMode === 'strict_manual' ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1.5">
-                      <label htmlFor="paid-amount-input" className="text-xs font-bold text-[#4A2E25]">
-                        Số tiền đã thanh toán <span className="text-[#D43F6B]">*</span>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="paid-amount-input" className="text-xs font-semibold text-[#3B3430] whitespace-nowrap">
+                        Số tiền đã CK (₫) <span className="text-[#B83B5E]">*</span>
                       </label>
                       <button
                         type="button"
@@ -648,7 +657,7 @@ export function PaymentStep({
                           setPaidAmountInput(String(cartSummary.subtotalVnd));
                           setHasCheckedGate(true);
                         }}
-                        className="text-[11px] font-bold text-[#D43F6B] hover:underline whitespace-nowrap cursor-pointer"
+                        className="text-[11px] font-medium text-[#B83B5E] hover:underline whitespace-nowrap cursor-pointer"
                       >
                         Điền đúng tổng đơn
                       </button>
@@ -663,13 +672,13 @@ export function PaymentStep({
                         setHasCheckedGate(true);
                       }}
                       placeholder={`Tối thiểu ${cartSummary.subtotalVnd}`}
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono tabular-nums bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg text-[#1F1B18] focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
 
-                  <div className="min-w-0">
-                    <label htmlFor="tx-ref-input" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-                      Mã giao dịch (Nội dung chuyển khoản)
+                  <div>
+                    <label htmlFor="tx-ref-input" className="block text-xs font-semibold text-[#3B3430] mb-1.5 whitespace-nowrap">
+                      Mã giao dịch ngân hàng (FT...)
                     </label>
                     <input
                       id="tx-ref-input"
@@ -679,21 +688,21 @@ export function PaymentStep({
                         setTransactionRef(e.target.value);
                         setHasCheckedGate(true);
                       }}
-                      placeholder={`Ví dụ: ${orderCode}`}
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      placeholder="Ví dụ: FT2612189901"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg text-[#1F1B18] focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
                 </div>
 
                 {/* Bill Upload */}
                 <div>
-                  <span className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-                    Ảnh chụp bill thanh toán
+                  <span className="block text-xs font-semibold text-[#3B3430] mb-1.5">
+                    Ảnh chụp bill chuyển khoản (hoặc nhập mã giao dịch ở trên)
                   </span>
                   {!billFileName ? (
-                    <label className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-2xl border-2 border-dashed border-[#F4AFC3] bg-[#FFF8FA] hover:border-[#D43F6B] hover:bg-[#FFEFF4] text-xs sm:text-sm font-semibold text-[#5C3B31] cursor-pointer transition-colors">
-                      <Upload className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-                      <span>Chọn ảnh bill thanh toán từ thiết bị</span>
+                    <label className="flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl border border-dashed border-[#D6CEC6] bg-[#FAF9F7] hover:border-[#B83B5E] text-xs sm:text-sm text-[#5C544E] cursor-pointer transition-colors">
+                      <Upload className="w-4 h-4 text-[#8C7F76]" aria-hidden="true" />
+                      <span>Chọn ảnh bill chuyển khoản từ thiết bị</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -702,27 +711,27 @@ export function PaymentStep({
                       />
                     </label>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#FFF8FA] border-2 border-[#F3D2DC]">
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#FAF9F7] border border-[#E2DCD5]">
                       <div className="flex items-center gap-3 min-w-0">
                         {billPreviewUrl ? (
                           <img
                             src={billPreviewUrl}
                             alt="Xem trước bill chuyển khoản"
-                            className="w-11 h-11 rounded-xl object-cover border border-[#F5CBD8] shrink-0"
+                            className="w-11 h-11 rounded-lg object-cover border border-[#EAE5DF] shrink-0"
                           />
                         ) : (
-                          <FileCheck2 className="w-5 h-5 text-[#18804E] shrink-0" aria-hidden="true" />
+                          <FileCheck2 className="w-5 h-5 text-[#157F4D] shrink-0" aria-hidden="true" />
                         )}
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#3B2118] truncate">{billFileName}</p>
-                          <p className="text-[11px] font-semibold text-[#18804E]">Đã đính kèm chứng từ bill</p>
+                          <p className="text-xs font-medium text-[#1F1B18] truncate">{billFileName}</p>
+                          <p className="text-[11px] text-[#157F4D]">Đã đính kèm chứng từ bill</p>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={handleRemoveBill}
                         aria-label="Xóa ảnh bill"
-                        className="p-1.5 rounded-lg text-[#7A554A] hover:text-[#C82838] hover:bg-white cursor-pointer"
+                        className="p-1.5 rounded-lg text-[#665E58] hover:text-[#B91C1C] hover:bg-white cursor-pointer"
                       >
                         <X className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -733,8 +742,8 @@ export function PaymentStep({
             ) : (
               /* Auto Webhook Verification Panel */
               <div className="space-y-4">
-                <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                  Chế độ này gọi trực tiếp API <code className="font-mono text-xs bg-[#FFEFF4] px-1.5 py-0.5 rounded text-[#3B2118]">verify_payment</code> trên Google Apps Script để đối chiếu biến động số dư từ SePay / Casso theo đúng mã đơn <strong className="font-mono text-[#3B2118]">{orderCode}</strong>.
+                <p className="text-xs sm:text-sm text-[#5C544E] leading-relaxed">
+                  Chế độ này gọi trực tiếp API <code className="font-mono text-xs bg-[#F4F1EC] px-1.5 py-0.5 rounded">verify_payment</code> trên Google Apps Script để đối chiếu biến động số dư từ SePay / Casso theo đúng mã đơn <strong className="font-mono text-[#1F1B18]">{orderCode}</strong>.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -742,7 +751,7 @@ export function PaymentStep({
                     type="button"
                     disabled={webhookChecking}
                     onClick={handleVerifyWebhook}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-60 rounded-2xl transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-[#1F1B18] hover:bg-[#36302B] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
                   >
                     <RefreshCw
                       className={`w-4 h-4 ${webhookChecking ? 'animate-spin' : ''}`}
@@ -755,7 +764,7 @@ export function PaymentStep({
                     <button
                       type="button"
                       onClick={onOpenSettings}
-                      className="text-xs font-bold text-[#D43F6B] hover:underline cursor-pointer"
+                      className="text-xs font-medium text-[#B83B5E] hover:underline cursor-pointer"
                     >
                       Cấu hình link Apps Script →
                     </button>
@@ -763,7 +772,7 @@ export function PaymentStep({
                 </div>
 
                 {webhookMessage && (
-                  <p className="text-xs text-[#5C3B31] bg-[#FFF8FA] border border-[#F5CBD8] rounded-xl px-3.5 py-2.5">
+                  <p className="text-xs text-[#5C544E] bg-[#FAF9F7] border border-[#EAE5DF] rounded-lg px-3.5 py-2.5">
                     {webhookMessage}
                   </p>
                 )}
@@ -774,25 +783,25 @@ export function PaymentStep({
             <div
               data-testid="payment-gate-status"
               role={gateResult.status === 'underpaid' ? 'alert' : 'status'}
-              className={`rounded-2xl px-4 py-3.5 text-xs sm:text-sm flex items-start gap-3 border ${
+              className={`rounded-xl px-4 py-3.5 text-xs sm:text-sm flex items-start gap-3 border ${
                 gateResult.unlocked
-                  ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
+                  ? 'bg-[#EEF8F2] border-[#C9E7D5] text-[#145C39]'
                   : gateResult.status === 'underpaid'
                     ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
                     : gateResult.status === 'missing_proof' && hasCheckedGate
-                      ? 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
-                      : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
+                      ? 'bg-[#FFFBEB] border-[#F3DFA8] text-[#92400E]'
+                      : 'bg-[#F8F5F0] border-[#E7E0D8] text-[#5C544E]'
               }`}
             >
               {gateResult.unlocked ? (
-                <ShieldCheck className="w-5 h-5 text-[#18804E] shrink-0 mt-0.5" aria-hidden="true" />
+                <ShieldCheck className="w-5 h-5 text-[#157F4D] shrink-0 mt-0.5" aria-hidden="true" />
               ) : gateResult.status === 'underpaid' ? (
-                <AlertTriangle className="w-5 h-5 text-[#C82838] shrink-0 mt-0.5" aria-hidden="true" />
+                <AlertTriangle className="w-5 h-5 text-[#B91C1C] shrink-0 mt-0.5" aria-hidden="true" />
               ) : (
-                <Lock className="w-4 h-4 text-[#B57B22] shrink-0 mt-0.5" aria-hidden="true" />
+                <Lock className="w-4 h-4 text-[#8C7F76] shrink-0 mt-0.5" aria-hidden="true" />
               )}
               <div className="space-y-0.5">
-                <p className="font-bold">
+                <p className="font-semibold">
                   {gateResult.unlocked
                     ? 'Đủ điều kiện ghi đơn vào Google Sheet'
                     : gateResult.status === 'underpaid'
@@ -804,7 +813,7 @@ export function PaymentStep({
             </div>
 
             {submitError && (
-              <p role="alert" className="text-xs sm:text-sm font-semibold text-[#C82838] bg-[#FEF2F2] border border-[#F5C6C6] rounded-2xl px-4 py-3">
+              <p role="alert" className="text-xs sm:text-sm text-[#B91C1C] bg-[#FEF2F2] border border-[#F5C6C6] rounded-xl px-4 py-3">
                 {submitError}
               </p>
             )}
@@ -814,7 +823,7 @@ export function PaymentStep({
               type="button"
               disabled={!gateResult.unlocked || submitting}
               onClick={handleSubmitOrder}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] disabled:bg-[#D4CBC5] disabled:text-[#7D736C] disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B83B5E]"
             >
               {gateResult.unlocked ? (
                 <>

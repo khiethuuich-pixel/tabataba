@@ -1,54 +1,24 @@
-import { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import { useState } from 'react';
 import {
-  BookmarkCheck,
   Check,
-  Clock,
   Code2,
   Copy,
+  Database,
   ExternalLink,
-  Eye,
-  EyeOff,
   FileText,
-  FolderArchive,
-  KeyRound,
-  Lock,
-  LogIn,
-  LogOut,
-  Power,
   RefreshCw,
   RotateCcw,
-  Save,
   Settings2,
-  ShieldCheck,
-  Trash2,
-  Unlock,
   X,
 } from 'lucide-react';
-import type { AdminAuthMode } from '../api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
   BURI_APPS_SCRIPT_CODE,
   BURI_RULE_DECK,
   VIETNAM_BANKS,
 } from '../data/catalog';
-import type {
-  ProductItem,
-  RulePage,
-  SavedBrandCatalog,
-  ShopSettings,
-  StoreSchedule,
-  StoreScheduleStatus,
-  SubmittedOrder,
-} from '../types/order';
-import {
-  calculateCloseAtFromDuration,
-  DEFAULT_CLOSED_MESSAGE,
-  formatCloseTimeVi,
-  formatCountdownVi,
-  formatVnd,
-  parseCatalogImport,
-} from '../utils/orderLogic';
+import type { ProductItem, RulePage, ShopSettings, SubmittedOrder } from '../types/order';
+import { formatVnd, parseCatalogImport } from '../utils/orderLogic';
 
 interface SettingsModalProps {
   open: boolean;
@@ -56,25 +26,6 @@ interface SettingsModalProps {
   ruleDeck: RulePage[];
   productsCount: number;
   orderHistory: SubmittedOrder[];
-  storeSchedule: StoreSchedule;
-  scheduleStatus: StoreScheduleStatus;
-  authUser: User | null;
-  authReady: boolean;
-  isAdmin: boolean;
-  adminAuthMode: AdminAuthMode;
-  adminDisplayLabel: string;
-  savingSchedule: boolean;
-  brandLibrary: SavedBrandCatalog[];
-  activeBrandId: string;
-  savingLibrary: boolean;
-  onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
-  onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
-  onDeleteBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
-  onClaimAdmin: (username: string, password: string) => Promise<void>;
-  onLoginAdminWithPassword: (username: string, password: string) => Promise<void>;
-  onSignInAdmin: () => Promise<void>;
-  onSignOutAdmin: () => Promise<void>;
-  onSaveStoreSchedule: (next: StoreSchedule) => Promise<boolean>;
   onClose: () => void;
   onSaveSettings: (next: ShopSettings) => void;
   onSaveRuleDeck: (next: RulePage[]) => void;
@@ -82,25 +33,7 @@ interface SettingsModalProps {
   onNotify: (message: string) => void;
 }
 
-type ModalTab = 'schedule' | 'connection' | 'rules' | 'catalog' | 'script';
-
-const DURATION_PRESETS: { label: string; days: number; hours: number; minutes: number }[] = [
-  { label: '30 phút', days: 0, hours: 0, minutes: 30 },
-  { label: '2 tiếng', days: 0, hours: 2, minutes: 0 },
-  { label: '6 tiếng', days: 0, hours: 6, minutes: 0 },
-  { label: '12 tiếng', days: 0, hours: 12, minutes: 0 },
-  { label: '1 ngày', days: 1, hours: 0, minutes: 0 },
-  { label: '2 ngày', days: 2, hours: 0, minutes: 0 },
-  { label: '3 ngày', days: 3, hours: 0, minutes: 0 },
-  { label: '7 ngày', days: 7, hours: 0, minutes: 0 },
-];
-
-function toDatetimeLocalValue(epochMs: number): string {
-  if (!epochMs || epochMs <= 0) return '';
-  const d = new Date(epochMs);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+type ModalTab = 'connection' | 'rules' | 'catalog' | 'script';
 
 export function SettingsModal({
   open,
@@ -108,32 +41,13 @@ export function SettingsModal({
   ruleDeck,
   productsCount,
   orderHistory,
-  storeSchedule,
-  scheduleStatus,
-  authUser,
-  authReady,
-  isAdmin,
-  adminAuthMode,
-  adminDisplayLabel,
-  savingSchedule,
-  brandLibrary,
-  activeBrandId,
-  savingLibrary,
-  onSaveCurrentBrandToLibrary,
-  onActivateBrandFromLibrary,
-  onDeleteBrandFromLibrary,
-  onClaimAdmin,
-  onLoginAdminWithPassword,
-  onSignInAdmin,
-  onSignOutAdmin,
-  onSaveStoreSchedule,
   onClose,
   onSaveSettings,
   onSaveRuleDeck,
   onReplaceCatalog,
   onNotify,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<ModalTab>('schedule');
+  const [activeTab, setActiveTab] = useState<ModalTab>('connection');
   const [draft, setDraft] = useState<ShopSettings>(settings);
   const [draftRules, setDraftRules] = useState<RulePage[]>(ruleDeck);
   const [editingRuleIdx, setEditingRuleIdx] = useState(0);
@@ -142,136 +56,8 @@ export function SettingsModal({
   const [importError, setImportError] = useState('');
   const [syncingSheet, setSyncingSheet] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
-  const [confirmDeleteBrandId, setConfirmDeleteBrandId] = useState<string | null>(null);
-
-  // Storefront opening timer draft fields
-  const [durationDays, setDurationDays] = useState<number>(2);
-  const [durationHours, setDurationHours] = useState<number>(0);
-  const [durationMinutes, setDurationMinutes] = useState<number>(0);
-  const [exactCloseInput, setExactCloseInput] = useState<string>(() =>
-    toDatetimeLocalValue(storeSchedule.closeAtMs)
-  );
-  const [scheduleBatchLabel, setScheduleBatchLabel] = useState<string>(
-    storeSchedule.batchLabel || settings.batchLabel
-  );
-  const [closedMessageDraft, setClosedMessageDraft] = useState<string>(
-    storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE
-  );
-  const [authBusy, setAuthBusy] = useState(false);
-  const [loginUsername, setLoginUsername] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loginError, setLoginError] = useState('');
-
-  useEffect(() => {
-    if (!open) return;
-    setDraft(settings);
-    setLoginError('');
-    setScheduleBatchLabel(storeSchedule.batchLabel || settings.batchLabel);
-    setClosedMessageDraft(storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE);
-    setExactCloseInput(
-      toDatetimeLocalValue(
-        storeSchedule.closeAtMs > Date.now()
-          ? storeSchedule.closeAtMs
-          : Date.now() + 2 * 24 * 60 * 60 * 1000
-      )
-    );
-  }, [open, settings, storeSchedule]);
 
   if (!open) return null;
-
-  const previewCloseAtMs = calculateCloseAtFromDuration(
-    Date.now(),
-    durationDays,
-    durationHours,
-    durationMinutes
-  );
-  const hasValidDuration = durationDays > 0 || durationHours > 0 || durationMinutes > 0;
-
-  const handleApplyDurationTimer = async () => {
-    if (!hasValidDuration) {
-      onNotify('Bạn nhập ít nhất 1 phút thời gian mở web nha.');
-      return;
-    }
-    const closeAtMs = calculateCloseAtFromDuration(
-      Date.now(),
-      durationDays,
-      durationHours,
-      durationMinutes
-    );
-    await onSaveStoreSchedule({
-      mode: 'timed',
-      closeAtMs,
-      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
-      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
-    });
-  };
-
-  const handleApplyExactCloseTime = async () => {
-    const parsedMs = new Date(exactCloseInput).getTime();
-    if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
-      onNotify('Thời điểm đóng web phải lớn hơn thời gian hiện tại nha.');
-      return;
-    }
-    await onSaveStoreSchedule({
-      mode: 'timed',
-      closeAtMs: parsedMs,
-      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
-      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
-    });
-  };
-
-  const handleManualCloseNow = async () => {
-    await onSaveStoreSchedule({
-      mode: 'manual_closed',
-      closeAtMs: 0,
-      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
-      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
-    });
-  };
-
-  const handleOpenAlways = async () => {
-    await onSaveStoreSchedule({
-      mode: 'always_open',
-      closeAtMs: 0,
-      batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
-      closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
-    });
-  };
-
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError('');
-    const user = loginUsername.trim();
-    const pass = loginPassword;
-    if (!user || !pass) {
-      setLoginError('Vui lòng nhập đầy đủ ID và mật khẩu Admin.');
-      return;
-    }
-    setAuthBusy(true);
-    try {
-      if (adminAuthMode === 'needs_claim') {
-        await onClaimAdmin(user, pass);
-      } else {
-        await onLoginAdminWithPassword(user, pass);
-      }
-      setLoginPassword('');
-    } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Sai ID hoặc mật khẩu Admin.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setLoginError('');
-    setAuthBusy(true);
-    try {
-      await onSignInAdmin();
-    } finally {
-      setAuthBusy(false);
-    }
-  };
 
   const sheetOpenUrl = draft.sheetId
     ? `https://docs.google.com/spreadsheets/d/${draft.sheetId.trim()}/edit`
@@ -339,9 +125,9 @@ export function SettingsModal({
   };
 
   const handleResetDefaultCatalog = () => {
-    onReplaceCatalog(AI_CHI_YU_YUAN_NIE_CATALOG, 'Ăn Khoai Môn');
-    setDraft((prev) => ({ ...prev, batchLabel: 'Ăn Khoai Môn', sheetTab: 'Ăn Khoai Môn' }));
-    onNotify('Đã khôi phục đầy đủ 58 mẫu Ăn Khoai Môn.');
+    onReplaceCatalog(AI_CHI_YU_YUAN_NIE_CATALOG, 'Ai Chi Yu Yuan Nie');
+    setDraft((prev) => ({ ...prev, batchLabel: 'Ai Chi Yu Yuan Nie', sheetTab: 'Ai Chi Yu Yuan Nie' }));
+    onNotify('Đã khôi phục đầy đủ 58 mẫu Ai Chi Yu Yuan Nie.');
   };
 
   const handleCopyScript = async () => {
@@ -357,54 +143,41 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#3B2118]/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1B18]/45 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Cài đặt Shop và Google Sheet"
     >
-      <div className="w-full max-w-4xl max-h-[90dvh] bg-white border-2 border-[#F5CBD8] shadow-[0_6px_0_#FCE3EB] rounded-3xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl max-h-[90vh] bg-white border border-[#EAE5DF] rounded-2xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
+        <div className="px-6 py-4 border-b border-[#EAE5DF] flex items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-xl font-semibold text-[#1F1B18]">
               Cài đặt Buri Tabadi & Google Sheet
             </h2>
-            <p className="text-xs text-[#7A554A]">
-              Hẹn giờ mở/đóng web, kết nối Google Sheet, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng
+            <p className="text-xs text-[#665E58]">
+              Kết nối file Buri Tabadi - Order, cấu hình VietQR, phân trang động và đổi danh mục hãng
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng cài đặt"
-            className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl text-[#5C3B31] hover:bg-[#FFEFF4] cursor-pointer"
+            className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#5C544E] hover:bg-[#F4F1EC] cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Modal Tabs */}
-        <div className="px-4 sm:px-6 pt-3 border-b border-[#F5CBD8] flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar bg-white">
-          <button
-            type="button"
-            onClick={() => setActiveTab('schedule')}
-            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-              activeTab === 'schedule'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
-            }`}
-          >
-            <Clock className="w-4 h-4" aria-hidden="true" />
-            <span>Hẹn giờ mở web</span>
-          </button>
-
+        <div className="px-6 pt-3 border-b border-[#EAE5DF] flex items-center gap-6 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('connection')}
-            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'connection'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+                ? 'border-[#B83B5E] text-[#B83B5E]'
+                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
             }`}
           >
             <Settings2 className="w-4 h-4" aria-hidden="true" />
@@ -414,10 +187,10 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => setActiveTab('rules')}
-            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'rules'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+                ? 'border-[#B83B5E] text-[#B83B5E]'
+                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
             }`}
           >
             <FileText className="w-4 h-4" aria-hidden="true" />
@@ -427,23 +200,23 @@ export function SettingsModal({
           <button
             type="button"
             onClick={() => setActiveTab('catalog')}
-            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'catalog'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+                ? 'border-[#B83B5E] text-[#B83B5E]'
+                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
             }`}
           >
-            <FolderArchive className="w-4 h-4" aria-hidden="true" />
-            <span>Thư viện hãng ({brandLibrary.length})</span>
+            <Database className="w-4 h-4" aria-hidden="true" />
+            <span>Danh mục ({productsCount} mẫu)</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('script')}
-            className={`pb-3 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`pb-3 text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               activeTab === 'script'
-                ? 'border-[#D43F6B] text-[#D43F6B]'
-                : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+                ? 'border-[#B83B5E] text-[#B83B5E]'
+                : 'border-transparent text-[#5C544E] hover:text-[#1F1B18]'
             }`}
           >
             <Code2 className="w-4 h-4" aria-hidden="true" />
@@ -452,401 +225,19 @@ export function SettingsModal({
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {activeTab === 'schedule' && (
-            <div className="space-y-5">
-              {/* Live Storefront Status Banner */}
-              <div
-                className={`rounded-2xl border-2 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  scheduleStatus.isOpen
-                    ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
-                    : 'bg-[#FFF0F5] border-[#F5B5C9] text-[#A62B50]'
-                }`}
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-xs font-bold uppercase tracking-wide inline-flex items-center gap-1.5">
-                    {scheduleStatus.isOpen ? (
-                      <Unlock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>
-                      {scheduleStatus.reason === 'timed_open'
-                        ? 'Web đang mở (có hẹn giờ tự đóng)'
-                        : scheduleStatus.reason === 'always_open'
-                          ? 'Web đang mở không giới hạn'
-                          : scheduleStatus.reason === 'expired'
-                            ? 'Web đã tự động đóng (hết giờ)'
-                            : 'Web đang đóng thủ công'}
-                    </span>
-                  </p>
-                  {scheduleStatus.reason === 'timed_open' && (
-                    <p className="text-sm font-bold tabular-nums">
-                      Còn lại: <span className="font-mono">{formatCountdownVi(scheduleStatus.remainingMs)}</span>{' '}
-                      <span className="font-normal text-xs opacity-85">
-                        (Đóng lúc {formatCloseTimeVi(storeSchedule.closeAtMs)})
-                      </span>
-                    </p>
-                  )}
-                  {scheduleStatus.reason === 'expired' && storeSchedule.closeAtMs > 0 && (
-                    <p className="text-xs opacity-90">
-                      Đã chốt sổ tự động lúc {formatCloseTimeVi(storeSchedule.closeAtMs)}
-                    </p>
-                  )}
-                </div>
-
-                {isAdmin && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-semibold truncate max-w-[180px]">
-                      {adminDisplayLabel}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void onSignOutAdmin()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-white/80 hover:bg-white border border-current/20 rounded-xl cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Thoát</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Admin Authentication Gate (Zero-Popup ID & Password + Optional Google) */}
-              {!authReady && adminAuthMode === 'loading' ? (
-                <div className="rounded-2xl border border-[#F5CBD8] bg-[#FFF8FA] p-6 text-center text-sm text-[#7A554A]">
-                  Đang kiểm tra trạng thái đăng nhập Admin...
-                </div>
-              ) : !isAdmin ? (
-                <div className="rounded-2xl border-2 border-dashed border-[#F79AB3] bg-[#FFF8FA] p-5 sm:p-6 space-y-5">
-                  <div className="text-center space-y-1.5 max-w-md mx-auto">
-                    <div className="mx-auto w-11 h-11 rounded-2xl bg-[#FFEFF4] border border-[#F5C5D4] text-[#D43F6B] flex items-center justify-center">
-                      {adminAuthMode === 'needs_claim' ? (
-                        <KeyRound className="w-5 h-5" aria-hidden="true" />
-                      ) : (
-                        <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-                      )}
-                    </div>
-                    <h3 className="font-display text-lg font-bold text-[#3B2118]">
-                      {adminAuthMode === 'needs_claim'
-                        ? 'Thiết lập tài khoản Admin lần đầu'
-                        : 'Đăng nhập chủ shop (Admin)'}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                      {adminAuthMode === 'needs_claim'
-                        ? 'Nhập ID và mật khẩu chủ shop bạn muốn dùng một lần duy nhất. Hệ thống sẽ mã hóa an toàn trên máy chủ và khóa form tạo mới ngay sau đó.'
-                        : 'Đăng nhập trực tiếp bằng ID và mật khẩu chủ shop — không cần mở popup Google, dùng mượt trên mọi điện thoại.'}
-                    </p>
-                  </div>
-
-                  {authUser && (
-                    <div className="max-w-sm mx-auto rounded-xl border border-[#F5C6C6] bg-[#FEF2F2] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#991B1B]">
-                      <span className="truncate">
-                        Gmail <strong>{authUser.email}</strong> không có quyền Admin.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void onSignOutAdmin()}
-                        className="shrink-0 font-bold underline cursor-pointer"
-                      >
-                        Thoát
-                      </button>
-                    </div>
-                  )}
-
-                  <form
-                    onSubmit={(e) => void handlePasswordSubmit(e)}
-                    className="max-w-sm mx-auto space-y-3.5"
-                    data-testid="admin-login-form"
-                  >
-                    <div>
-                      <label htmlFor="admin-login-id" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                        ID Admin
-                      </label>
-                      <input
-                        id="admin-login-id"
-                        type="text"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        value={loginUsername}
-                        onChange={(e) => setLoginUsername(e.target.value)}
-                        placeholder="VD: immdin"
-                        className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="admin-login-pass" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                        Mật khẩu
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="admin-login-pass"
-                          type={showPassword ? 'text' : 'password'}
-                          autoComplete={adminAuthMode === 'needs_claim' ? 'new-password' : 'current-password'}
-                          autoCapitalize="none"
-                          autoCorrect="off"
-                          spellCheck={false}
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          placeholder="Nhập mật khẩu Admin"
-                          className="w-full pl-3.5 pr-11 py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((prev) => !prev)}
-                          aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#7A554A] hover:bg-[#FFEFF4] cursor-pointer"
-                        >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" aria-hidden="true" />
-                          ) : (
-                            <Eye className="w-4 h-4" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {loginError && (
-                      <p
-                        role="alert"
-                        className="text-xs font-semibold text-[#C82838] bg-[#FEF2F2] border border-[#F5C6C6] rounded-xl px-3 py-2"
-                      >
-                        {loginError}
-                      </p>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={authBusy}
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-60 rounded-2xl transition-all cursor-pointer"
-                    >
-                      <LogIn className="w-4 h-4" aria-hidden="true" />
-                      <span>
-                        {authBusy
-                          ? 'Đang xác thực...'
-                          : adminAuthMode === 'needs_claim'
-                            ? 'Tạo & đăng nhập Admin'
-                            : 'Đăng nhập Admin'}
-                      </span>
-                    </button>
-
-                    {adminAuthMode === 'env_configured' && (
-                      <p className="text-[11px] text-center text-[#7A554A]">
-                        Đang dùng tài khoản Admin đã lưu trong mục Secrets.
-                      </p>
-                    )}
-                  </form>
-                </div>
-              ) : (
-                /* Verified Admin Schedule Controls */
-                <div className="space-y-5">
-                  {/* 1. Quick Duration Presets + Custom Days/Hours/Minutes */}
-                  <div className="rounded-2xl border-2 border-[#F5CBD8] bg-[#FFFBFD] p-4 sm:p-5 space-y-4">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#3B2118]">
-                        1. Đặt thời gian mở web từ bây giờ (hết giờ tự đóng)
-                      </h3>
-                      <p className="text-xs text-[#7A554A] mt-0.5">
-                        Chọn nhanh mốc thời gian hoặc tự điền số ngày, giờ, phút cho đợt order này.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {DURATION_PRESETS.map((preset) => {
-                        const selected =
-                          durationDays === preset.days &&
-                          durationHours === preset.hours &&
-                          durationMinutes === preset.minutes;
-                        return (
-                          <button
-                            key={preset.label}
-                            type="button"
-                            onClick={() => {
-                              setDurationDays(preset.days);
-                              setDurationHours(preset.hours);
-                              setDurationMinutes(preset.minutes);
-                            }}
-                            className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-colors cursor-pointer ${
-                              selected
-                                ? 'bg-[#D43F6B] text-white border-[#D43F6B]'
-                                : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA]'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                      <div>
-                        <label htmlFor="timer-days" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                          Số ngày
-                        </label>
-                        <input
-                          id="timer-days"
-                          type="number"
-                          min={0}
-                          max={365}
-                          value={durationDays}
-                          onChange={(e) => setDurationDays(Math.max(0, Number(e.target.value) || 0))}
-                          className="w-full px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="timer-hours" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                          Số giờ
-                        </label>
-                        <input
-                          id="timer-hours"
-                          type="number"
-                          min={0}
-                          max={23}
-                          value={durationHours}
-                          onChange={(e) => setDurationHours(Math.max(0, Number(e.target.value) || 0))}
-                          className="w-full px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="timer-minutes" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                          Số phút
-                        </label>
-                        <input
-                          id="timer-minutes"
-                          type="number"
-                          min={0}
-                          max={59}
-                          value={durationMinutes}
-                          onChange={(e) => setDurationMinutes(Math.max(0, Number(e.target.value) || 0))}
-                          className="w-full px-3 py-2 text-base sm:text-sm font-mono tabular-nums bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-                      <p className="text-xs text-[#5C3B31] tabular-nums">
-                        {hasValidDuration ? (
-                          <>
-                            Dự kiến tự đóng lúc:{' '}
-                            <strong className="text-[#D43F6B] font-mono">
-                              {formatCloseTimeVi(previewCloseAtMs)}
-                            </strong>
-                          </>
-                        ) : (
-                          <span className="text-[#C82838] font-semibold">
-                            Hãy nhập ít nhất 1 phút để hẹn giờ tự đóng.
-                          </span>
-                        )}
-                      </p>
-
-                      <button
-                        type="button"
-                        disabled={!hasValidDuration || savingSchedule}
-                        onClick={() => void handleApplyDurationTimer()}
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-50 disabled:shadow-none rounded-2xl transition-all whitespace-nowrap cursor-pointer"
-                      >
-                        <Clock className="w-4 h-4" aria-hidden="true" />
-                        <span>{savingSchedule ? 'Đang lưu...' : 'Áp dụng & Mở web'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 2. Exact Closing Date & Time Picker */}
-                  <div className="rounded-2xl border border-[#F5CBD8] bg-[#FFF8FA] p-4 space-y-3">
-                    <h3 className="text-sm font-bold text-[#3B2118]">
-                      2. Hoặc chọn chính xác ngày giờ đóng web
-                    </h3>
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                      <input
-                        type="datetime-local"
-                        aria-label="Chọn ngày giờ đóng web cố định"
-                        value={exactCloseInput}
-                        onChange={(e) => setExactCloseInput(e.target.value)}
-                        className="flex-1 min-w-0 px-3 py-2 text-base sm:text-sm font-mono bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                      />
-                      <button
-                        type="button"
-                        disabled={savingSchedule || !exactCloseInput}
-                        onClick={() => void handleApplyExactCloseTime()}
-                        className="px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-50 rounded-xl whitespace-nowrap cursor-pointer"
-                      >
-                        Đặt giờ đóng này
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 3. Batch Name & Custom Closed Notice */}
-                  <div className="space-y-3">
-                    <div>
-                      <label htmlFor="schedule-batch-label" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                        Tên đợt order hiển thị trên đồng hồ & trang đóng web
-                      </label>
-                      <input
-                        id="schedule-batch-label"
-                        type="text"
-                        maxLength={120}
-                        value={scheduleBatchLabel}
-                        onChange={(e) => setScheduleBatchLabel(e.target.value)}
-                        className="w-full px-3 py-2 text-base sm:text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="schedule-closed-msg" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                        Lời nhắn hiển thị cho khách khi web đóng (tối đa 500 ký tự)
-                      </label>
-                      <textarea
-                        id="schedule-closed-msg"
-                        rows={2}
-                        maxLength={500}
-                        value={closedMessageDraft}
-                        onChange={(e) => setClosedMessageDraft(e.target.value)}
-                        className="w-full px-3 py-2 text-base sm:text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* 4. Instant Close / Always Open Quick Controls */}
-                  <div className="pt-3 border-t border-dashed border-[#F5CBD8] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      disabled={savingSchedule}
-                      onClick={() => void handleManualCloseNow()}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#C82838] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#F5C6C6] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <Power className="w-4 h-4" aria-hidden="true" />
-                      <span>Đóng web ngay lập tức</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={savingSchedule}
-                      onClick={() => void handleOpenAlways()}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#145C39] bg-[#EEF9F3] hover:bg-[#DCF4E7] border border-[#BFE6D0] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <Unlock className="w-4 h-4" aria-hidden="true" />
-                      <span>Mở không giới hạn (tắt hẹn giờ)</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
+        <div className="flex-1 overflow-y-auto p-6">
           {activeTab === 'connection' && (
             <form id="settings-form" onSubmit={handleSave} className="space-y-6">
               {/* Google Sheet Section */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#3B2118]">1. Kết nối Google Sheet</h3>
+                  <h3 className="text-sm font-semibold text-[#1F1B18]">1. Kết nối Google Sheet</h3>
                   {sheetOpenUrl && (
                     <a
                       href={sheetOpenUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#D43F6B] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#B83B5E] hover:underline"
                     >
                       <span>Mở Buri Tabadi - Order</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -856,7 +247,7 @@ export function SettingsModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="cfg-batch" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-batch" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Tên hãng / đợt mở bán
                     </label>
                     <input
@@ -864,11 +255,11 @@ export function SettingsModal({
                       type="text"
                       value={draft.batchLabel}
                       onChange={(e) => setDraft({ ...draft, batchLabel: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="cfg-tab" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-tab" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Tên tab nhận đơn trên Sheet
                     </label>
                     <input
@@ -876,14 +267,14 @@ export function SettingsModal({
                       type="text"
                       value={draft.sheetTab}
                       onChange={(e) => setDraft({ ...draft, sheetTab: e.target.value })}
-                      placeholder="VD: Ăn Khoai Môn hoặc Pangyaya đợt 2"
-                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      placeholder="VD: Ai Chi Yu Yuan Nie hoặc Pangyaya đợt 2"
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="cfg-gas" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                  <label htmlFor="cfg-gas" className="block text-xs font-medium text-[#4F4742] mb-1">
                     Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
                   </label>
                   <input
@@ -892,24 +283,24 @@ export function SettingsModal({
                     value={draft.gasUrl}
                     onChange={(e) => setDraft({ ...draft, gasUrl: e.target.value })}
                     placeholder="Dán link Web App sau khi Deploy từ tab Mã Apps Script"
-                    className="w-full px-3 py-2 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                   />
                 </div>
               </div>
 
               {/* VietQR Bank Info */}
-              <div className="pt-5 border-t border-dashed border-[#F5CBD8] space-y-4">
-                <h3 className="text-sm font-bold text-[#3B2118]">2. Tài khoản nhận tiền VietQR</h3>
+              <div className="pt-5 border-t border-[#EFEBE6] space-y-4">
+                <h3 className="text-sm font-semibold text-[#1F1B18]">2. Tài khoản nhận tiền VietQR</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label htmlFor="cfg-bank" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-bank" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Ngân hàng
                     </label>
                     <select
                       id="cfg-bank"
                       value={draft.bankId}
                       onChange={(e) => setDraft({ ...draft, bankId: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     >
                       {VIETNAM_BANKS.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -920,7 +311,7 @@ export function SettingsModal({
                   </div>
 
                   <div>
-                    <label htmlFor="cfg-stk" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-stk" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Số tài khoản
                     </label>
                     <input
@@ -928,12 +319,12 @@ export function SettingsModal({
                       type="text"
                       value={draft.bankAccount}
                       onChange={(e) => setDraft({ ...draft, bankAccount: e.target.value })}
-                      className="w-full px-3 py-2 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3 py-2 text-sm font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="cfg-holder" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-holder" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Chủ tài khoản (không dấu)
                     </label>
                     <input
@@ -941,25 +332,25 @@ export function SettingsModal({
                       type="text"
                       value={draft.bankHolder}
                       onChange={(e) => setDraft({ ...draft, bankHolder: e.target.value })}
-                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Pagination & Fee Config */}
-              <div className="pt-5 border-t border-dashed border-[#F5CBD8] space-y-4">
-                <h3 className="text-sm font-bold text-[#3B2118]">3. Phân trang động & Phí cân</h3>
+              <div className="pt-5 border-t border-[#EFEBE6] space-y-4">
+                <h3 className="text-sm font-semibold text-[#1F1B18]">3. Phân trang động & Phí cân</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="cfg-pagesize" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-pagesize" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Số mẫu tối đa mỗi trang (nhóm ít mẫu tự gom 1 trang)
                     </label>
                     <select
                       id="cfg-pagesize"
                       value={draft.pageSize}
                       onChange={(e) => setDraft({ ...draft, pageSize: Number(e.target.value) })}
-                      className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     >
                       <option value={8}>8 mẫu / trang</option>
                       <option value={12}>12 mẫu / trang (Khuyên dùng)</option>
@@ -969,7 +360,7 @@ export function SettingsModal({
                   </div>
 
                   <div>
-                    <label htmlFor="cfg-fee" className="block text-xs font-bold text-[#5C3B31] mb-1">
+                    <label htmlFor="cfg-fee" className="block text-xs font-medium text-[#4F4742] mb-1">
                       Phí cân hiển thị tham khảo (₫/kg)
                     </label>
                     <input
@@ -981,7 +372,7 @@ export function SettingsModal({
                       onChange={(e) =>
                         setDraft({ ...draft, weightFeePerKg: Math.max(0, Number(e.target.value) || 0) })
                       }
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                     />
                   </div>
                 </div>
@@ -989,21 +380,21 @@ export function SettingsModal({
 
               {/* Local Order History Preview */}
               {orderHistory.length > 0 && (
-                <div className="pt-5 border-t border-dashed border-[#F5CBD8] space-y-2.5">
-                  <h3 className="text-sm font-bold text-[#3B2118]">
+                <div className="pt-5 border-t border-[#EFEBE6] space-y-2.5">
+                  <h3 className="text-sm font-semibold text-[#1F1B18]">
                     Đơn đã xác nhận trên máy này ({orderHistory.length})
                   </h3>
-                  <div className="divide-y divide-[#FCE6EE] border-2 border-[#F5CBD8] rounded-2xl overflow-hidden">
+                  <div className="divide-y divide-[#F0ECE7] border border-[#EAE5DF] rounded-xl overflow-hidden">
                     {orderHistory.slice(0, 5).map((ord) => (
-                      <div key={ord.orderCode} className="px-4 py-2.5 bg-[#FFF8FA] flex items-center justify-between gap-3 text-xs">
+                      <div key={ord.orderCode} className="px-4 py-2.5 bg-[#FAF9F7] flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0">
-                          <span className="font-mono font-bold text-[#D43F6B]">{ord.orderCode}</span>
-                          <span className="mx-1.5 text-[#E2B5C3]">·</span>
-                          <span className="font-bold text-[#3B2118]">{ord.customer.name}</span>
-                          <span className="mx-1.5 text-[#E2B5C3]">·</span>
-                          <span className="text-[#7A554A]">{ord.summary.totalQty} món</span>
+                          <span className="font-mono font-semibold text-[#B83B5E]">{ord.orderCode}</span>
+                          <span className="mx-1.5 text-[#C7BEB6]">·</span>
+                          <span className="font-medium text-[#1F1B18]">{ord.customer.name}</span>
+                          <span className="mx-1.5 text-[#C7BEB6]">·</span>
+                          <span className="text-[#665E58]">{ord.summary.totalQty} món</span>
                         </div>
-                        <span className="font-mono tabular-nums font-bold text-[#18804E] shrink-0">
+                        <span className="font-mono tabular-nums font-semibold text-[#157F4D] shrink-0">
                           {formatVnd(ord.paidAmount)}
                         </span>
                       </div>
@@ -1017,16 +408,16 @@ export function SettingsModal({
           {activeTab === 'rules' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl">
+                <div className="inline-flex items-center gap-1 p-1 bg-[#F2EEE9] rounded-lg">
                   {draftRules.map((pg, i) => (
                     <button
                       key={pg.id}
                       type="button"
                       onClick={() => setEditingRuleIdx(i)}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                         editingRuleIdx === i
-                          ? 'bg-white text-[#D43F6B] shadow-xs'
-                          : 'text-[#6A483E] hover:text-[#3B2118]'
+                          ? 'bg-white text-[#1F1B18] shadow-xs'
+                          : 'text-[#5C544E] hover:text-[#1F1B18]'
                       }`}
                     >
                       {pg.tabLabel}
@@ -1041,7 +432,7 @@ export function SettingsModal({
                     onSaveRuleDeck(BURI_RULE_DECK);
                     onNotify('Đã khôi phục nội dung lưu ý mặc định của Buri Tabadi.');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#5C544E] bg-[#F4F1EC] hover:bg-[#EAE5DF] rounded-lg cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Mặc định</span>
@@ -1052,7 +443,7 @@ export function SettingsModal({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-[#5C3B31] mb-1">Tiêu đề trang</label>
+                      <label className="block text-xs font-medium text-[#4F4742] mb-1">Tiêu đề trang</label>
                       <input
                         type="text"
                         value={draftRules[editingRuleIdx].title}
@@ -1062,11 +453,11 @@ export function SettingsModal({
                           );
                           setDraftRules(next);
                         }}
-                        className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                        className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-[#5C3B31] mb-1">Dòng mô tả ngắn</label>
+                      <label className="block text-xs font-medium text-[#4F4742] mb-1">Dòng mô tả ngắn</label>
                       <input
                         type="text"
                         value={draftRules[editingRuleIdx].subtitle}
@@ -1076,14 +467,14 @@ export function SettingsModal({
                           );
                           setDraftRules(next);
                         }}
-                        className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                        className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-3">
                     {draftRules[editingRuleIdx].items.map((item, itemIdx) => (
-                      <div key={itemIdx} className="p-3.5 rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] space-y-2">
+                      <div key={itemIdx} className="p-3.5 rounded-xl bg-[#FAF9F7] border border-[#EAE5DF] space-y-2">
                         <input
                           type="text"
                           aria-label={`Tiêu đề mục ${itemIdx + 1}`}
@@ -1101,7 +492,7 @@ export function SettingsModal({
                             );
                             setDraftRules(next);
                           }}
-                          className="w-full px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                          className="w-full px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#E2DCD5] rounded-lg focus:outline-none focus:border-[#B83B5E]"
                         />
                         <textarea
                           rows={2}
@@ -1120,7 +511,7 @@ export function SettingsModal({
                             );
                             setDraftRules(next);
                           }}
-                          className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                          className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border border-[#E2DCD5] rounded-lg focus:outline-none focus:border-[#B83B5E]"
                         />
                       </div>
                     ))}
@@ -1132,162 +523,20 @@ export function SettingsModal({
 
           {activeTab === 'catalog' && (
             <div className="space-y-6">
-              {/* Saved Brand Catalog Library */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-[#FFF8FA] border-2 border-[#F5CBD8] space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold text-[#3B2118] flex items-center gap-2">
-                      <FolderArchive className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-                      <span>Thư viện các hãng đã bán ({brandLibrary.length} hãng)</span>
-                    </h3>
-                    <p className="text-xs text-[#7A554A] mt-0.5">
-                      Lưu sẵn từng hãng đã mở order. Khi muốn mở lại hãng cũ, bấm <strong>Mở bán hãng này</strong> là toàn bộ web và tên tab Sheet tự đổi ngay.
-                    </p>
-                  </div>
-
-                  {isAdmin ? (
-                    <button
-                      type="button"
-                      disabled={savingLibrary}
-                      onClick={() => void onSaveCurrentBrandToLibrary(settings.batchLabel, settings.sheetTab)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] disabled:opacity-50 rounded-xl cursor-pointer shrink-0"
-                    >
-                      <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{savingLibrary ? 'Đang lưu...' : `Lưu đợt "${settings.batchLabel}"`}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('schedule')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] rounded-xl cursor-pointer shrink-0"
-                    >
-                      <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Đăng nhập Admin (ID & Pass)</span>
-                    </button>
-                  )}
-                </div>
-
-                {!isAdmin && (
-                  <p className="text-xs text-[#7A554A] bg-white border border-dashed border-[#F3C0D0] rounded-xl px-3.5 py-2.5">
-                    Đăng nhập bằng <strong>ID &amp; Mật khẩu Admin</strong> ở tab <strong>Hẹn giờ mở web</strong> để lưu thêm hãng mới và đồng bộ sang toàn bộ máy khách.
-                  </p>
-                )}
-
-                <div className="space-y-2.5" data-testid="brand-library-list">
-                  {brandLibrary.map((brand) => {
-                    const isActive =
-                      brand.brandId === activeBrandId ||
-                      brand.brandName.toLowerCase() === settings.batchLabel.toLowerCase();
-                    const confirmingDelete = confirmDeleteBrandId === brand.brandId;
-
-                    return (
-                      <div
-                        key={brand.brandId}
-                        className={`p-3.5 rounded-2xl border-2 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                          isActive ? 'border-[#D43F6B] shadow-[0_2px_0_#FCE3EB]' : 'border-[#F3D2DC]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm font-bold text-[#3B2118] truncate">{brand.brandName}</p>
-                            {isActive && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#157347] bg-[#EDFAF3] border border-[#BDE9CF] px-2 py-0.5 rounded-full">
-                                <BookmarkCheck className="w-3 h-3" aria-hidden="true" />
-                                Đang mở bán
-                              </span>
-                            )}
-                            {brand.isBuiltIn && (
-                              <span className="text-[11px] font-semibold text-[#8A5F54] bg-[#FFF2F6] border border-[#F5CBD8] px-2 py-0.5 rounded-full">
-                                Catalog gốc
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-[#7A554A] mt-1">
-                            {brand.itemCount} mẫu · Tab Sheet: <strong className="text-[#3B2118]">{brand.sheetTab}</strong>
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {!isActive && (
-                            <button
-                              type="button"
-                              disabled={savingLibrary}
-                              onClick={() => void onActivateBrandFromLibrary(brand)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] disabled:opacity-50 rounded-xl cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Mở bán hãng này</span>
-                            </button>
-                          )}
-
-                          {isActive && isAdmin && (
-                            <button
-                              type="button"
-                              disabled={savingLibrary}
-                              onClick={() => void onActivateBrandFromLibrary(brand)}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] disabled:opacity-50 rounded-xl cursor-pointer"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Đồng bộ lại</span>
-                            </button>
-                          )}
-
-                          {!brand.isBuiltIn && isAdmin && !confirmingDelete && (
-                            <button
-                              type="button"
-                              disabled={savingLibrary}
-                              onClick={() => setConfirmDeleteBrandId(brand.brandId)}
-                              aria-label={`Xóa hãng ${brand.brandName}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-bold text-[#C82838] bg-[#FFF5F7] hover:bg-[#FFE6EC] border border-[#F5C0CB] rounded-xl cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Xóa</span>
-                            </button>
-                          )}
-
-                          {!brand.isBuiltIn && isAdmin && confirmingDelete && (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={savingLibrary}
-                                onClick={async () => {
-                                  await onDeleteBrandFromLibrary(brand);
-                                  setConfirmDeleteBrandId(null);
-                                }}
-                                className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#C82838] hover:bg-[#A61E2C] rounded-lg cursor-pointer"
-                              >
-                                Xác nhận xóa
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteBrandId(null)}
-                                className="px-2.5 py-1.5 text-xs font-bold text-[#5C3B31] bg-[#F8EDF1] rounded-lg cursor-pointer"
-                              >
-                                Hủy
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-[#FFF8FA] border border-dashed border-[#F79AB3]">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#FAF9F7] border border-[#EAE5DF]">
                 <div>
-                  <p className="text-sm font-bold text-[#3B2118]">
+                  <p className="text-sm font-semibold text-[#1F1B18]">
                     Đồng bộ trực tiếp từ tab SanPham trên Google Sheet
                   </p>
-                  <p className="text-xs text-[#7A554A] mt-0.5">
-                    Lấy danh sách mới nhất từ Google Apps Script hoặc tab SanPham công khai (hiện đang mở {productsCount} mẫu).
+                  <p className="text-xs text-[#665E58] mt-0.5">
+                    Lấy danh sách mới nhất từ Google Apps Script hoặc tab SanPham công khai.
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={syncingSheet}
                   onClick={handleFetchCatalogFromSheet}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-50 rounded-xl cursor-pointer"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#1F1B18] hover:bg-[#36302B] disabled:opacity-50 rounded-lg cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${syncingSheet ? 'animate-spin' : ''}`} aria-hidden="true" />
                   <span>{syncingSheet ? 'Đang tải...' : 'Tải từ Sheet'}</span>
@@ -1295,11 +544,11 @@ export function SettingsModal({
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-sm font-bold text-[#3B2118]">
-                  Hoặc nạp nhanh danh mục hãng mới (CSV / JSON)
+                <h3 className="text-sm font-semibold text-[#1F1B18]">
+                  Hoặc nạp nhanh danh mục hãng khác (CSV / JSON)
                 </h3>
-                <p className="text-xs text-[#7A554A]">
-                  Mỗi dòng CSV theo thứ tự: <code className="font-mono bg-[#FFEFF4] px-1.5 py-0.5 rounded text-[#3B2118]">Mã, Tên sản phẩm, Nhóm, Gram, Giá VND, Ghi chú chất, Link ảnh</code>
+                <p className="text-xs text-[#665E58]">
+                  Mỗi dòng CSV theo thứ tự: <code className="font-mono bg-[#F4F1EC] px-1.5 py-0.5 rounded">Mã, Tên sản phẩm, Nhóm, Gram, Giá VND, Ghi chú chất, Link ảnh</code>
                 </p>
 
                 <input
@@ -1307,7 +556,7 @@ export function SettingsModal({
                   value={importBatchName}
                   onChange={(e) => setImportBatchName(e.target.value)}
                   placeholder="Tên hãng / đợt mới (VD: Pangyaya đợt 2)"
-                  className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                  className="w-full px-3 py-2 text-sm bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                 />
 
                 <textarea
@@ -1315,11 +564,11 @@ export function SettingsModal({
                   value={importText}
                   onChange={(e) => setImportText(e.target.value)}
                   placeholder={`PYY-01, Khoai lang cắn dở, Pangyaya đợt 2, 180, 157000, Bùn kẹo bông\nPYY-02, Bánh gừng, Pangyaya đợt 2, 150, 148000, Kem nếp sữa`}
-                  className="w-full px-3.5 py-2.5 text-xs font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
+                  className="w-full px-3.5 py-2.5 text-xs font-mono bg-[#FAF9F7] border border-[#E2DCD5] rounded-lg focus:outline-none focus:bg-white focus:border-[#B83B5E]"
                 />
 
                 {importError && (
-                  <p role="alert" className="text-xs font-semibold text-[#C82838]">
+                  <p role="alert" className="text-xs text-[#B91C1C]">
                     {importError}
                   </p>
                 )}
@@ -1328,18 +577,18 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={handleResetDefaultCatalog}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#5C544E] bg-[#F4F1EC] hover:bg-[#EAE5DF] rounded-lg cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Khôi phục 58 mẫu Ăn Khoai Môn</span>
+                    <span>Khôi phục 58 mẫu Ai Chi Yu Yuan Nie</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleManualImport}
-                    className="px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] rounded-xl cursor-pointer"
+                    className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-lg cursor-pointer"
                   >
-                    Nạp & lưu vào thư viện
+                    Nạp danh mục này
                   </button>
                 </div>
               </div>
@@ -1350,17 +599,17 @@ export function SettingsModal({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-[#3B2118]">
-                    Mã Google Apps Script chuẩn 12 cột cho Buri Tabadi - Order
+                  <h3 className="text-sm font-semibold text-[#1F1B18]">
+                    Mã Google Apps Script chuẩn 13 cột cho Buri Tabadi - Order
                   </h3>
-                  <p className="text-xs text-[#7A554A] mt-0.5">
-                    Khớp đúng 12 cột trong file Google Sheet đang hoạt động, tự tạo tab mới theo từng hãng và chặn đơn chưa chuyển đủ 100%.
+                  <p className="text-xs text-[#665E58] mt-0.5">
+                    Gồm API đọc sản phẩm, chặn đơn chưa chuyển đủ 100%, và webhook SePay / Casso tự động.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleCopyScript}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#3B2118] hover:bg-[#523024] rounded-xl cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F1B18] hover:bg-[#36302B] rounded-lg cursor-pointer"
                 >
                   {copiedScript ? (
                     <>
@@ -1376,7 +625,7 @@ export function SettingsModal({
                 </button>
               </div>
 
-              <pre className="p-4 rounded-2xl bg-[#3B2118] text-[#FFEFF4] text-[11px] font-mono leading-relaxed overflow-x-auto max-h-80">
+              <pre className="p-4 rounded-xl bg-[#1F1B18] text-[#EDE7E1] text-[11px] font-mono leading-relaxed overflow-x-auto max-h-80">
                 <code>{BURI_APPS_SCRIPT_CODE}</code>
               </pre>
             </div>
@@ -1384,11 +633,11 @@ export function SettingsModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-dashed border-[#F5CBD8] bg-[#FFF8FA] flex items-center justify-end gap-3">
+        <div className="px-6 py-4 border-t border-[#EAE5DF] bg-[#FAF9F7] flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-bold text-[#7A554A] hover:text-[#3B2118] rounded-xl cursor-pointer"
+            className="px-4 py-2 text-sm font-medium text-[#5C544E] hover:text-[#1F1B18] rounded-lg cursor-pointer"
           >
             Đóng
           </button>
@@ -1396,7 +645,7 @@ export function SettingsModal({
             <button
               type="submit"
               form="settings-form"
-              className="px-5 py-2 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] rounded-xl transition-all cursor-pointer"
+              className="px-5 py-2 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-lg transition-colors cursor-pointer"
             >
               Lưu cài đặt
             </button>
@@ -1409,7 +658,7 @@ export function SettingsModal({
                 onNotify('Đã cập nhật nội dung lưu ý Trang 1.');
                 onClose();
               }}
-              className="px-5 py-2 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] rounded-xl transition-all cursor-pointer"
+              className="px-5 py-2 text-sm font-semibold text-white bg-[#B83B5E] hover:bg-[#9E2E4E] rounded-lg transition-colors cursor-pointer"
             >
               Lưu nội dung lưu ý
             </button>

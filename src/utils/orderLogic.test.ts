@@ -5,58 +5,24 @@ import {
   buildVietQrEmvPayload,
   buildVietQrUrl,
   calculateCartSummary,
-  calculateCloseAtFromDuration,
-  canNavigateToRulePage,
   canUnlockAgreement,
   countCoreRulesRead,
   createOrderCode,
   evaluatePaymentGate,
-  evaluateStoreSchedule,
   filterAndSortProducts,
-  formatCountdownVi,
   formatOrderRowsForSheet,
-  mergeBrandLibrary,
   paginateItems,
   parseCatalogImport,
-  slugifyBrandId,
   validateCustomerInfo,
 } from './orderLogic';
 
-test('catalog contains all 58 An Khoai Mon products across 5 groups with real photos', () => {
+test('catalog contains all 58 Ai Chi Yu Yuan Nie products across 5 groups', () => {
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG.length, 58);
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[0].code, 'MẪU 01');
   assert.equal(AI_CHI_YU_YUAN_NIE_CATALOG[57].code, 'MẪU 58');
-  assert.ok(AI_CHI_YU_YUAN_NIE_CATALOG.every((p) => Boolean(p.imageUrl && p.imageUrl.includes('assets/products/m'))));
-
-  const m03 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M03');
-  const m10 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M10');
-  const m13 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M13');
-  const m14 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M14');
-  const m16 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M16');
-  const m30 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M30');
-  const m42 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M42');
-  assert.equal(m03?.packagingNote, 'Túi nhám');
-  assert.equal(m10?.weight, 185);
-  assert.equal(m10?.price, 137000);
-  assert.equal(m13?.name, 'Bánh kem dừa');
-  assert.equal(m14?.name, 'Cuộn kem đôi');
-  assert.equal(m14?.packagingNote, 'Túi nhám');
-  assert.equal(m16?.group, 'Sữa Hokkaido');
-  assert.equal(m16?.name, 'Hộp sữa');
-  assert.equal(m30?.group, 'Sữa lạnh rượu gạo');
-  assert.equal(m30?.name, 'Miếng sữa lạnh');
-  assert.equal(m42?.group, 'Sữa bò');
-  assert.equal(m42?.price, 132000);
 });
 
 test('sequential rule gate unlocks only after reading pages 1/3, 2/3, and 3/3', () => {
-  assert.equal(canNavigateToRulePage(0, []), true);
-  assert.equal(canNavigateToRulePage(1, []), false);
-  assert.equal(canNavigateToRulePage(1, [0]), true);
-  assert.equal(canNavigateToRulePage(2, [0]), false);
-  assert.equal(canNavigateToRulePage(2, [0, 1]), true);
-  assert.equal(canNavigateToRulePage(3, [0, 1, 2]), true);
-
   assert.equal(canUnlockAgreement([0]), false);
   assert.equal(canUnlockAgreement([0, 1]), false);
   assert.equal(canUnlockAgreement([0, 1, 3]), false); // reading appendix does not bypass page 3
@@ -81,14 +47,14 @@ test('dynamic pagination hides pagination for small groups and paginates large g
     onlySelected: false,
     cart: {},
   });
-  assert.equal(suaBo.length, 11);
+  assert.equal(suaBo.length, 4);
   const smallPage = paginateItems(suaBo, 1, 12);
   assert.equal(smallPage.needsPagination, false);
   assert.equal(smallPage.totalPages, 1);
-  assert.equal(smallPage.pageItems.length, 11);
+  assert.equal(smallPage.pageItems.length, 4);
 
   const phoMaiDua = filterAndSortProducts(AI_CHI_YU_YUAN_NIE_CATALOG, {
-    group: 'Phô mai sữa dừa',
+    group: 'Phô mai dừa tươi',
     search: '',
     sortBy: 'default',
     onlySelected: false,
@@ -120,15 +86,15 @@ test('VietQR URL and EMVCo NAPAS 247 payload encode bank, account, exact amount,
   const code = createOrderCode(new Date('2026-12-18T10:00:00Z'), 1234);
   assert.equal(code, 'BT1812-2234');
   const url = buildVietQrUrl(DEFAULT_SHOP_SETTINGS, 283000, code);
-  assert.ok(url.includes('img.vietqr.io/image/VCB-9898902025-compact2.png'));
+  assert.ok(url.includes('img.vietqr.io/image/MBB-090123456789-compact2.png'));
   assert.ok(url.includes('amount=283000'));
   assert.ok(url.includes('addInfo=BT1812-2234'));
 
   const emv = buildVietQrEmvPayload(DEFAULT_SHOP_SETTINGS, 283000, code);
   assert.ok(emv.startsWith('000201010212'));
   assert.ok(emv.includes('A000000727'));
-  assert.ok(emv.includes('970436')); // Vietcombank BIN
-  assert.ok(emv.includes('9898902025'));
+  assert.ok(emv.includes('970422')); // MB Bank BIN
+  assert.ok(emv.includes('090123456789'));
   assert.ok(emv.includes('5303704')); // VND currency
   assert.ok(emv.includes('5406283000')); // Exact amount
   assert.ok(emv.includes('BT1812-2234'));
@@ -183,7 +149,7 @@ test('strict payment gate blocks underpayment and missing proof, unlocks on full
   assert.equal(webhookOk.unlocked, true);
 });
 
-test('formatOrderRowsForSheet matches Buri Tabadi 12-column live sheet layout', () => {
+test('formatOrderRowsForSheet matches Buri Tabadi 13-column layout', () => {
   const summary = calculateCartSummary(AI_CHI_YU_YUAN_NIE_CATALOG, { M01: 1, M38: 2 });
   const rows = formatOrderRowsForSheet({
     orderCode: 'BT1812-4321',
@@ -191,49 +157,14 @@ test('formatOrderRowsForSheet matches Buri Tabadi 12-column live sheet layout', 
     summary,
   });
   assert.equal(rows.length, 2);
-  assert.equal(rows[0].length, 12);
+  assert.equal(rows[0].length, 13);
   assert.ok(String(rows[0][0]).includes('Minh Anh'));
-  assert.equal(rows[0][4], '101.000'); // Giá ord formatted like live sheet
-  assert.equal(rows[0][5], true); // Đã CK = TRUE
-  assert.equal(rows[0][9], 3); // Tổng số món/khách on row 1
+  assert.equal(rows[0][5], 283000); // Tổng tiền/khách on row 1
+  assert.equal(rows[0][6], true); // Đã CK = TRUE
+  assert.equal(rows[0][10], 3); // Tổng số món/khách on row 1
   assert.equal(rows[1][0], ''); // Subsequent row leaves customer name blank
-  assert.equal(rows[1][9], ''); // Subsequent row leaves item count blank
-});
-
-test('brand library helpers generate Firestore-safe brand IDs and merge built-in with saved brands', () => {
-  const vnId = slugifyBrandId('Ăn Khoai Môn');
-  assert.equal(vnId, 'brand_an_khoai_mon');
-  assert.match(vnId, /^[a-zA-Z0-9_\-]+$/);
-
-  const cnId = slugifyBrandId('捏个晚安');
-  assert.match(cnId, /^brand_[a-z0-9]+$/);
-
-  const merged = mergeBrandLibrary(
-    [
-      {
-        brandId: 'brand_an_khoai_mon',
-        brandName: 'Ăn Khoai Môn',
-        sheetTab: 'Ăn Khoai Môn',
-        itemCount: 58,
-        products: AI_CHI_YU_YUAN_NIE_CATALOG,
-        updatedAtMs: 100,
-        isBuiltIn: true,
-      },
-    ],
-    [
-      {
-        brandId: 'brand_pangyaya',
-        brandName: 'Pangyaya đợt 2',
-        sheetTab: 'Pangyaya đợt 2',
-        itemCount: 1,
-        products: [AI_CHI_YU_YUAN_NIE_CATALOG[0]],
-        updatedAtMs: 200,
-      },
-    ]
-  );
-  assert.equal(merged.length, 2);
-  assert.equal(merged[0].brandId, 'brand_pangyaya');
-  assert.equal(merged[1].isBuiltIn, true);
+  assert.equal(rows[1][5], ''); // Subsequent row leaves total blank
+  assert.equal(rows[1][10], ''); // Subsequent row leaves item count blank
 });
 
 test('parseCatalogImport parses both CSV and JSON custom catalogs', () => {
@@ -247,39 +178,4 @@ test('parseCatalogImport parses both CSV and JSON custom catalogs', () => {
   const fromJson = parseCatalogImport(json);
   assert.equal(fromJson.length, 1);
   assert.equal(fromJson[0].group, '捏个晚安');
-});
-
-test('storefront schedule computes duration, counts down, and auto-closes at expiry', () => {
-  const baseNow = 1766000000000;
-  // 2 days + 2 hours + 30 minutes
-  const closeAt = calculateCloseAtFromDuration(baseNow, 2, 2, 30);
-  const expectedMs = ((2 * 24 + 2) * 60 + 30) * 60_000;
-  assert.equal(closeAt - baseNow, expectedMs);
-
-  const openStatus = evaluateStoreSchedule({ mode: 'timed', closeAtMs: closeAt }, baseNow);
-  assert.equal(openStatus.isOpen, true);
-  assert.equal(openStatus.reason, 'timed_open');
-  assert.equal(openStatus.remainingMs, expectedMs);
-  assert.equal(formatCountdownVi(openStatus.remainingMs), '2 ngày 02:30:00');
-
-  // 1 second before closing
-  const almostExpired = evaluateStoreSchedule({ mode: 'timed', closeAtMs: closeAt }, closeAt - 1000);
-  assert.equal(almostExpired.isOpen, true);
-  assert.equal(formatCountdownVi(almostExpired.remainingMs), '00:00:01');
-
-  // At exact closing time -> auto closed!
-  const expired = evaluateStoreSchedule({ mode: 'timed', closeAtMs: closeAt }, closeAt);
-  assert.equal(expired.isOpen, false);
-  assert.equal(expired.reason, 'expired');
-  assert.equal(expired.remainingMs, 0);
-
-  // Manual close always closed
-  const manualClosed = evaluateStoreSchedule({ mode: 'manual_closed', closeAtMs: closeAt }, baseNow);
-  assert.equal(manualClosed.isOpen, false);
-  assert.equal(manualClosed.reason, 'manual_closed');
-
-  // Always open stays open
-  const alwaysOpen = evaluateStoreSchedule({ mode: 'always_open', closeAtMs: 0 }, baseNow);
-  assert.equal(alwaysOpen.isOpen, true);
-  assert.equal(alwaysOpen.reason, 'always_open');
 });
