@@ -1364,10 +1364,10 @@ export function SettingsModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-[#3B2118]">
-                    Mã Google Apps Script chuẩn 12 cột cho Buri Tabadi - Order
+                    Mã Google Apps Script (12 cột đơn hàng + cột M Link Bill CK + cột N Đối chiếu Bill)
                   </h3>
                   <p className="text-xs text-[#7A554A] mt-0.5">
-                    Khớp đúng 12 cột trong file Google Sheet đang hoạt động, tự tạo tab mới theo từng hãng và chặn đơn chưa chuyển đủ 100%.
+                    Giữ nguyên 12 cột cũ, tự lưu ảnh bill đã duyệt vào Google Drive thư mục “Buri Tabadi - Bill Chuyen Khoan”, gắn link xem bill ở cột M và ghi mã đơn + số tiền đối chiếu ở cột N (chống ghi trùng đơn). Sau khi dán mã mới, nhớ bấm <strong>Deploy → New version</strong> và cấp quyền Google Drive.
                   </p>
                 </div>
                 <button

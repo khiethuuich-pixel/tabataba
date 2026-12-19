@@ -1,6 +1,6 @@
 export type OrderStep = 1 | 2 | 3 | 4;
 
-export type PaymentGateMode = 'strict_manual' | 'webhook_auto';
+export type PaymentGateMode = 'strict_manual';
 
 export type SortOption = 'default' | 'price_asc' | 'price_desc' | 'weight_desc' | 'weight_asc';
 
@@ -127,4 +127,5 @@ export interface SubmittedOrder {
   paymentMode: PaymentGateMode;
   sheetSynced: boolean;
   syncNote: string;
+  billUrl?: string;
 }

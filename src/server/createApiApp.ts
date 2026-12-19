@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { GoogleGenAI } from '@google/genai';
 import {
   createSessionToken,
   hashPassword,
@@ -14,6 +15,13 @@ import {
   verifyPassword,
   verifySessionToken,
 } from './adminAuth.ts';
+import {
+  computeBillImageHash,
+  createPaymentProofToken,
+  evaluateExtractedBillReceipt,
+  verifyPaymentProofToken,
+  type ExtractedBillReceipt,
+} from './paymentProof.ts';
 import type { SavedBrandCatalog, StoreSchedule } from '../types/order.ts';
 
 dotenv.config();
@@ -91,7 +99,15 @@ function resolveDataDir(rootDir?: string): string {
 export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '512kb' }));
+  const standardJsonParser = express.json({ limit: '512kb' });
+  const billUploadJsonParser = express.json({ limit: '6mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/payments/verify-bill' || req.path === '/api/orders/sync') {
+      billUploadJsonParser(req, res, next);
+      return;
+    }
+    standardJsonParser(req, res, next);
+  });
 
   const dataDir = resolveDataDir(options.rootDir);
   const adminCredFile = path.resolve(dataDir, 'admin-auth.json');
@@ -243,6 +259,53 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
 
     const orderPayload = payload as Record<string, unknown>;
+    const orderCode = typeof orderPayload.order_code === 'string' ? orderPayload.order_code.trim() : '';
+    const orderSubtotal = Math.round(Number(orderPayload.order_subtotal || 0));
+    const paymentProofToken =
+      typeof req.body?.paymentProofToken === 'string' ? req.body.paymentProofToken.trim() : '';
+
+    // Optional verified bill image forwarded to Apps Script to auto-save in Google Drive & link on Sheet
+    const rawBillImage =
+      req.body?.billImage && typeof req.body.billImage === 'object'
+        ? (req.body.billImage as Record<string, unknown>)
+        : null;
+    let validatedBillBase64 = '';
+    let validatedBillMime = '';
+    if (rawBillImage && typeof rawBillImage.base64 === 'string' && rawBillImage.base64.trim()) {
+      const candidateBase64 = rawBillImage.base64.trim();
+      const candidateMime =
+        typeof rawBillImage.mimeType === 'string' ? rawBillImage.mimeType.trim().toLowerCase() : 'image/jpeg';
+      const normalizedMime = candidateMime === 'image/jpg' ? 'image/jpeg' : candidateMime;
+      if (
+        !['image/jpeg', 'image/png', 'image/webp'].includes(normalizedMime) ||
+        candidateBase64.length > 5_500_000 ||
+        !/^[A-Za-z0-9+/=]+$/.test(candidateBase64)
+      ) {
+        res.status(400).json({
+          ok: false,
+          message: 'Ảnh bill đính kèm không đúng định dạng hoặc vượt quá dung lượng cho phép.',
+        });
+        return;
+      }
+      validatedBillBase64 = candidateBase64;
+      validatedBillMime = normalizedMime;
+    }
+
+    const proofCheck = verifyPaymentProofToken(
+      paymentProofToken,
+      sessionSecret,
+      orderCode,
+      orderSubtotal,
+      validatedBillBase64 || undefined
+    );
+    if (!proofCheck.valid) {
+      res.status(403).json({
+        ok: false,
+        message: proofCheck.error,
+      });
+      return;
+    }
+
     const rows = Array.isArray(orderPayload.sheet_rows)
       ? orderPayload.sheet_rows
       : Array.isArray(orderPayload.rows)
@@ -250,7 +313,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         : [];
     if (
       orderPayload.daThanhToanDu !== true ||
-      Number(orderPayload.paid_amount || 0) < Number(orderPayload.order_subtotal || 0) ||
+      orderSubtotal <= 0 ||
+      proofCheck.payload.verifiedAmount < orderSubtotal ||
       rows.length === 0
     ) {
       res.status(400).json({
@@ -260,11 +324,30 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       return;
     }
 
+    const safeFileExt =
+      validatedBillMime === 'image/png' ? 'png' : validatedBillMime === 'image/webp' ? 'webp' : 'jpg';
+    const safeOrderCodeFile = orderCode.replace(/[^A-Za-z0-9_-]/g, '') || 'ORDER';
+
+    // Bind server-verified amount, transaction reference & verified bill image before forwarding to Google Sheet
+    const verifiedOrderPayload: Record<string, unknown> = {
+      ...orderPayload,
+      paid_amount: proofCheck.payload.verifiedAmount,
+      tx_ref: proofCheck.payload.txRef || orderPayload.tx_ref || '',
+      verification_method: proofCheck.payload.method,
+      ...(validatedBillBase64
+        ? {
+            bill_image_base64: validatedBillBase64,
+            bill_image_mime: validatedBillMime,
+            bill_file_name: `${safeOrderCodeFile}.${safeFileExt}`,
+          }
+        : {}),
+    };
+
     try {
       const gasRes = await fetch(parsedUrl.toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(orderPayload),
+        body: JSON.stringify(verifiedOrderPayload),
         redirect: 'follow',
       });
 
@@ -305,6 +388,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       res.json({
         ok: true,
         rows_written: typeof json.rows_written === 'number' ? json.rows_written : rows.length,
+        bill_url: typeof json.bill_url === 'string' ? json.bill_url : '',
         message: String(
           json.message ||
             `Đã ghi ${rows.length} dòng đơn hàng vào tab "${String(orderPayload.sheet_tab || 'Ăn Khoai Môn')}" trên Google Sheet.`
@@ -318,118 +402,164 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
   });
 
-  // ==================== SERVER-SIDE PAYMENT VERIFY PROXY (SEPAY / CASSO VIA GAS) ====================
-  app.post('/api/payments/verify', async (req, res) => {
+  // ==================== SERVER-SIDE AI BILL VERIFICATION (GEMINI VISION) ====================
+  app.post('/api/payments/verify-bill', express.json({ limit: '6mb' }), async (req, res) => {
     if (!checkRateLimit(req)) {
       res.status(429).json({
-        ok: false,
         verified: false,
-        received_amount: 0,
-        message: 'Kiểm tra quá nhiều lần liên tiếp. Vui lòng đợi vài phút rồi thử lại.',
+        message: 'Bạn kiểm tra bill quá nhiều lần liên tiếp. Vui lòng đợi vài phút rồi thử lại.',
       });
       return;
     }
 
-    const rawGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl.trim() : '';
+    const apiKey = normalizeEnvValue(process.env.GEMINI_API_KEY);
+    if (!apiKey) {
+      res.status(503).json({
+        verified: false,
+        message:
+          'Hệ thống AI kiểm tra bill chưa được cấu hình GEMINI_API_KEY trên server. Vui lòng liên hệ chủ shop.',
+      });
+      return;
+    }
+
     const orderCode = typeof req.body?.orderCode === 'string' ? req.body.orderCode.trim() : '';
     const expectedAmount = Math.round(Number(req.body?.expectedAmount || 0));
-
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(rawGasUrl);
-    } catch {
-      res.status(400).json({ ok: false, verified: false, received_amount: 0, message: 'Link Google Apps Script không hợp lệ.' });
-      return;
-    }
-
-    if (
-      parsedUrl.protocol !== 'https:' ||
-      parsedUrl.hostname !== 'script.google.com' ||
-      !parsedUrl.pathname.startsWith('/macros/s/') ||
-      !parsedUrl.pathname.endsWith('/exec')
-    ) {
-      res.status(400).json({
-        ok: false,
-        verified: false,
-        received_amount: 0,
-        message: 'Chỉ hỗ trợ link Web App chính thức từ Google Apps Script (https://script.google.com/macros/s/.../exec).',
-      });
-      return;
-    }
+    const expectedBankAccount =
+      typeof req.body?.bankAccount === 'string' ? req.body.bankAccount.trim().slice(0, 32) : '9898902025';
+    const expectedBankHolder =
+      typeof req.body?.bankHolder === 'string'
+        ? req.body.bankHolder.trim().slice(0, 80)
+        : 'NGUYEN MY DUYEN';
+    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+    const imageBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
 
     if (!/^[A-Za-z0-9_-]{3,40}$/.test(orderCode)) {
-      res.status(400).json({ ok: false, verified: false, received_amount: 0, message: 'Mã đơn hàng không hợp lệ.' });
+      res.status(400).json({ verified: false, message: 'Mã đơn hàng không hợp lệ.' });
       return;
     }
-
     if (!Number.isFinite(expectedAmount) || expectedAmount <= 0 || expectedAmount > 1_000_000_000) {
-      res.status(400).json({ ok: false, verified: false, received_amount: 0, message: 'Số tiền cần đối chiếu không hợp lệ.' });
+      res.status(400).json({ verified: false, message: 'Số tiền đơn hàng không hợp lệ.' });
+      return;
+    }
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(mimeType)) {
+      res.status(400).json({
+        verified: false,
+        message: 'Chỉ chấp nhận ảnh bill định dạng JPG, PNG hoặc WEBP.',
+      });
+      return;
+    }
+    if (!imageBase64 || imageBase64.length > 5_500_000 || !/^[A-Za-z0-9+/=]+$/.test(imageBase64)) {
+      res.status(400).json({
+        verified: false,
+        message: 'Ảnh bill không hợp lệ hoặc dung lượng quá lớn. Hãy chọn ảnh chụp màn hình rõ nét.',
+      });
       return;
     }
 
-    const verifyApiKey = normalizeEnvValue(process.env.PAYMENT_VERIFY_API_KEY);
-    const targetUrl = new URL(parsedUrl.toString());
-    targetUrl.searchParams.set('action', 'verify_payment');
-    targetUrl.searchParams.set('order_code', orderCode);
-    targetUrl.searchParams.set('expected_amount', String(expectedAmount));
-    if (verifyApiKey) {
-      // Apps Script doGet(e) reads e.parameter.api_key since custom HTTP headers are not exposed to Apps Script
-      targetUrl.searchParams.set('api_key', verifyApiKey);
-    }
+    const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
 
     try {
-      const headers: Record<string, string> = {};
-      if (verifyApiKey) {
-        headers['x-api-key'] = verifyApiKey;
-        headers.Authorization = `Bearer ${verifyApiKey}`;
-      }
-
-      const gasRes = await fetch(targetUrl.toString(), {
-        method: 'GET',
-        headers,
-        redirect: 'follow',
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
 
-      const rawText = await gasRes.text();
-      let json: Record<string, unknown> | null = null;
-      try {
-        json = JSON.parse(rawText) as Record<string, unknown>;
-      } catch {
-        json = null;
-      }
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        generation_config: { thinking_level: 'low' },
+        system_instruction:
+          'Bạn là chuyên gia kiểm duyệt chống gian lận hóa đơn (bill) chuyển khoản ngân hàng Việt Nam (VCB, MB, Techcombank, BIDV, VietinBank, ACB, TPBank, VPBank, MoMo, ZaloPay...). ' +
+          'Chỉ đánh dấu isBankTransferReceipt = true nếu ảnh THẬT SỰ là biên lai / màn hình kết quả giao dịch chuyển khoản ngân hàng hoặc ví điện tử. ' +
+          'Mọi ảnh không phải bill (ảnh meme, ảnh chụp sản phẩm, ảnh mã QR chưa chuyển tiền, ảnh văn bản/quẻ bói, màn hình nhập lệnh chưa bấm xác nhận, ảnh cắt ghép/mờ không đọc được số tiền) PHẢI trả về isBankTransferReceipt = false hoặc isSuccessfulStatus = false. ' +
+          'Trích xuất chính xác từng con số thực tế nhìn thấy trong ảnh, TUYỆT ĐỐI không tự suy diễn hay điền theo số tiền/mã đơn kỳ vọng.',
+        input: [
+          {
+            type: 'image',
+            mime_type: normalizedMime,
+            data: imageBase64,
+          },
+          {
+            type: 'text',
+            text:
+              'Hãy đọc và kiểm tra thật kỹ ảnh tải lên này. Trả về JSON gồm:\n' +
+              '- isBankTransferReceipt: true nếu đúng là biên lai chuyển khoản ngân hàng/ví điện tử, ngược lại false.\n' +
+              '- isSuccessfulStatus: true nếu bill thể hiện rõ giao dịch ĐÃ THÀNH CÔNG (Chuyển tiền thành công / Giao dịch thành công / Completed), false nếu đang chờ, lỗi, hoặc mới là màn hình xác nhận trước khi chuyển.\n' +
+              '- detectedAmountVnd: số tiền chuyển khoản thực tế nhìn thấy trên bill tính bằng VND (số nguyên, ví dụ 91000; nếu không thấy trả về 0).\n' +
+              '- detectedRecipientAccount: số tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+              '- detectedRecipientName: tên chủ tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+              '- detectedMemo: toàn bộ nội dung/lời nhắn chuyển khoản nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+              '- detectedTxRef: mã giao dịch/FT/mã tham chiếu ngân hàng nếu có (chuỗi rỗng nếu không thấy).\n' +
+              '- rejectionReasonVi: nếu ảnh không hợp lệ, nêu rõ 1 câu tiếng Việt ngắn gọn lý do từ chối.',
+          },
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              isBankTransferReceipt: { type: 'boolean' },
+              isSuccessfulStatus: { type: 'boolean' },
+              detectedAmountVnd: { type: 'number' },
+              detectedRecipientAccount: { type: 'string' },
+              detectedRecipientName: { type: 'string' },
+              detectedMemo: { type: 'string' },
+              detectedTxRef: { type: 'string' },
+              rejectionReasonVi: { type: 'string' },
+            },
+            required: [
+              'isBankTransferReceipt',
+              'isSuccessfulStatus',
+              'detectedAmountVnd',
+              'detectedRecipientAccount',
+              'detectedRecipientName',
+              'detectedMemo',
+              'detectedTxRef',
+              'rejectionReasonVi',
+            ],
+          },
+        },
+      });
 
-      if (!gasRes.ok || !json) {
-        res.status(502).json({
-          ok: false,
-          verified: false,
-          received_amount: 0,
-          message:
-            'Google Apps Script chưa phản hồi JSON hợp lệ. Kiểm tra lại quyền Web App (Anyone) và cấu hình verify_payment.',
-        });
-        return;
-      }
+      const rawOutput = interaction.output_text?.trim() || '';
+      const extracted = JSON.parse(rawOutput) as ExtractedBillReceipt;
 
-      const received = Number(json.received_amount || 0);
-      const verified = Boolean(json.verified) && Number.isFinite(received) && received >= expectedAmount;
+      const evaluation = evaluateExtractedBillReceipt(extracted, {
+        orderCode,
+        expectedAmount,
+        expectedBankAccount,
+        expectedBankHolder,
+      });
+
+      const paymentProofToken = evaluation.verified
+        ? createPaymentProofToken(
+            {
+              orderCode,
+              expectedAmount,
+              verifiedAmount: evaluation.verifiedAmount,
+              method: 'ai_bill',
+              txRef: evaluation.txRef,
+              billImageSha256: computeBillImageHash(imageBase64),
+            },
+            sessionSecret
+          )
+        : '';
+
       res.setHeader('Cache-Control', 'no-store');
       res.json({
-        ok: json.ok !== false,
-        verified,
-        received_amount: Number.isFinite(received) ? received : 0,
-        tx_ref: typeof json.tx_ref === 'string' ? json.tx_ref.slice(0, 128) : '',
-        message: String(
-          json.message ||
-            (verified
-              ? 'Đã đối chiếu đủ tiền từ ngân hàng.'
-              : `Chưa ghi nhận giao dịch khớp mã ${orderCode}.`)
-        ),
+        verified: evaluation.verified,
+        reasonCode: evaluation.reasonCode,
+        verifiedAmount: evaluation.verifiedAmount,
+        txRef: evaluation.txRef,
+        paymentProofToken,
+        message: evaluation.message,
       });
     } catch {
       res.status(502).json({
-        ok: false,
         verified: false,
-        received_amount: 0,
-        message: 'Không kết nối được từ máy chủ tới Google Apps Script lúc này. Vui lòng thử lại sau vài giây.',
+        message:
+          'Không thể đọc ảnh bill lúc này. Vui lòng chọn ảnh chụp màn hình bill rõ nét hơn rồi thử lại nha.',
       });
     }
   });

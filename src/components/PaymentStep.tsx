@@ -18,7 +18,6 @@ import { BURI_LOGO_IMAGE, BURI_PAYMENT_QR_IMAGE, VIETNAM_BANKS } from '../data/c
 import type {
   CartSummary,
   CustomerInfo,
-  PaymentGateMode,
   ShopSettings,
   SubmittedOrder,
 } from '../types/order';
@@ -36,7 +35,6 @@ interface PaymentStepProps {
   cartSummary: CartSummary;
   settings: ShopSettings;
   submittedOrder: SubmittedOrder | null;
-  onChangePaymentMode: (mode: PaymentGateMode) => void;
   onBackToCatalog: () => void;
   onBackToInfo: () => void;
   onOpenSettings: () => void;
@@ -51,7 +49,6 @@ export function PaymentStep({
   cartSummary,
   settings,
   submittedOrder,
-  onChangePaymentMode,
   onBackToCatalog,
   onBackToInfo,
   onOpenSettings,
@@ -59,21 +56,32 @@ export function PaymentStep({
   onStartNewOrder,
   onNotify,
 }: PaymentStepProps) {
-  const [paidAmountInput, setPaidAmountInput] = useState('');
   const [transactionRef, setTransactionRef] = useState('');
   const [billFileName, setBillFileName] = useState('');
   const [billPreviewUrl, setBillPreviewUrl] = useState('');
-  const [hasCheckedGate, setHasCheckedGate] = useState(false);
-
-  // Webhook verification state
-  const [webhookChecking, setWebhookChecking] = useState(false);
-  const [webhookVerified, setWebhookVerified] = useState(false);
-  const [webhookReceivedAmount, setWebhookReceivedAmount] = useState(0);
-  const [webhookMessage, setWebhookMessage] = useState('');
+  const [billImageBase64, setBillImageBase64] = useState('');
+  const [billMimeType, setBillMimeType] = useState('image/jpeg');
+  const [billAiChecking, setBillAiChecking] = useState(false);
+  const [billAiVerified, setBillAiVerified] = useState(false);
+  const [billAiAmount, setBillAiAmount] = useState(0);
+  const [billAiMessage, setBillAiMessage] = useState('');
+  const [paymentProofToken, setPaymentProofToken] = useState('');
 
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  void onOpenSettings;
+
+  // Invalidate any previously verified proof if order code or subtotal changes
+  useEffect(() => {
+    setBillAiVerified(false);
+    setBillAiAmount(0);
+    setBillAiMessage('');
+    setBillImageBase64('');
+    setBillMimeType('image/jpeg');
+    setPaymentProofToken('');
+    setSubmitError('');
+  }, [orderCode, cartSummary.subtotalVnd]);
 
   const bankName =
     VIETNAM_BANKS.find((b) => b.id === settings.bankId)?.name || settings.bankId;
@@ -102,13 +110,14 @@ export function PaymentStep({
   }, [emvPayload]);
 
   const gateResult = evaluatePaymentGate({
-    mode: settings.paymentMode,
+    mode: 'strict_manual',
     orderTotal: cartSummary.subtotalVnd,
-    paidAmountInput,
-    transactionRef,
     hasBillFile: Boolean(billFileName),
-    webhookVerified,
-    webhookReceivedAmount,
+    billAiChecking,
+    billAiVerified,
+    billAiAmount,
+    billAiMessage,
+    hasProofToken: Boolean(paymentProofToken),
   });
 
   const copyText = async (value: string, label: string) => {
@@ -174,105 +183,151 @@ export function PaymentStep({
     }
   };
 
-  const handleBillFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const compressImageForBillVerify = (
+    file: File
+  ): Promise<{ previewUrl: string; base64: string; mimeType: string }> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl) {
+          reject(new Error('Tệp ảnh trống.'));
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => {
+          const commaIdx = dataUrl.indexOf(',');
+          resolve({
+            previewUrl: dataUrl,
+            base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '',
+            mimeType: file.type || 'image/jpeg',
+          });
+        };
+        img.onload = () => {
+          const maxSide = 1280;
+          let targetW = img.naturalWidth || img.width;
+          let targetH = img.naturalHeight || img.height;
+          if (targetW > maxSide || targetH > maxSide) {
+            const ratio = Math.min(maxSide / targetW, maxSide / targetH);
+            targetW = Math.max(1, Math.round(targetW * ratio));
+            targetH = Math.max(1, Math.round(targetH * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            const commaIdx = dataUrl.indexOf(',');
+            resolve({
+              previewUrl: dataUrl,
+              base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '',
+              mimeType: file.type || 'image/jpeg',
+            });
+            return;
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressedUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const commaIdx = compressedUrl.indexOf(',');
+          resolve({
+            previewUrl: compressedUrl,
+            base64: commaIdx >= 0 ? compressedUrl.slice(commaIdx + 1) : '',
+            mimeType: 'image/jpeg',
+          });
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const handleBillFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
     setBillFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setBillPreviewUrl(reader.result);
+    setBillAiVerified(false);
+    setBillAiAmount(0);
+    setBillAiMessage('');
+    setPaymentProofToken('');
+    setSubmitError('');
+    setBillAiChecking(true);
+
+    try {
+      const { previewUrl, base64, mimeType } = await compressImageForBillVerify(file);
+      setBillPreviewUrl(previewUrl);
+      setBillImageBase64(base64);
+      setBillMimeType(mimeType);
+
+      const res = await fetch('/api/payments/verify-bill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderCode,
+          expectedAmount: cartSummary.subtotalVnd,
+          bankAccount: settings.bankAccount,
+          bankHolder: settings.bankHolder,
+          mimeType,
+          imageBase64: base64,
+        }),
+      });
+
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!data) {
+        setBillAiVerified(false);
+        setBillAiMessage('Không thể kết nối máy chủ kiểm tra bill lúc này. Vui lòng thử lại.');
+        return;
       }
-    };
-    reader.readAsDataURL(file);
+
+      const verified = data.verified === true && typeof data.paymentProofToken === 'string' && data.paymentProofToken.length > 10;
+      const amount = Math.max(0, Math.round(Number(data.verifiedAmount || 0)));
+      const msg = String(
+        data.message ||
+          (verified
+            ? 'Đã xác thực ảnh bill chuyển khoản thành công.'
+            : 'Ảnh tải lên không phải bill chuyển khoản hợp lệ.')
+      );
+
+      setBillAiVerified(verified);
+      setBillAiAmount(amount);
+      setBillAiMessage(msg);
+      if (verified) {
+        setPaymentProofToken(String(data.paymentProofToken));
+        if (typeof data.txRef === 'string' && data.txRef.trim()) {
+          setTransactionRef(data.txRef.trim());
+        }
+        onNotify('Bill hợp lệ! Cổng gửi đơn vào Google Sheet đã mở.');
+      } else {
+        setPaymentProofToken('');
+      }
+    } catch {
+      setBillAiVerified(false);
+      setPaymentProofToken('');
+      setBillAiMessage('Không thể đọc ảnh bill lúc này. Vui lòng chụp lại màn hình bill rõ nét hơn.');
+    } finally {
+      setBillAiChecking(false);
+    }
   };
 
   const handleRemoveBill = () => {
     setBillFileName('');
     setBillPreviewUrl('');
-  };
-
-  const handleVerifyWebhook = async () => {
-    setHasCheckedGate(true);
-    setWebhookMessage('');
-
-    if (!settings.gasUrl.trim()) {
-      setWebhookVerified(false);
-      setWebhookReceivedAmount(0);
-      setWebhookMessage(
-        'Chưa gắn link Google Apps Script trong Cài đặt Sheet. Hãy dán link Web App (/exec) hoặc chuyển sang chế độ Đối soát Bill & Số tiền.'
-      );
-      return;
-    }
-
-    setWebhookChecking(true);
-    try {
-      const gasUrl = settings.gasUrl.trim();
-      let data: Record<string, unknown> | null = null;
-      let useDirectFallback = false;
-
-      try {
-        const proxyRes = await fetch('/api/payments/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            gasUrl,
-            orderCode,
-            expectedAmount: cartSummary.subtotalVnd,
-          }),
-        });
-        if (proxyRes.status === 404) {
-          useDirectFallback = true;
-        } else {
-          data = (await proxyRes.json().catch(() => null)) as Record<string, unknown> | null;
-          if (!data) {
-            useDirectFallback = true;
-          }
-        }
-      } catch {
-        useDirectFallback = true;
-      }
-
-      if (useDirectFallback) {
-        const url = new URL(gasUrl);
-        url.searchParams.set('action', 'verify_payment');
-        url.searchParams.set('order_code', orderCode);
-        url.searchParams.set('expected_amount', String(cartSummary.subtotalVnd));
-
-        const res = await fetch(url.toString(), { method: 'GET', redirect: 'follow' });
-        data = (await res.json()) as Record<string, unknown>;
-      }
-
-      const received = Number(data?.received_amount || 0);
-      const isVerified = Boolean(data?.verified) && received >= cartSummary.subtotalVnd;
-      setWebhookReceivedAmount(received);
-      setWebhookVerified(isVerified);
-      setWebhookMessage(
-        String(
-          data?.message ||
-            (isVerified
-              ? 'Đã đối chiếu đủ tiền từ ngân hàng.'
-              : 'Chưa nhận được giao dịch khớp mã đơn.')
-        )
-      );
-      if (data?.tx_ref) {
-        setTransactionRef(String(data.tx_ref));
-      }
-    } catch {
-      setWebhookVerified(false);
-      setWebhookMessage(
-        'Không kết nối được tới Google Apps Script. Kiểm tra lại quyền truy cập Web App (Anyone) hoặc dùng chế độ Đối soát Bill.'
-      );
-    } finally {
-      setWebhookChecking(false);
-    }
+    setBillImageBase64('');
+    setBillMimeType('image/jpeg');
+    setBillAiVerified(false);
+    setBillAiAmount(0);
+    setBillAiMessage('');
+    setPaymentProofToken('');
+    setSubmitError('');
   };
 
   const handleSubmitOrder = async () => {
-    setHasCheckedGate(true);
     setSubmitError('');
 
-    if (!gateResult.unlocked) {
+    if (!gateResult.unlocked || !paymentProofToken) {
+      setSubmitError('Đơn hàng chưa vượt qua bước xác thực ảnh bill chuyển khoản hợp lệ.');
       return;
     }
 
@@ -283,8 +338,8 @@ export function PaymentStep({
       customer,
       summary: cartSummary,
       paidAmount: gateResult.paidAmount,
-      transactionRef: transactionRef.trim() || billFileName || 'BILL-ATTACHED',
-      paymentMode: settings.paymentMode,
+      transactionRef: transactionRef.trim() || `VERIFIED-${orderCode}`,
+      paymentMode: 'strict_manual',
       sheetSynced: false,
       syncNote: '',
     };
@@ -310,67 +365,34 @@ export function PaymentStep({
           rows: sheetRows,
         };
 
-        let syncedOk = false;
-        let serverMsg = `Đã ghi ${sheetRows.length} dòng đơn hàng vào tab "${settings.sheetTab}" trên Google Sheet.`;
-        let useDirectFallback = false;
+        const proxyRes = await fetch('/api/orders/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gasUrl,
+            payload,
+            paymentProofToken,
+            ...(billImageBase64
+              ? {
+                  billImage: {
+                    base64: billImageBase64,
+                    mimeType: billMimeType,
+                  },
+                }
+              : {}),
+          }),
+        });
 
-        try {
-          const proxyRes = await fetch('/api/orders/sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gasUrl, payload }),
-          });
-
-          if (proxyRes.status === 404) {
-            useDirectFallback = true;
-          } else {
-            const proxyJson = (await proxyRes.json().catch(() => null)) as Record<string, unknown> | null;
-            if (!proxyJson) {
-              useDirectFallback = true;
-            } else {
-              syncedOk = proxyRes.ok && proxyJson.ok === true;
-              if (proxyJson.message) serverMsg = String(proxyJson.message);
-            }
-          }
-        } catch {
-          useDirectFallback = true;
-        }
-
-        if (useDirectFallback) {
-          const res = await fetch(gasUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload),
-            redirect: 'follow',
-          });
-
-          const rawText = await res.text();
-          let json: Record<string, unknown> | null = null;
-          try {
-            json = JSON.parse(rawText) as Record<string, unknown>;
-          } catch {
-            json = null;
-          }
-
-          if (!res.ok || !json) {
-            setSubmitError(
-              'Google Apps Script chưa trả về xác nhận hợp lệ. Hãy kiểm tra quyền Web App (Anyone) và link /exec rồi thử lại.'
-            );
-            setSubmitting(false);
-            return;
-          }
-
-          if (json.ok === false || (typeof json.rows_written === 'number' && json.rows_written <= 0)) {
-            setSubmitError(
-              String(json.message || 'Google Sheet chưa ghi được dòng sản phẩm nào. Vui lòng kiểm tra lại Apps Script.')
-            );
-            setSubmitting(false);
-            return;
-          }
-
-          syncedOk = true;
-          if (json.message) serverMsg = String(json.message);
-        }
+        const proxyJson = (await proxyRes.json().catch(() => null)) as Record<string, unknown> | null;
+        const syncedOk = proxyRes.ok && proxyJson?.ok === true;
+        const serverMsg = String(
+          proxyJson?.message ||
+            `Đã ghi ${sheetRows.length} dòng đơn hàng vào tab "${settings.sheetTab}" trên Google Sheet.`
+        );
+        const syncedBillUrl =
+          typeof proxyJson?.bill_url === 'string' && proxyJson.bill_url.startsWith('https://')
+            ? proxyJson.bill_url
+            : undefined;
 
         if (!syncedOk) {
           setSubmitError(serverMsg || 'Google Sheet từ chối ghi đơn do chưa đạt điều kiện thanh toán.');
@@ -382,6 +404,7 @@ export function PaymentStep({
           ...draftOrder,
           sheetSynced: true,
           syncNote: serverMsg,
+          billUrl: syncedBillUrl,
         });
       } catch {
         setSubmitError(
@@ -393,12 +416,12 @@ export function PaymentStep({
       return;
     }
 
-    // No GAS URL configured yet: complete cleanly in Local Verification Mode with transparent notice
+    // No GAS URL configured yet
     onOrderConfirmed({
       ...draftOrder,
       sheetSynced: false,
       syncNote:
-        'Đơn đã vượt qua cổng kiểm tra đủ 100% và lưu vào lịch sử trình duyệt (chế độ thử nghiệm vì chưa gắn URL Apps Script trong Cài đặt Sheet).',
+        'Đơn đã vượt qua cổng kiểm tra đủ 100% và lưu vào lịch sử trình duyệt (chưa gắn URL Apps Script trong Cài đặt Admin).',
     });
     setSubmitting(false);
   };
@@ -462,6 +485,17 @@ export function PaymentStep({
               <p className="text-xs text-[#7A554A]">
                 Tab Sheet đích: <strong className="text-[#3B2118]">{settings.sheetTab}</strong> ({sheetRows.length} dòng)
               </p>
+              {submittedOrder.billUrl && (
+                <a
+                  href={submittedOrder.billUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 pt-1 text-xs font-bold text-[#D43F6B] hover:underline"
+                >
+                  <FileCheck2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Xem ảnh bill đã lưu trên Google Sheet</span>
+                </a>
+              )}
             </div>
           </div>
 
@@ -742,175 +776,104 @@ export function PaymentStep({
             </div>
           </div>
 
-          {/* STRICT PAYMENT VERIFICATION GATE */}
+          {/* STRICT AI BILL VERIFICATION GATE */}
           <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-dashed border-[#F5CBD8]">
+            <div className="pb-4 border-b border-dashed border-[#F5CBD8]">
               <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
-                CỔNG ĐỐI SOÁT THÔNG TIN
+                CỔNG XÁC THỰC ẢNH BILL CHUYỂN KHOẢN
               </h2>
-
-              {/* Mode Switcher */}
-              <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#FFEBF1] border border-[#F5CBD8] rounded-xl w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => onChangePaymentMode('strict_manual')}
-                  className={`min-h-[40px] px-3 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    settings.paymentMode === 'strict_manual'
-                      ? 'bg-white text-[#D43F6B] shadow-xs'
-                      : 'text-[#6A483E] hover:text-[#3B2118]'
-                  }`}
-                >
-                  Đối soát Bill
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangePaymentMode('webhook_auto')}
-                  className={`min-h-[40px] px-3 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    settings.paymentMode === 'webhook_auto'
-                      ? 'bg-white text-[#D43F6B] shadow-xs'
-                      : 'text-[#6A483E] hover:text-[#3B2118]'
-                  }`}
-                >
-                  Webhook Tự động
-                </button>
-              </div>
+              <p className="text-xs text-[#7A554A] mt-0.5">
+                Hệ thống tự động kiểm tra ảnh bill thật (đúng STK Buri Tabadi, đủ 100% số tiền và đúng mã đơn hàng), sau đó tự lưu và gắn link bill lên Google Sheet để shop đối chiếu.
+              </p>
             </div>
 
-            {settings.paymentMode === 'strict_manual' ? (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1.5">
-                      <label htmlFor="paid-amount-input" className="text-xs font-bold text-[#4A2E25]">
-                        Số tiền đã thanh toán <span className="text-[#D43F6B]">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPaidAmountInput(String(cartSummary.subtotalVnd));
-                          setHasCheckedGate(true);
-                        }}
-                        className="px-2.5 py-1 text-[11px] font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] rounded-lg whitespace-nowrap cursor-pointer"
-                      >
-                        Điền đúng tổng đơn
-                      </button>
-                    </div>
-                    <input
-                      id="paid-amount-input"
-                      type="text"
-                      inputMode="numeric"
-                      value={paidAmountInput}
-                      onChange={(e) => {
-                        setPaidAmountInput(e.target.value);
-                        setHasCheckedGate(true);
-                      }}
-                      placeholder={`Tối thiểu ${cartSummary.subtotalVnd}`}
-                      className="w-full px-3.5 py-3 sm:py-2.5 text-base sm:text-sm font-mono tabular-nums bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
-                    />
-                  </div>
-
-                  <div className="min-w-0">
-                    <label htmlFor="tx-ref-input" className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-                      Mã giao dịch (Nội dung chuyển khoản)
-                    </label>
-                    <input
-                      id="tx-ref-input"
-                      type="text"
-                      value={transactionRef}
-                      onChange={(e) => {
-                        setTransactionRef(e.target.value);
-                        setHasCheckedGate(true);
-                      }}
-                      placeholder={`Ví dụ: ${orderCode}`}
-                      className="w-full px-3.5 py-3 sm:py-2.5 text-base sm:text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
-                    />
-                  </div>
-                </div>
-
-                {/* Bill Upload */}
-                <div>
-                  <span className="block text-xs font-bold text-[#4A2E25] mb-1.5">
-                    Ảnh chụp bill thanh toán
-                  </span>
-                  {!billFileName ? (
-                    <label className="min-h-[56px] flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-2xl border-2 border-dashed border-[#F4AFC3] bg-[#FFF8FA] hover:border-[#D43F6B] hover:bg-[#FFEFF4] active:scale-[0.99] text-xs sm:text-sm font-semibold text-[#5C3B31] cursor-pointer transition-all">
-                      <Upload className="w-4 h-4 text-[#D43F6B] shrink-0" aria-hidden="true" />
-                      <span>Chọn ảnh bill thanh toán từ thiết bị</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleBillFileChange}
-                        className="sr-only"
-                      />
-                    </label>
-                  ) : (
-                    <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#FFF8FA] border-2 border-[#F3D2DC]">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {billPreviewUrl ? (
-                          <img
-                            src={billPreviewUrl}
-                            alt="Xem trước bill chuyển khoản"
-                            className="w-12 h-12 rounded-xl object-cover border border-[#F5CBD8] shrink-0"
-                          />
-                        ) : (
-                          <FileCheck2 className="w-5 h-5 text-[#18804E] shrink-0" aria-hidden="true" />
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#3B2118] truncate">{billFileName}</p>
-                          <p className="text-[11px] font-semibold text-[#18804E]">Đã đính kèm chứng từ bill</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRemoveBill}
-                        aria-label="Xóa ảnh bill"
-                        className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#7A554A] hover:text-[#C82838] hover:bg-white cursor-pointer shrink-0"
-                      >
-                        <X className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              /* Auto Webhook Verification Panel */
-              <div className="space-y-4">
-                <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                  Chế độ này gọi trực tiếp API <code className="font-mono text-xs bg-[#FFEFF4] px-1.5 py-0.5 rounded text-[#3B2118]">verify_payment</code> trên Google Apps Script để đối chiếu biến động số dư từ SePay / Casso theo đúng mã đơn <strong className="font-mono text-[#3B2118]">{orderCode}</strong>.
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] px-4 py-3 text-xs text-[#5C3B31] space-y-1">
+                <p className="font-bold text-[#3B2118]">Điều kiện ảnh bill hợp lệ:</p>
+                <p>
+                  1. Chụp rõ màn hình <strong className="text-[#3B2118]">Chuyển tiền thành công</strong> tới STK{' '}
+                  <strong className="font-mono text-[#3B2118]">{settings.bankAccount}</strong> ({settings.bankHolder}).
                 </p>
+                <p>
+                  2. Số tiền tối thiểu <strong className="font-mono text-[#D43F6B]">{formatVnd(cartSummary.subtotalVnd)}</strong> và nội dung chứa đúng mã đơn{' '}
+                  <strong className="font-mono text-[#3B2118]">{orderCode}</strong>.
+                </p>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={webhookChecking}
-                    onClick={handleVerifyWebhook}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-60 rounded-2xl transition-colors cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={`w-4 h-4 ${webhookChecking ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
+              {/* AI-Verified Bill Upload */}
+              <div>
+                <span className="block text-xs font-bold text-[#4A2E25] mb-1.5">
+                  Tải lên ảnh chụp bill chuyển khoản thành công <span className="text-[#D43F6B]">*</span>
+                </span>
+                {!billFileName ? (
+                  <label className="min-h-[60px] flex items-center justify-center gap-2.5 px-4 py-4 rounded-2xl border-2 border-dashed border-[#F4AFC3] bg-[#FFF8FA] hover:border-[#D43F6B] hover:bg-[#FFEFF4] active:scale-[0.99] text-xs sm:text-sm font-bold text-[#5C3B31] cursor-pointer transition-all">
+                    <Upload className="w-4 h-4 text-[#D43F6B] shrink-0" aria-hidden="true" />
+                    <span>Chọn ảnh bill chuyển khoản từ điện thoại / máy tính</span>
+                    <input
+                      data-testid="bill-upload-input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => void handleBillFileChange(e)}
+                      className="sr-only"
                     />
-                    <span>{webhookChecking ? 'Đang đối chiếu ngân hàng...' : 'Kiểm tra giao dịch tự động'}</span>
-                  </button>
-
-                  {!settings.gasUrl && (
+                  </label>
+                ) : (
+                  <div
+                    className={`flex items-center justify-between gap-3 p-3 rounded-2xl border-2 ${
+                      billAiChecking
+                        ? 'bg-[#FFF9E6] border-[#F2DC9B]'
+                        : billAiVerified
+                          ? 'bg-[#EEF9F3] border-[#BFE6D0]'
+                          : 'bg-[#FEF2F2] border-[#F5C6C6]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {billPreviewUrl ? (
+                        <img
+                          src={billPreviewUrl}
+                          alt="Xem trước bill chuyển khoản"
+                          className="w-12 h-12 rounded-xl object-cover border border-[#F5CBD8] shrink-0"
+                        />
+                      ) : (
+                        <FileCheck2 className="w-5 h-5 text-[#18804E] shrink-0" aria-hidden="true" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#3B2118] truncate">{billFileName}</p>
+                        <p
+                          className={`text-[11px] font-bold flex items-center gap-1.5 ${
+                            billAiChecking
+                              ? 'text-[#8B5E1A]'
+                              : billAiVerified
+                                ? 'text-[#18804E]'
+                                : 'text-[#C82838]'
+                          }`}
+                        >
+                          {billAiChecking && (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                          )}
+                          <span>
+                            {billAiChecking
+                              ? 'Đang kiểm tra ảnh bill...'
+                              : billAiVerified
+                                ? `Đã xác thực hợp lệ (${formatVnd(billAiAmount)})`
+                                : 'Ảnh bill bị từ chối — vui lòng chọn lại bill đúng'}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={onOpenSettings}
-                      className="text-xs font-bold text-[#D43F6B] hover:underline cursor-pointer"
+                      disabled={billAiChecking}
+                      onClick={handleRemoveBill}
+                      aria-label="Xóa ảnh bill để chọn lại"
+                      className="w-11 h-11 inline-flex items-center justify-center rounded-xl text-[#7A554A] hover:text-[#C82838] hover:bg-white disabled:opacity-40 cursor-pointer shrink-0"
                     >
-                      Cấu hình link Apps Script →
+                      <X className="w-4 h-4" aria-hidden="true" />
                     </button>
-                  )}
-                </div>
-
-                {webhookMessage && (
-                  <p className="text-xs text-[#5C3B31] bg-[#FFF8FA] border border-[#F5CBD8] rounded-xl px-3.5 py-2.5">
-                    {webhookMessage}
-                  </p>
+                  </div>
                 )}
               </div>
-            )}
+            </div>
 
             {/* Gate Status Callout (Icon + Explicit Text — Never Hue-Only) */}
             <div
@@ -921,9 +884,7 @@ export function PaymentStep({
                   ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
                   : gateResult.status === 'underpaid'
                     ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
-                    : gateResult.status === 'missing_proof' && hasCheckedGate
-                      ? 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
-                      : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
+                    : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
               }`}
             >
               {gateResult.unlocked ? (
@@ -937,9 +898,13 @@ export function PaymentStep({
                 <p className="font-bold">
                   {gateResult.unlocked
                     ? 'Đủ điều kiện ghi đơn vào Google Sheet'
-                    : gateResult.status === 'underpaid'
-                      ? `Chưa đủ tiền — Còn thiếu ${formatVnd(gateResult.shortfallVnd)}`
-                      : 'Cổng gửi đơn đang khóa'}
+                    : billAiChecking
+                      ? 'Đang kiểm duyệt ảnh bill...'
+                      : gateResult.status === 'underpaid'
+                        ? billFileName && billAiAmount === 0
+                          ? 'Ảnh bill không hợp lệ — Bị từ chối'
+                          : `Chưa đủ tiền — Còn thiếu ${formatVnd(gateResult.shortfallVnd)}`
+                        : 'Cổng gửi đơn đang khóa'}
                 </p>
                 <p className="leading-relaxed opacity-95">{gateResult.message}</p>
               </div>
@@ -954,8 +919,9 @@ export function PaymentStep({
             {/* Final Locked/Unlocked Submit CTA */}
             <button
               type="button"
-              disabled={!gateResult.unlocked || submitting}
-              onClick={handleSubmitOrder}
+              data-testid="submit-order-btn"
+              disabled={!gateResult.unlocked || submitting || billAiChecking}
+              onClick={() => void handleSubmitOrder()}
               className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] active:scale-[0.99] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
             >
               {gateResult.unlocked ? (
@@ -970,7 +936,11 @@ export function PaymentStep({
               ) : (
                 <>
                   <Lock className="w-4 h-4" aria-hidden="true" />
-                  <span>Chưa xác nhận đủ tiền — Khóa gửi đơn</span>
+                  <span>
+                    {billAiChecking
+                      ? 'Đang kiểm tra ảnh bill...'
+                      : 'Chưa xác thực thanh toán hợp lệ — Khóa gửi đơn'}
+                  </span>
                 </>
               )}
             </button>

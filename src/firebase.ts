@@ -14,12 +14,14 @@ import {
   getDoc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -32,7 +34,25 @@ import type {
 import { DEFAULT_CLOSED_MESSAGE, slugifyBrandId } from './utils/orderLogic';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreInstance(): Firestore {
+  try {
+    // Force HTTP long-polling so WebChannel streaming never stalls for 10s behind
+    // mobile carrier proxies, VPNs, Safari/iOS WebKit, or embedded preview iframes.
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

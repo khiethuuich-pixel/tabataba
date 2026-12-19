@@ -44,7 +44,6 @@ import {
 import type {
   CustomerInfo,
   OrderStep,
-  PaymentGateMode,
   ProductItem,
   RulePage,
   SavedBrandCatalog,
@@ -497,10 +496,6 @@ export default function App() {
     showToast('Đã xóa toàn bộ mẫu trong giỏ.');
   };
 
-  const handleChangePaymentMode = (mode: PaymentGateMode) => {
-    setSettings((prev) => ({ ...prev, paymentMode: mode }));
-  };
-
   const handleOrderConfirmed = (order: SubmittedOrder) => {
     setSubmittedOrder(order);
     setOrderHistory((prev) => [order, ...prev].slice(0, 30));
@@ -857,7 +852,6 @@ export default function App() {
                 cartSummary={cartSummary}
                 settings={settings}
                 submittedOrder={submittedOrder}
-                onChangePaymentMode={handleChangePaymentMode}
                 onBackToCatalog={() => {
                   setStep(3);
                   scrollToPageTop();

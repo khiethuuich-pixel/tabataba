@@ -234,10 +234,14 @@ export const BURI_RULE_DECK: RulePage[] = [
 ];
 
 export const BURI_APPS_SCRIPT_CODE = `/**
- * BURI TABADI — Google Apps Script (Chuẩn 12 cột live sheet)
- * Cột: [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord,
- *       Đã CK, Đã đặt hàng, Hãng đã chuyển phát, Đã về kho, Tổng số món/khách, Đã huỷ, Đã hoàn tiền]
+ * BURI TABADI — Google Apps Script (Chuẩn 12 cột đơn hàng + cột M Link Bill CK + cột N Đối chiếu Bill)
+ * Cột A..L: [Tên khách, Tên sản phẩm, Ghi chú chất, Số lượng, Giá ord,
+ *            Đã CK, Đã đặt hàng, Hãng đã chuyển phát, Đã về kho, Tổng số món/khách, Đã huỷ, Đã hoàn tiền]
+ * Cột M:    Link Bill CK (tự lưu ảnh bill vào Google Drive "Buri Tabadi - Bill Chuyen Khoan" và gắn link xem trực tiếp)
+ * Cột N:    Đối chiếu Bill (Mã đơn | Số tiền AI duyệt | Mã tham chiếu — tự động chống ghi trùng mã đơn)
  */
+
+var BILL_DRIVE_FOLDER_NAME = 'Buri Tabadi - Bill Chuyen Khoan';
 
 var HEADERS = [
   'Tên khách',
@@ -251,7 +255,9 @@ var HEADERS = [
   'Đã về kho',
   'Tổng số món/khách',
   'Đã huỷ',
-  'Đã hoàn tiền'
+  'Đã hoàn tiền',
+  'Link Bill CK',
+  'Đối chiếu Bill'
 ];
 
 function jsonResponse(obj) {
@@ -266,58 +272,76 @@ function getOrCreateTab(ss, tabName) {
     sheet = ss.insertSheet(name);
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+  } else {
+    // Tự động bổ sung cột M (Link Bill CK) và cột N (Đối chiếu Bill) cho các tab cũ 12 cột
+    var billHeaderCell = sheet.getRange(1, 13);
+    if (!String(billHeaderCell.getValue() || '').trim()) {
+      billHeaderCell.setValue('Link Bill CK').setFontWeight('bold');
+    }
+    var auditHeaderCell = sheet.getRange(1, 14);
+    if (!String(auditHeaderCell.getValue() || '').trim()) {
+      auditHeaderCell.setValue('Đối chiếu Bill').setFontWeight('bold');
+    }
   }
   return sheet;
 }
 
-function getConfiguredApiKey() {
-  return String(
-    PropertiesService.getScriptProperties().getProperty('PAYMENT_VERIFY_API_KEY') || ''
-  ).trim();
+function isDuplicateOrderCode(sheet, orderCode) {
+  var code = String(orderCode || '').trim().toUpperCase();
+  if (!code) return false;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return false;
+  var colValues = sheet.getRange(2, 14, lastRow - 1, 1).getValues();
+  for (var i = 0; i < colValues.length; i++) {
+    var cell = String(colValues[i][0] || '').toUpperCase();
+    if (cell.indexOf(code) !== -1) {
+      return true;
+    }
+  }
+  return false;
 }
 
-function getOrCreateTxLogSheet(ss) {
-  var sheet = ss.getSheetByName('BienDongSoDu');
-  if (!sheet) {
-    sheet = ss.insertSheet('BienDongSoDu');
-    sheet.appendRow(['ThoiGian', 'MaGiaoDich', 'NoiDungCK', 'SoTien', 'Nguon']);
-    sheet.getRange(1, 1, 1, 5).setFontWeight('bold');
+function formatVndBasic(amount) {
+  var num = Math.round(Number(amount) || 0);
+  return num.toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + 'đ';
+}
+
+function saveBillImageToDrive(base64Data, mimeType, orderCode, customerName) {
+  if (!base64Data) return '';
+  var folders = DriveApp.getFoldersByName(BILL_DRIVE_FOLDER_NAME);
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(BILL_DRIVE_FOLDER_NAME);
+
+  var safeMime = String(mimeType || 'image/jpeg').toLowerCase();
+  var ext = safeMime === 'image/png' ? 'png' : safeMime === 'image/webp' ? 'webp' : 'jpg';
+  var safeCode = String(orderCode || 'ORDER').replace(/[^A-Za-z0-9_-]/g, '') || 'ORDER';
+  var safeName = String(customerName || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  var fileName = safeCode + (safeName ? '_' + safeName : '') + '.' + ext;
+
+  var bytes = Utilities.base64Decode(base64Data);
+  var blob = Utilities.newBlob(bytes, safeMime, fileName);
+  var file = folder.createFile(blob);
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {
+    // Nếu tài khoản Google Workspace khóa chia sẻ công khai, vẫn dùng được link trực tiếp của chủ shop
   }
-  return sheet;
+  return file.getUrl();
 }
 
 function doPost(e) {
   try {
     var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
 
-    // 1. SePay / Casso bank transaction webhook ingestion (configure webhook URL with ?api_key=...)
-    var isSePay = data && (data.transferAmount !== undefined || data.content !== undefined);
-    var isCasso = data && Array.isArray(data.data);
-    if (isSePay || isCasso) {
-      var expectedKey = getConfiguredApiKey();
-      var providedKey = String((e && e.parameter && e.parameter.api_key) || data.api_key || '').trim();
-      if (expectedKey && providedKey !== expectedKey) {
-        return jsonResponse({ ok: false, message: 'API key webhook không hợp lệ.' });
-      }
-      var ssTx = SpreadsheetApp.getActiveSpreadsheet();
-      var txSheet = getOrCreateTxLogSheet(ssTx);
-      var txList = isCasso ? data.data : [data];
-      txList.forEach(function (tx) {
-        var amount = Number(tx.transferAmount || tx.amount || 0);
-        var content = String(tx.content || tx.description || '').trim();
-        var ref = String(tx.referenceCode || tx.tid || tx.id || '').trim();
-        if (amount > 0 && content) {
-          txSheet.appendRow([new Date(), ref, content, amount, isCasso ? 'Casso' : 'SePay']);
-        }
-      });
-      return jsonResponse({ ok: true, message: 'Đã ghi nhận biến động số dư.' });
-    }
-
-    // 2. Storefront verified order submission
+    // Chỉ chấp nhận đơn đã được xác thực bill chuyển khoản đủ 100%
     if (!data.daThanhToanDu || Number(data.paid_amount || 0) < Number(data.order_subtotal || 0)) {
       return jsonResponse({
         ok: false,
-        message: 'Từ chối ghi đơn: chưa xác nhận chuyển khoản đủ 100% giá trị đơn hàng.'
+        message: 'Từ chối ghi đơn: chưa xác nhận ảnh bill chuyển khoản đủ 100% giá trị đơn hàng.'
       });
     }
 
@@ -332,6 +356,32 @@ function doPost(e) {
 
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = getOrCreateTab(ss, data.sheet_tab);
+
+    // Chống ghi trùng đơn hàng nếu khách bấm gửi lại cùng 1 mã đơn
+    if (isDuplicateOrderCode(sheet, data.order_code)) {
+      return jsonResponse({
+        ok: true,
+        order_code: data.order_code || '',
+        rows_written: rows.length,
+        message: 'Đơn ' + (data.order_code || '') + ' đã tồn tại trên tab "' + sheet.getName() + '".'
+      });
+    }
+
+    var billUrl = '';
+    var billNote = '';
+    if (data.bill_image_base64) {
+      try {
+        billUrl = saveBillImageToDrive(
+          data.bill_image_base64,
+          data.bill_image_mime,
+          data.order_code,
+          data.customer_name
+        );
+      } catch (driveErr) {
+        billNote = ' (Chưa cấp quyền Google Drive cho Apps Script để lưu ảnh bill)';
+      }
+    }
+
     var startRow = sheet.getLastRow() + 1;
 
     var normalized = rows.map(function (r) {
@@ -345,64 +395,43 @@ function doPost(e) {
     sheet.getRange(startRow, 6, normalized.length, 4).insertCheckboxes();
     sheet.getRange(startRow, 11, normalized.length, 2).insertCheckboxes();
 
+    // Cột 13 (M): Gắn link bấm xem ảnh bill trên Google Drive ngay tại dòng đầu tiên của đơn
+    if (billUrl) {
+      var safeCodeLabel = String(data.order_code || 'CK').replace(/[^A-Za-z0-9_-]/g, '');
+      var safeUrl = billUrl.replace(/"/g, '');
+      sheet
+        .getRange(startRow, 13)
+        .setFormula('=HYPERLINK("' + safeUrl + '", "Xem Bill ' + safeCodeLabel + '")');
+    }
+
+    // Cột 14 (N): Ghi thông tin đối chiếu bill (mã đơn · số tiền đã duyệt · mã tham chiếu)
+    var auditParts = [];
+    if (data.order_code) auditParts.push(String(data.order_code).trim());
+    auditParts.push('Đã duyệt: ' + formatVndBasic(data.paid_amount));
+    if (data.tx_ref) auditParts.push('Ref: ' + String(data.tx_ref).trim());
+    sheet.getRange(startRow, 14).setValue(auditParts.join(' | '));
+
     return jsonResponse({
       ok: true,
       order_code: data.order_code || '',
       rows_written: normalized.length,
-      message: 'Đã ghi ' + normalized.length + ' dòng đơn hàng vào tab "' + sheet.getName() + '".'
+      bill_url: billUrl,
+      message:
+        'Đã ghi ' +
+        normalized.length +
+        ' dòng đơn hàng' +
+        (billUrl ? ' kèm link ảnh bill' : '') +
+        ' vào tab "' +
+        sheet.getName() +
+        '".' +
+        billNote
     });
   } catch (err) {
     return jsonResponse({ ok: false, message: 'Lỗi Apps Script: ' + err.message });
   }
 }
 
-function doGet(e) {
-  var action = (e && e.parameter && e.parameter.action) || '';
-  if (action === 'verify_payment') {
-    var expectedKey = getConfiguredApiKey();
-    var providedKey = String((e && e.parameter && e.parameter.api_key) || '').trim();
-    if (expectedKey && providedKey !== expectedKey) {
-      return jsonResponse({
-        ok: false,
-        verified: false,
-        received_amount: 0,
-        message: 'API key đối chiếu thanh toán không hợp lệ.'
-      });
-    }
-
-    var orderCode = String((e && e.parameter && e.parameter.order_code) || '').trim().toUpperCase();
-    var expectedAmount = Number((e && e.parameter && e.parameter.expected_amount) || 0);
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var txSheet = getOrCreateTxLogSheet(ss);
-    var values = txSheet.getDataRange().getValues();
-
-    var totalReceived = 0;
-    var matchedRef = '';
-    for (var i = 1; i < values.length; i++) {
-      var ref = String(values[i][1] || '');
-      var content = String(values[i][2] || '').toUpperCase();
-      var amount = Number(values[i][3] || 0);
-      if (orderCode && content.indexOf(orderCode) !== -1 && amount > 0) {
-        totalReceived += amount;
-        matchedRef = ref || matchedRef;
-      }
-    }
-
-    var verified = totalReceived > 0 && totalReceived >= expectedAmount;
-    return jsonResponse({
-      ok: true,
-      order_code: orderCode,
-      expected_amount: expectedAmount,
-      received_amount: totalReceived,
-      tx_ref: matchedRef,
-      verified: verified,
-      message: verified
-        ? 'Đã đối chiếu đủ ' + totalReceived + '₫ cho mã đơn ' + orderCode + '.'
-        : totalReceived > 0
-          ? 'Mới nhận ' + totalReceived + '₫, còn thiếu ' + Math.max(0, expectedAmount - totalReceived) + '₫.'
-          : 'Chưa ghi nhận giao dịch khớp mã ' + orderCode + '.'
-    });
-  }
-  return jsonResponse({ ok: true, status: 'Buri Tabadi Order WebApp ready' });
+function doGet() {
+  return jsonResponse({ ok: true, status: 'Buri Tabadi Order & Bill Sync WebApp ready' });
 }
 `;

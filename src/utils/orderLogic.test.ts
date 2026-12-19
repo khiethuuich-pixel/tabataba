@@ -135,14 +135,25 @@ test('VietQR URL and EMVCo NAPAS 247 payload encode bank, account, exact amount,
   assert.match(emv.slice(-8), /^6304[0-9A-F]{4}$/);
 });
 
-test('strict payment gate blocks underpayment and missing proof, unlocks on full transfer + proof', () => {
+test('strict payment gate blocks fake/unverified uploads and underpayment, unlocks only on server-verified proof', () => {
+  const unverifiedUpload = evaluatePaymentGate({
+    mode: 'strict_manual',
+    orderTotal: 283000,
+    hasBillFile: true,
+    billAiVerified: false,
+    billAiAmount: 0,
+    billAiMessage: 'Ảnh tải lên không phải bill chuyển khoản ngân hàng hợp lệ.',
+    hasProofToken: false,
+  });
+  assert.equal(unverifiedUpload.unlocked, false);
+
   const underpaid = evaluatePaymentGate({
     mode: 'strict_manual',
     orderTotal: 283000,
-    paidAmountInput: '200000',
-    transactionRef: 'FT999999',
     hasBillFile: true,
-    webhookVerified: false,
+    billAiVerified: false,
+    billAiAmount: 200000,
+    hasProofToken: false,
   });
   assert.equal(underpaid.unlocked, false);
   assert.equal(underpaid.status, 'underpaid');
@@ -151,10 +162,9 @@ test('strict payment gate blocks underpayment and missing proof, unlocks on full
   const missingProof = evaluatePaymentGate({
     mode: 'strict_manual',
     orderTotal: 283000,
-    paidAmountInput: '283000',
-    transactionRef: '',
     hasBillFile: false,
-    webhookVerified: false,
+    billAiVerified: false,
+    hasProofToken: false,
   });
   assert.equal(missingProof.unlocked, false);
   assert.equal(missingProof.status, 'missing_proof');
@@ -162,25 +172,14 @@ test('strict payment gate blocks underpayment and missing proof, unlocks on full
   const verified = evaluatePaymentGate({
     mode: 'strict_manual',
     orderTotal: 283000,
-    paidAmountInput: '283.000',
-    transactionRef: 'FT26121899',
-    hasBillFile: false,
-    webhookVerified: false,
+    hasBillFile: true,
+    billAiVerified: true,
+    billAiAmount: 283000,
+    hasProofToken: true,
   });
   assert.equal(verified.unlocked, true);
   assert.equal(verified.status, 'verified');
   assert.equal(verified.shortfallVnd, 0);
-
-  const webhookOk = evaluatePaymentGate({
-    mode: 'webhook_auto',
-    orderTotal: 283000,
-    paidAmountInput: '',
-    transactionRef: '',
-    hasBillFile: false,
-    webhookVerified: true,
-    webhookReceivedAmount: 283000,
-  });
-  assert.equal(webhookOk.unlocked, true);
 });
 
 test('formatOrderRowsForSheet matches Buri Tabadi 12-column live sheet layout', () => {

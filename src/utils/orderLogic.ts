@@ -341,11 +341,14 @@ export function parseVndInput(raw: string): number {
 export interface EvaluatePaymentGateInput {
   mode: PaymentGateMode;
   orderTotal: number;
-  paidAmountInput: string;
-  transactionRef: string;
+  paidAmountInput?: string;
+  transactionRef?: string;
   hasBillFile: boolean;
-  webhookVerified: boolean;
-  webhookReceivedAmount?: number;
+  billAiChecking?: boolean;
+  billAiVerified?: boolean;
+  billAiAmount?: number;
+  billAiMessage?: string;
+  hasProofToken?: boolean;
 }
 
 export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGateResult {
@@ -362,87 +365,81 @@ export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGat
     };
   }
 
-  if (input.mode === 'webhook_auto') {
-    const received = Math.max(0, Math.round(input.webhookReceivedAmount ?? 0));
-    if (input.webhookVerified && received >= orderTotal) {
-      return {
-        unlocked: true,
-        status: 'verified',
-        paidAmount: received,
-        shortfallVnd: 0,
-        overpaidVnd: Math.max(0, received - orderTotal),
-        message: `Hệ thống đã đối chiếu tự động thành công (${formatVnd(received)}). Bạn có thể gửi đơn vào Google Sheet.`,
-      };
-    }
-    if (received > 0 && received < orderTotal) {
-      const shortfall = orderTotal - received;
-      return {
-        unlocked: false,
-        status: 'underpaid',
-        paidAmount: received,
-        shortfallVnd: shortfall,
-        overpaidVnd: 0,
-        message: `Ngân hàng mới ghi nhận ${formatVnd(received)}, còn thiếu ${formatVnd(shortfall)}. Chưa thể ghi đơn lên Sheet.`,
-      };
-    }
+  // Strict server-verified AI bill gate (blocks random/fake images & self-typed amounts)
+  if (input.billAiChecking) {
     return {
       unlocked: false,
       status: 'idle',
       paidAmount: 0,
       shortfallVnd: orderTotal,
       overpaidVnd: 0,
-      message: 'Chưa ghi nhận chuyển khoản khớp mã đơn. Vui lòng quét QR rồi bấm kiểm tra giao dịch.',
+      message: 'Hệ thống đang kiểm tra ảnh bill (số tiền, tài khoản nhận và mã đơn hàng)...',
     };
   }
 
-  // Strict manual bill + transferred amount gate
-  const paidAmount = parseVndInput(input.paidAmountInput);
-  if (paidAmount <= 0) {
-    return {
-      unlocked: false,
-      status: 'idle',
-      paidAmount: 0,
-      shortfallVnd: orderTotal,
-      overpaidVnd: 0,
-      message: 'Nhập số tiền bạn đã chuyển khoản và đính kèm ảnh bill hoặc mã giao dịch để mở khóa gửi đơn.',
-    };
-  }
-
-  if (paidAmount < orderTotal) {
-    const shortfall = orderTotal - paidAmount;
-    return {
-      unlocked: false,
-      status: 'underpaid',
-      paidAmount,
-      shortfallVnd: shortfall,
-      overpaidVnd: 0,
-      message: `Số tiền chuyển khoản chưa đủ: còn thiếu ${formatVnd(shortfall)}. Buri chỉ nhận chuyển khoản đủ 100% trước khi ghi vào Sheet.`,
-    };
-  }
-
-  const hasRef = input.transactionRef.trim().length >= 4;
-  if (!hasRef && !input.hasBillFile) {
+  if (!input.hasBillFile) {
     return {
       unlocked: false,
       status: 'missing_proof',
-      paidAmount,
-      shortfallVnd: 0,
-      overpaidVnd: Math.max(0, paidAmount - orderTotal),
-      message: 'Vui lòng đính kèm ảnh bill chuyển khoản hoặc nhập mã giao dịch ngân hàng (tối thiểu 4 ký tự).',
+      paidAmount: 0,
+      shortfallVnd: orderTotal,
+      overpaidVnd: 0,
+      message:
+        'Tải lên ảnh chụp màn hình bill chuyển khoản thành công để hệ thống tự động đối chiếu STK, số tiền và mã đơn.',
     };
   }
 
-  const overpaidVnd = Math.max(0, paidAmount - orderTotal);
+  const aiAmount = Math.max(0, Math.round(input.billAiAmount ?? 0));
+  if (!input.billAiVerified || !input.hasProofToken) {
+    if (aiAmount > 0 && aiAmount < orderTotal) {
+      const shortfall = orderTotal - aiAmount;
+      return {
+        unlocked: false,
+        status: 'underpaid',
+        paidAmount: aiAmount,
+        shortfallVnd: shortfall,
+        overpaidVnd: 0,
+        message:
+          input.billAiMessage ||
+          `Số tiền trên bill (${formatVnd(aiAmount)}) chưa đủ tổng đơn (còn thiếu ${formatVnd(shortfall)}).`,
+      };
+    }
+    return {
+      unlocked: false,
+      status: 'underpaid',
+      paidAmount: aiAmount,
+      shortfallVnd: Math.max(0, orderTotal - aiAmount),
+      overpaidVnd: 0,
+      message:
+        input.billAiMessage ||
+        'Ảnh tải lên chưa đạt điều kiện xác thực bill chuyển khoản hợp lệ. Vui lòng chụp lại bill chuyển khoản thành công.',
+    };
+  }
+
+  if (aiAmount < orderTotal) {
+    const shortfall = orderTotal - aiAmount;
+    return {
+      unlocked: false,
+      status: 'underpaid',
+      paidAmount: aiAmount,
+      shortfallVnd: shortfall,
+      overpaidVnd: 0,
+      message: `Số tiền trên bill chưa đủ: còn thiếu ${formatVnd(shortfall)}. Buri chỉ nhận chuyển khoản đủ 100% trước khi ghi vào Sheet.`,
+    };
+  }
+
+  const overpaidVnd = Math.max(0, aiAmount - orderTotal);
   return {
     unlocked: true,
     status: 'verified',
-    paidAmount,
+    paidAmount: aiAmount,
     shortfallVnd: 0,
     overpaidVnd,
     message:
-      overpaidVnd > 0
-        ? `Đã xác nhận đủ tiền (${formatVnd(paidAmount)}, dư ${formatVnd(overpaidVnd)} so với tổng đơn). Cổng gửi đơn đã mở.`
-        : `Đã xác nhận chuyển khoản đủ 100% (${formatVnd(paidAmount)}). Cổng gửi đơn vào Google Sheet đã mở.`,
+      input.billAiMessage ||
+      (overpaidVnd > 0
+        ? `Đã xác thực bill đủ tiền (${formatVnd(aiAmount)}, dư ${formatVnd(overpaidVnd)} so với tổng đơn). Cổng gửi đơn đã mở.`
+        : `Đã xác thực bill chuyển khoản đủ 100% (${formatVnd(aiAmount)}). Cổng gửi đơn vào Google Sheet đã mở.`),
   };
 }
 
