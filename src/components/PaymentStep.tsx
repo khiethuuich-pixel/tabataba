@@ -60,6 +60,7 @@ export function PaymentStep({
   const [billFileName, setBillFileName] = useState('');
   const [billPreviewUrl, setBillPreviewUrl] = useState('');
   const [billImageBase64, setBillImageBase64] = useState('');
+  const [billThumbBase64, setBillThumbBase64] = useState('');
   const [billMimeType, setBillMimeType] = useState('image/jpeg');
   const [billAiChecking, setBillAiChecking] = useState(false);
   const [billAiVerified, setBillAiVerified] = useState(false);
@@ -78,6 +79,7 @@ export function PaymentStep({
     setBillAiAmount(0);
     setBillAiMessage('');
     setBillImageBase64('');
+    setBillThumbBase64('');
     setBillMimeType('image/jpeg');
     setPaymentProofToken('');
     setSubmitError('');
@@ -185,7 +187,7 @@ export function PaymentStep({
 
   const compressImageForBillVerify = (
     file: File
-  ): Promise<{ previewUrl: string; base64: string; mimeType: string }> =>
+  ): Promise<{ previewUrl: string; base64: string; thumbBase64: string; mimeType: string }> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
@@ -201,39 +203,50 @@ export function PaymentStep({
           resolve({
             previewUrl: dataUrl,
             base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '',
+            thumbBase64: '',
             mimeType: file.type || 'image/jpeg',
           });
         };
         img.onload = () => {
-          const maxSide = 1280;
-          let targetW = img.naturalWidth || img.width;
-          let targetH = img.naturalHeight || img.height;
-          if (targetW > maxSide || targetH > maxSide) {
-            const ratio = Math.min(maxSide / targetW, maxSide / targetH);
-            targetW = Math.max(1, Math.round(targetW * ratio));
-            targetH = Math.max(1, Math.round(targetH * ratio));
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
+          const naturalW = img.naturalWidth || img.width;
+          const naturalH = img.naturalHeight || img.height;
+          const renderJpeg = (maxSide: number, quality: number): string => {
+            let w = naturalW;
+            let h = naturalH;
+            if (w > maxSide || h > maxSide) {
+              const ratio = Math.min(maxSide / w, maxSide / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return '';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL('image/jpeg', quality);
+          };
+
+          const compressedUrl = renderJpeg(1280, 0.85);
+          if (!compressedUrl) {
             const commaIdx = dataUrl.indexOf(',');
             resolve({
               previewUrl: dataUrl,
               base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '',
+              thumbBase64: '',
               mimeType: file.type || 'image/jpeg',
             });
             return;
           }
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, targetW, targetH);
-          ctx.drawImage(img, 0, 0, targetW, targetH);
-          const compressedUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const thumbUrl = renderJpeg(320, 0.72);
           const commaIdx = compressedUrl.indexOf(',');
+          const thumbCommaIdx = thumbUrl.indexOf(',');
           resolve({
             previewUrl: compressedUrl,
             base64: commaIdx >= 0 ? compressedUrl.slice(commaIdx + 1) : '',
+            thumbBase64: thumbCommaIdx >= 0 ? thumbUrl.slice(thumbCommaIdx + 1) : '',
             mimeType: 'image/jpeg',
           });
         };
@@ -256,9 +269,10 @@ export function PaymentStep({
     setBillAiChecking(true);
 
     try {
-      const { previewUrl, base64, mimeType } = await compressImageForBillVerify(file);
+      const { previewUrl, base64, thumbBase64, mimeType } = await compressImageForBillVerify(file);
       setBillPreviewUrl(previewUrl);
       setBillImageBase64(base64);
+      setBillThumbBase64(thumbBase64);
       setBillMimeType(mimeType);
 
       const res = await fetch('/api/payments/verify-bill', {
@@ -315,6 +329,7 @@ export function PaymentStep({
     setBillFileName('');
     setBillPreviewUrl('');
     setBillImageBase64('');
+    setBillThumbBase64('');
     setBillMimeType('image/jpeg');
     setBillAiVerified(false);
     setBillAiAmount(0);
@@ -376,6 +391,7 @@ export function PaymentStep({
               ? {
                   billImage: {
                     base64: billImageBase64,
+                    thumbnailBase64: billThumbBase64 || undefined,
                     mimeType: billMimeType,
                   },
                 }

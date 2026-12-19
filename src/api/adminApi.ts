@@ -189,3 +189,172 @@ export async function deleteBrandViaApi(
   }
   return data.brands as SavedBrandCatalog[];
 }
+
+export type VaultStorageMode = 'google_cloud' | 'local_fallback' | 'key_mismatch';
+
+export interface VaultSyncResponse {
+  items: import('../types/order').AdminVaultItem[];
+  storageMode: VaultStorageMode;
+  cloudMessage: string;
+}
+
+export interface CreateVaultItemPayload {
+  title: string;
+  category: 'order_bill' | 'admin_note' | 'supplier_doc';
+  customerName?: string;
+  customerContact?: string;
+  orderCode?: string;
+  amountVnd?: number;
+  txRef?: string;
+  itemsSummary?: string;
+  note?: string;
+  status?: 'pending' | 'verified' | 'ordered' | 'delivered';
+  imageUrl?: string;
+  billDriveUrl?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+}
+
+function parseStorageMode(raw: unknown): VaultStorageMode {
+  return raw === 'google_cloud' || raw === 'key_mismatch' ? raw : 'local_fallback';
+}
+
+function withGasUrlQuery(path: string, gasUrl?: string): string {
+  const trimmed = (gasUrl || '').trim();
+  if (!trimmed) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}gasUrl=${encodeURIComponent(trimmed)}`;
+}
+
+export async function fetchAdminGasScriptViaApi(token: string): Promise<string | null> {
+  try {
+    const res = await fetch('/api/admin/gas-script', {
+      cache: 'no-store',
+      headers: authHeaders(token),
+    });
+    if (!res.ok) return null;
+    const data = await parseJsonSafe(res);
+    return typeof data.script === 'string' && data.script.trim() ? data.script : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminVaultViaApi(
+  token: string,
+  gasUrl?: string
+): Promise<VaultSyncResponse> {
+  const res = await fetch(withGasUrlQuery('/api/admin/vault', gasUrl), {
+    cache: 'no-store',
+    headers: authHeaders(token),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !Array.isArray(data.items)) {
+    throw new Error(String(data.error || 'Không thể tải kho lưu trữ Admin.'));
+  }
+  return {
+    items: data.items as import('../types/order').AdminVaultItem[],
+    storageMode: parseStorageMode(data.storageMode),
+    cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : '',
+  };
+}
+
+export async function createAdminVaultItemViaApi(
+  token: string,
+  payload: CreateVaultItemPayload,
+  gasUrl?: string
+): Promise<{
+  item: import('../types/order').AdminVaultItem;
+  items: import('../types/order').AdminVaultItem[];
+  storageMode: VaultStorageMode;
+  cloudMessage: string;
+}> {
+  const res = await fetch('/api/admin/vault', {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      ...payload,
+      ...(gasUrl?.trim() ? { gasUrl: gasUrl.trim() } : {}),
+    }),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data.item || !Array.isArray(data.items)) {
+    throw new Error(String(data.error || 'Không thể lưu mục mới vào kho Admin.'));
+  }
+  return {
+    item: data.item as import('../types/order').AdminVaultItem,
+    items: data.items as import('../types/order').AdminVaultItem[],
+    storageMode: parseStorageMode(data.storageMode),
+    cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : '',
+  };
+}
+
+export async function updateAdminVaultItemViaApi(
+  token: string,
+  itemId: string,
+  patch: Partial<CreateVaultItemPayload>,
+  gasUrl?: string
+): Promise<{
+  item: import('../types/order').AdminVaultItem;
+  items: import('../types/order').AdminVaultItem[];
+  storageMode: VaultStorageMode;
+}> {
+  const res = await fetch(`/api/admin/vault/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    headers: authHeaders(token),
+    body: JSON.stringify({
+      ...patch,
+      ...(gasUrl?.trim() ? { gasUrl: gasUrl.trim() } : {}),
+    }),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !data.item || !Array.isArray(data.items)) {
+    throw new Error(String(data.error || 'Không thể cập nhật mục trong kho Admin.'));
+  }
+  return {
+    item: data.item as import('../types/order').AdminVaultItem,
+    items: data.items as import('../types/order').AdminVaultItem[],
+    storageMode: parseStorageMode(data.storageMode),
+  };
+}
+
+export async function deleteAdminVaultItemViaApi(
+  token: string,
+  itemId: string,
+  gasUrl?: string
+): Promise<{
+  items: import('../types/order').AdminVaultItem[];
+  storageMode: VaultStorageMode;
+}> {
+  const res = await fetch(withGasUrlQuery(`/api/admin/vault/${encodeURIComponent(itemId)}`, gasUrl), {
+    method: 'DELETE',
+    headers: authHeaders(token),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !Array.isArray(data.items)) {
+    throw new Error(String(data.error || 'Không thể xóa mục khỏi kho Admin.'));
+  }
+  return {
+    items: data.items as import('../types/order').AdminVaultItem[],
+    storageMode: parseStorageMode(data.storageMode),
+  };
+}
+
+export async function fetchAdminVaultImageBlobUrl(
+  token: string,
+  itemId: string,
+  gasUrl?: string
+): Promise<string | null> {
+  try {
+    const res = await fetch(withGasUrlQuery(`/api/admin/vault/${encodeURIComponent(itemId)}/image`, gasUrl), {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+

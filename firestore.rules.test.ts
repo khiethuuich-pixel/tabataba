@@ -114,7 +114,10 @@ test('firestore.rules and firebase-blueprint.json exist and enforce Eight Pillar
   assert.ok(rulesText.includes('allow read, write: if false;'));
   assert.ok(rulesText.includes('isValidStoreScheduleConfig(incoming())'));
   assert.ok(rulesText.includes('isValidCatalogBrandConfig(incoming())'));
+  assert.ok(rulesText.includes('isValidAdminVaultItem(incoming())'));
+  assert.ok(rulesText.includes('isOptionalHttpsUrl(data.imageUrl, 1000)'));
   assert.ok(rulesText.includes('match /catalogLibrary/{brandId}'));
+  assert.ok(rulesText.includes('match /adminVault/{itemId}'));
   assert.ok(rulesText.includes("configId == 'activeCatalog'"));
   assert.ok(rulesText.includes('request.auth.token.email_verified == true'));
   assert.ok(rulesText.includes("'myduyenn.0202@gmail.com'"));
@@ -123,8 +126,10 @@ test('firestore.rules and firebase-blueprint.json exist and enforce Eight Pillar
   assert.ok(rulesText.includes('allow list: if false;'));
   assert.ok(blueprint.entities.StoreScheduleConfig);
   assert.ok(blueprint.entities.CatalogBrandConfig);
+  assert.ok(blueprint.entities.AdminVaultItem);
   assert.ok(blueprint.firestore['/storeConfig/{configId}']);
   assert.ok(blueprint.firestore['/catalogLibrary/{brandId}']);
+  assert.ok(blueprint.firestore['/adminVault/{itemId}']);
 });
 
 test('Dirty Dozen adversarial payloads all return PERMISSION_DENIED', () => {

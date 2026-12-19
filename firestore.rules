@@ -13,6 +13,12 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isOptionalHttpsUrl(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^https://.+'));
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -84,6 +90,82 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidAdminVaultItem(data) {
+      return data.keys().hasAll([
+          'itemId',
+          'category',
+          'title',
+          'customerName',
+          'customerContact',
+          'orderCode',
+          'amountVnd',
+          'txRef',
+          'itemsSummary',
+          'note',
+          'status',
+          'imageUrl',
+          'billDriveUrl',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'itemId',
+          'category',
+          'title',
+          'customerName',
+          'customerContact',
+          'orderCode',
+          'amountVnd',
+          'txRef',
+          'itemsSummary',
+          'note',
+          'status',
+          'imageUrl',
+          'billDriveUrl',
+          'createdBy',
+          'createdAt',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isValidId(data.itemId)
+        && data.category is string
+        && data.category.size() <= 24
+        && data.category in ['order_bill', 'admin_note', 'supplier_doc']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.customerName is string
+        && data.customerName.size() <= 120
+        && data.customerContact is string
+        && data.customerContact.size() <= 120
+        && data.orderCode is string
+        && data.orderCode.size() <= 48
+        && data.amountVnd is number
+        && data.amountVnd >= 0
+        && data.amountVnd <= 1000000000
+        && data.txRef is string
+        && data.txRef.size() <= 80
+        && data.itemsSummary is string
+        && data.itemsSummary.size() <= 1500
+        && data.note is string
+        && data.note.size() <= 1500
+        && data.status is string
+        && data.status.size() <= 24
+        && data.status in ['pending', 'verified', 'ordered', 'delivered']
+        && isOptionalHttpsUrl(data.imageUrl, 1000)
+        && isOptionalHttpsUrl(data.billDriveUrl, 1000)
+        && data.createdBy is string
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedBy is string
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
     // 4. Public Non-PII Storefront Singletons (/storeConfig/schedule & /storeConfig/activeCatalog)
     match /storeConfig/{configId} {
       // Customers may only fetch the two non-PII storefront singletons
@@ -92,15 +174,14 @@ service cloud.firestore {
 
       allow create: if isVerifiedUser()
         && isValidId(configId)
-        && isAdmin()
         && (
           (configId == 'schedule' && isValidStoreScheduleConfig(incoming())) ||
           (configId == 'activeCatalog' && isValidCatalogBrandConfig(incoming()))
-        );
+        )
+        && isAdmin();
 
       allow update: if isVerifiedUser()
         && isValidId(configId)
-        && isAdmin()
         && (
           (
             configId == 'schedule'
@@ -127,7 +208,8 @@ service cloud.firestore {
               'updatedAt'
             ])
           )
-        );
+        )
+        && isAdmin();
 
       allow delete: if false;
     }
@@ -139,13 +221,12 @@ service cloud.firestore {
 
       allow create: if isVerifiedUser()
         && isValidId(brandId)
-        && isAdmin()
         && isValidCatalogBrandConfig(incoming())
-        && incoming().brandId == brandId;
+        && incoming().brandId == brandId
+        && isAdmin();
 
       allow update: if isVerifiedUser()
         && isValidId(brandId)
-        && isAdmin()
         && isValidCatalogBrandConfig(incoming())
         && incoming().brandId == brandId
         && incoming().brandId == existing().brandId
@@ -156,12 +237,54 @@ service cloud.firestore {
           'productsJson',
           'updatedBy',
           'updatedAt'
-        ]);
+        ])
+        && isAdmin();
 
       allow delete: if isVerifiedUser() && isValidId(brandId) && isAdmin();
     }
 
-    // 6. Authorized Admin Registry (/admins/{adminId}) — strictly no client writes
+    // 6. Private Admin-Only Vault (/adminVault/{itemId}) — Strictly Zero Public / Customer Access
+    match /adminVault/{itemId} {
+      allow get: if isVerifiedUser() && isValidId(itemId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin() && request.query.limit <= 100;
+
+      allow create: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidAdminVaultItem(incoming())
+        && incoming().itemId == itemId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidId(itemId)
+        && isValidAdminVaultItem(incoming())
+        && incoming().itemId == itemId
+        && incoming().itemId == existing().itemId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category',
+          'title',
+          'customerName',
+          'customerContact',
+          'orderCode',
+          'amountVnd',
+          'txRef',
+          'itemsSummary',
+          'note',
+          'status',
+          'imageUrl',
+          'billDriveUrl',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isVerifiedUser() && isValidId(itemId) && isAdmin();
+    }
+
+    // 7. Authorized Admin Registry (/admins/{adminId}) — strictly no client writes
     match /admins/{adminId} {
       allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
       allow list: if false;

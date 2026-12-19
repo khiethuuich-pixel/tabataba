@@ -22,7 +22,19 @@ import {
   verifyPaymentProofToken,
   type ExtractedBillReceipt,
 } from './paymentProof.ts';
-import type { SavedBrandCatalog, StoreSchedule } from '../types/order.ts';
+import {
+  buildVaultItemFromVerifiedOrder,
+  deriveGasVaultKey,
+  parseAllowedGasUrl,
+  renderAdminAppsScript,
+  resolveConfinedFilePath,
+  sanitizeCloudVaultItem,
+  sanitizeCloudVaultItems,
+  sanitizeVaultCreateInput,
+  sanitizeVaultPatchInput,
+} from './vaultLogic.ts';
+import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS } from '../data/catalog.ts';
+import type { AdminVaultItem, SavedBrandCatalog, StoreSchedule } from '../types/order.ts';
 
 dotenv.config();
 
@@ -48,6 +60,8 @@ interface AuthedRequest extends Request {
 
 export interface CreateApiAppOptions {
   rootDir?: string;
+  defaultGasUrl?: string;
+  gasFetch?: typeof fetch;
 }
 
 function normalizeEnvValue(raw: string | undefined): string {
@@ -102,7 +116,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const standardJsonParser = express.json({ limit: '512kb' });
   const billUploadJsonParser = express.json({ limit: '6mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/payments/verify-bill' || req.path === '/api/orders/sync') {
+    if (
+      req.path === '/api/payments/verify-bill' ||
+      req.path === '/api/orders/sync' ||
+      req.path === '/api/admin/vault'
+    ) {
       billUploadJsonParser(req, res, next);
       return;
     }
@@ -112,14 +130,188 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const dataDir = resolveDataDir(options.rootDir);
   const adminCredFile = path.resolve(dataDir, 'admin-auth.json');
   const storeStateFile = path.resolve(dataDir, 'store-state.json');
+  const vaultFile = path.resolve(dataDir, 'admin-vault.json');
+  const vaultImagesDir = path.resolve(dataDir, 'vault-images');
   const sessionSecret = resolveSessionSecret();
+  const gasVaultKey = deriveGasVaultKey(sessionSecret);
+  const fetchImpl = options.gasFetch || fetch;
+  const fallbackGasUrl =
+    parseAllowedGasUrl(options.defaultGasUrl || normalizeEnvValue(process.env.GOOGLE_APPS_SCRIPT_URL)) ||
+    DEFAULT_SHOP_SETTINGS.gasUrl;
   const revokedTokens = new Set<string>();
   const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+  interface GasVaultCallResult {
+    ok: boolean;
+    supported: boolean;
+    unauthorized?: boolean;
+    json?: Record<string, unknown>;
+    message?: string;
+  }
+
+  async function callGasVault(
+    rawGasUrl: unknown,
+    action: string,
+    payload: Record<string, unknown> = {}
+  ): Promise<GasVaultCallResult> {
+    const allowedUrl = parseAllowedGasUrl(rawGasUrl, fallbackGasUrl);
+    if (!allowedUrl) {
+      return { ok: false, supported: false, message: 'Chưa cấu hình link Google Apps Script hợp lệ.' };
+    }
+    try {
+      const response = await fetchImpl(allowedUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action,
+          vault_key: gasVaultKey,
+          ...payload,
+        }),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+      if (!response.ok || !parsed) {
+        return {
+          ok: false,
+          supported: false,
+          message: 'Google Apps Script chưa phản hồi JSON hợp lệ.',
+        };
+      }
+      if (parsed.code === 'UNAUTHORIZED_VAULT_KEY') {
+        return {
+          ok: false,
+          supported: true,
+          unauthorized: true,
+          json: parsed,
+          message: String(
+            parsed.message ||
+              'Khóa bảo mật Kho Admin trong Apps Script chưa khớp. Hãy copy lại Mã Apps Script v4 trong tab Admin và bấm Deploy phiên bản mới.'
+          ),
+        };
+      }
+      const supported =
+        parsed.vault_supported === true ||
+        (typeof parsed.version === 'string' && parsed.version.includes('vault')) ||
+        (action === 'vault_get_image' && parsed.ok === true);
+      if (!supported) {
+        return {
+          ok: false,
+          supported: false,
+          json: parsed,
+          message:
+            'Google Apps Script đang ở bản v3 (chỉ hỗ trợ ảnh bill trên Sheet). Hãy cập nhật Mã Apps Script v4 để lưu vĩnh viễn Kho Admin không bị mất trên Vercel.',
+        };
+      }
+      if (parsed.ok === false) {
+        return {
+          ok: false,
+          supported: true,
+          json: parsed,
+          message: String(parsed.message || 'Thao tác Kho Admin trên Google Sheet thất bại.'),
+        };
+      }
+      return { ok: true, supported: true, json: parsed };
+    } catch {
+      return {
+        ok: false,
+        supported: false,
+        message: 'Không thể kết nối tới Google Apps Script lúc này.',
+      };
+    }
+  }
+
+  function mergeVaultLists(cloudItems: AdminVaultItem[], localItems: AdminVaultItem[]): AdminVaultItem[] {
+    const byId = new Map<string, AdminVaultItem>();
+    for (const item of localItems) {
+      byId.set(item.itemId, item);
+    }
+    for (const item of cloudItems) {
+      const local = byId.get(item.itemId);
+      if (!local || item.updatedAtMs >= local.updatedAtMs) {
+        byId.set(item.itemId, {
+          ...local,
+          ...item,
+          hasServerImage: Boolean(item.hasServerImage || local?.hasServerImage),
+          imageUrl: item.imageUrl || local?.imageUrl || '',
+          billDriveUrl: item.billDriveUrl || local?.billDriveUrl || '',
+        });
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  }
 
   function ensureDataDir() {
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     }
+  }
+
+  function ensureVaultImagesDir() {
+    ensureDataDir();
+    if (!fs.existsSync(vaultImagesDir)) {
+      fs.mkdirSync(vaultImagesDir, { recursive: true, mode: 0o700 });
+    }
+  }
+
+  interface StoredVaultEntry extends AdminVaultItem {
+    serverImageFile?: string;
+    serverImageMime?: string;
+  }
+
+  function readVaultEntries(): StoredVaultEntry[] {
+    try {
+      if (!fs.existsSync(vaultFile)) return [];
+      const parsed = JSON.parse(fs.readFileSync(vaultFile, 'utf8'));
+      return Array.isArray(parsed) ? (parsed as StoredVaultEntry[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeVaultEntries(entries: StoredVaultEntry[]) {
+    ensureDataDir();
+    const tmpFile = `${vaultFile}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(entries.slice(0, 300), null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    fs.renameSync(tmpFile, vaultFile);
+  }
+
+  function saveVaultImageFile(itemId: string, ext: string, base64: string): string | null {
+    ensureVaultImagesDir();
+    const fileName = `${itemId}.${ext}`;
+    const targetPath = resolveConfinedFilePath(vaultImagesDir, fileName);
+    if (!targetPath) return null;
+    fs.writeFileSync(targetPath, Buffer.from(base64, 'base64'), { mode: 0o600 });
+    return fileName;
+  }
+
+  function removeVaultImageFile(fileName?: string) {
+    if (!fileName) return;
+    const targetPath = resolveConfinedFilePath(vaultImagesDir, fileName);
+    if (!targetPath) return;
+    try {
+      if (fs.existsSync(targetPath)) {
+        fs.unlinkSync(targetPath);
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
+  function toPublicAdminVaultItem(entry: StoredVaultEntry): AdminVaultItem {
+    const { serverImageFile: _f, serverImageMime: _m, ...rest } = entry;
+    return {
+      ...rest,
+      hasServerImage: Boolean(entry.serverImageFile),
+    };
   }
 
   function readClaimedAdmin(): StoredAdminCredential | null {
@@ -270,6 +462,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         ? (req.body.billImage as Record<string, unknown>)
         : null;
     let validatedBillBase64 = '';
+    let validatedBillThumbBase64 = '';
     let validatedBillMime = '';
     if (rawBillImage && typeof rawBillImage.base64 === 'string' && rawBillImage.base64.trim()) {
       const candidateBase64 = rawBillImage.base64.trim();
@@ -289,6 +482,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       }
       validatedBillBase64 = candidateBase64;
       validatedBillMime = normalizedMime;
+
+      if (typeof rawBillImage.thumbnailBase64 === 'string' && rawBillImage.thumbnailBase64.trim()) {
+        const candidateThumb = rawBillImage.thumbnailBase64.trim();
+        if (candidateThumb.length <= 250_000 && /^[A-Za-z0-9+/=]+$/.test(candidateThumb)) {
+          validatedBillThumbBase64 = candidateThumb;
+        }
+      }
     }
 
     const proofCheck = verifyPaymentProofToken(
@@ -337,6 +537,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       ...(validatedBillBase64
         ? {
             bill_image_base64: validatedBillBase64,
+            ...(validatedBillThumbBase64 ? { bill_thumbnail_base64: validatedBillThumbBase64 } : {}),
             bill_image_mime: validatedBillMime,
             bill_file_name: `${safeOrderCodeFile}.${safeFileExt}`,
           }
@@ -385,10 +586,51 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         return;
       }
 
+      const syncedBillUrl = typeof json.bill_url === 'string' ? json.bill_url : '';
+
+      // Automatically archive verified customer order & bill image into Admin-only private vault
+      try {
+        const existingEntries = readVaultEntries();
+        const duplicateIdx = orderCode
+          ? existingEntries.findIndex(
+              (entry) => entry.orderCode && entry.orderCode.toUpperCase() === orderCode.toUpperCase()
+            )
+          : -1;
+        if (duplicateIdx === -1) {
+          const draftVaultItem = buildVaultItemFromVerifiedOrder({
+            orderCode,
+            customerName: typeof orderPayload.customer_name === 'string' ? orderPayload.customer_name : '',
+            customerContact:
+              typeof orderPayload.customer_contact === 'string' ? orderPayload.customer_contact : '',
+            customerNote: typeof orderPayload.customer_note === 'string' ? orderPayload.customer_note : '',
+            verifiedAmount: proofCheck.payload.verifiedAmount,
+            txRef: proofCheck.payload.txRef || String(orderPayload.tx_ref || ''),
+            rows,
+            billDriveUrl: syncedBillUrl,
+            hasServerImage: Boolean(validatedBillBase64),
+          });
+          let savedFileName: string | undefined;
+          if (validatedBillBase64) {
+            const storedName = saveVaultImageFile(draftVaultItem.itemId, safeFileExt, validatedBillBase64);
+            if (storedName) savedFileName = storedName;
+          }
+          const entry: StoredVaultEntry = {
+            ...draftVaultItem,
+            hasServerImage: Boolean(savedFileName),
+            ...(savedFileName
+              ? { serverImageFile: savedFileName, serverImageMime: validatedBillMime || 'image/jpeg' }
+              : {}),
+          };
+          writeVaultEntries([entry, ...existingEntries]);
+        }
+      } catch {
+        // Never fail a synced customer order if local archive write encounters an error
+      }
+
       res.json({
         ok: true,
         rows_written: typeof json.rows_written === 'number' ? json.rows_written : rows.length,
-        bill_url: typeof json.bill_url === 'string' ? json.bill_url : '',
+        bill_url: syncedBillUrl,
         message: String(
           json.message ||
             `Đã ghi ${rows.length} dòng đơn hàng vào tab "${String(orderPayload.sheet_tab || 'Ăn Khoai Môn')}" trên Google Sheet.`
@@ -398,6 +640,102 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       res.status(502).json({
         ok: false,
         message: 'Không thể kết nối từ máy chủ tới Google Apps Script lúc này. Vui lòng thử lại sau vài giây.',
+      });
+    }
+  });
+
+  // ==================== CHECK LIVE GOOGLE APPS SCRIPT VERSION ====================
+  app.post('/api/orders/check-gas', async (req, res) => {
+    const rawGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl.trim() : '';
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawGasUrl);
+    } catch {
+      res.status(400).json({ ok: false, billImageSupported: false, message: 'Link Google Apps Script không hợp lệ.' });
+      return;
+    }
+
+    if (
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname !== 'script.google.com' ||
+      !parsedUrl.pathname.startsWith('/macros/s/') ||
+      !parsedUrl.pathname.endsWith('/exec')
+    ) {
+      res.status(400).json({
+        ok: false,
+        billImageSupported: false,
+        message: 'Link phải có dạng https://script.google.com/macros/s/.../exec',
+      });
+      return;
+    }
+
+    try {
+      const gasRes = await fetch(parsedUrl.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+      });
+      const rawText = await gasRes.text();
+      let json: Record<string, unknown> | null = null;
+      try {
+        json = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        json = null;
+      }
+
+      if (!gasRes.ok || !json) {
+        res.json({
+          ok: false,
+          billImageSupported: false,
+          message:
+            'Google Apps Script chưa trả về dữ liệu JSON hợp lệ. Hãy kiểm tra mục "Who has access" đang chọn "Anyone" rồi bấm Deploy lại.',
+        });
+        return;
+      }
+
+      const billImageSupported = json.bill_image_supported === true;
+      const vaultSupported = json.vault_supported === true;
+      const version = typeof json.version === 'string' ? json.version : '';
+
+      if (billImageSupported && vaultSupported) {
+        res.json({
+          ok: true,
+          billImageSupported: true,
+          vaultSupported: true,
+          version,
+          message:
+            'Đã kết nối chuẩn bản v4 mới nhất! Ảnh bill tự hiện ở cột N + Kho lưu trữ Admin đồng bộ vĩnh viễn trên Google Sheet & Drive (không bao giờ mất khi deploy lại).',
+        });
+        return;
+      }
+
+      if (billImageSupported) {
+        res.json({
+          ok: true,
+          billImageSupported: true,
+          vaultSupported: false,
+          version,
+          message:
+            'Đã có ảnh bill ở cột N (bản v3), nhưng chưa bật lưu vĩnh viễn Kho Admin! Hãy copy Mã Apps Script v4 ở tab "Mã Apps Script" và bấm Deploy → New version để Kho Admin không bị mất dữ liệu trên Vercel.',
+        });
+        return;
+      }
+
+      const remoteHint = typeof json.message === 'string' ? ` (Phản hồi hiện tại: "${json.message}")` : '';
+      res.json({
+        ok: true,
+        billImageSupported: false,
+        vaultSupported: false,
+        version: version || 'legacy',
+        message:
+          'Link Apps Script hiện tại đang chạy BẢN CŨ nên chưa có cột Hình Bill CK và Kho Admin!' +
+          remoteHint +
+          ' Hãy copy toàn bộ mã ở tab "Mã Apps Script", dán đè vào Apps Script rồi bấm Deploy → Manage deployments → Edit (bút chì) → Version: New version → Deploy.',
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        billImageSupported: false,
+        message: 'Không thể kiểm tra link Apps Script lúc này. Vui lòng thử lại sau vài giây.',
       });
     }
   });
@@ -758,6 +1096,286 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       brandLibrary: nextLibrary,
     });
     res.json({ brands: nextLibrary });
+  });
+
+  // ==================== PERSONALIZED ADMIN APPS SCRIPT v4 ====================
+  app.get('/api/admin/gas-script', requireAdminAuth, (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+      version: 'v4-bill-image-vault',
+      script: renderAdminAppsScript(BURI_APPS_SCRIPT_CODE, gasVaultKey),
+    });
+  });
+
+  // ==================== STRICTLY ADMIN-ONLY PRIVATE VAULT (IMAGES & INFO) ====================
+  app.get('/api/admin/vault', requireAdminAuth, async (req, res) => {
+    const localItems = readVaultEntries().map(toPublicAdminVaultItem);
+    const requestedGasUrl = typeof req.query.gasUrl === 'string' ? req.query.gasUrl : '';
+    const cloud = await callGasVault(requestedGasUrl, 'vault_list', {});
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (cloud.ok && cloud.json) {
+      const cloudItems = sanitizeCloudVaultItems(cloud.json.items);
+      res.json({
+        items: mergeVaultLists(cloudItems, localItems),
+        storageMode: 'google_cloud',
+        cloudMessage: 'Đã đồng bộ vĩnh viễn trên Google Sheet (tab KhoAdmin) & Google Drive.',
+      });
+      return;
+    }
+
+    if (cloud.unauthorized) {
+      res.json({
+        items: localItems,
+        storageMode: 'key_mismatch',
+        cloudMessage: cloud.message,
+      });
+      return;
+    }
+
+    res.json({
+      items: localItems,
+      storageMode: 'local_fallback',
+      cloudMessage:
+        cloud.message ||
+        'Đang lưu tạm trên máy chủ — cập nhật Mã Apps Script v4 để lưu vĩnh viễn trên Google Sheet + Drive.',
+    });
+  });
+
+  app.get('/api/admin/vault/:itemId/image', requireAdminAuth, async (req, res) => {
+    const itemId = String(req.params.itemId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(itemId)) {
+      res.status(400).json({ error: 'Mã mục lưu trữ không hợp lệ.' });
+      return;
+    }
+
+    // 1. Fast path: local cached image on disk
+    const entries = readVaultEntries();
+    const found = entries.find((entry) => entry.itemId === itemId);
+    if (found?.serverImageFile) {
+      const targetPath = resolveConfinedFilePath(vaultImagesDir, found.serverImageFile);
+      if (targetPath && fs.existsSync(targetPath)) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', found.serverImageMime || 'image/jpeg');
+        res.sendFile(targetPath);
+        return;
+      }
+    }
+
+    // 2. Permanent cloud path: fetch private image bytes via keyed Apps Script v4
+    const requestedGasUrl = typeof req.query.gasUrl === 'string' ? req.query.gasUrl : '';
+    const cloudImg = await callGasVault(requestedGasUrl, 'vault_get_image', { itemId });
+    if (
+      cloudImg.ok &&
+      cloudImg.json &&
+      typeof cloudImg.json.base64 === 'string' &&
+      /^[A-Za-z0-9+/=]+$/.test(cloudImg.json.base64)
+    ) {
+      const rawMime = typeof cloudImg.json.mimeType === 'string' ? cloudImg.json.mimeType.toLowerCase() : 'image/jpeg';
+      const safeMime =
+        rawMime === 'image/png' || rawMime === 'image/webp' || rawMime === 'image/jpeg' ? rawMime : 'image/jpeg';
+      const buf = Buffer.from(cloudImg.json.base64, 'base64');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Type', safeMime);
+      res.send(buf);
+      return;
+    }
+
+    res.status(404).json({ error: 'Không tìm thấy ảnh lưu trữ.' });
+  });
+
+  app.post('/api/admin/vault', requireAdminAuth, async (req: AuthedRequest, res) => {
+    const result = sanitizeVaultCreateInput(req.body, req.adminUsername || 'admin');
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+
+    let savedFileName: string | undefined;
+    if (result.upload) {
+      const storedName = saveVaultImageFile(result.item.itemId, result.upload.ext, result.upload.base64);
+      if (storedName) savedFileName = storedName;
+    }
+
+    const requestedGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl : '';
+    const cloud = await callGasVault(requestedGasUrl, 'vault_create', {
+      item: result.item,
+      ...(result.upload
+        ? {
+            image_base64: result.upload.base64,
+            image_mime: result.upload.mimeType,
+          }
+        : {}),
+    });
+
+    const cloudCreated = cloud.ok && cloud.json ? sanitizeCloudVaultItem(cloud.json.item) : null;
+    const finalItem: AdminVaultItem = cloudCreated
+      ? {
+          ...result.item,
+          ...cloudCreated,
+          hasServerImage: Boolean(cloudCreated.hasServerImage || savedFileName),
+        }
+      : {
+          ...result.item,
+          hasServerImage: Boolean(savedFileName),
+        };
+
+    const entry: StoredVaultEntry = {
+      ...finalItem,
+      ...(savedFileName
+        ? { serverImageFile: savedFileName, serverImageMime: result.upload?.mimeType || 'image/jpeg' }
+        : {}),
+    };
+    const entries = readVaultEntries().filter((existing) => existing.itemId !== entry.itemId);
+    const nextEntries = [entry, ...entries];
+    writeVaultEntries(nextEntries);
+
+    const localPublic = nextEntries.map(toPublicAdminVaultItem);
+    const mergedItems =
+      cloud.ok && cloud.json
+        ? mergeVaultLists(sanitizeCloudVaultItems(cloud.json.items), localPublic)
+        : localPublic;
+
+    res.status(201).json({
+      item: toPublicAdminVaultItem(entry),
+      items: mergedItems,
+      storageMode: cloud.ok ? 'google_cloud' : cloud.unauthorized ? 'key_mismatch' : 'local_fallback',
+      cloudMessage: cloud.ok
+        ? 'Đã lưu vĩnh viễn vào Google Sheet & Google Drive.'
+        : cloud.message || 'Đã lưu trên máy chủ cục bộ.',
+    });
+  });
+
+  app.patch('/api/admin/vault/:itemId', requireAdminAuth, async (req: AuthedRequest, res) => {
+    const itemId = String(req.params.itemId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(itemId)) {
+      res.status(400).json({ error: 'Mã mục lưu trữ không hợp lệ.' });
+      return;
+    }
+
+    const entries = readVaultEntries();
+    const targetIdx = entries.findIndex((entry) => entry.itemId === itemId);
+    const requestedGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl : '';
+
+    // Build sanitized patch payload even when item only exists in Google Cloud (e.g. after Vercel cold start)
+    const baseExisting: AdminVaultItem =
+      targetIdx !== -1
+        ? entries[targetIdx]
+        : {
+            itemId,
+            category: 'admin_note',
+            title: typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim() : itemId,
+            customerName: '',
+            customerContact: '',
+            orderCode: '',
+            amountVnd: 0,
+            txRef: '',
+            itemsSummary: '',
+            note: '',
+            status: 'verified',
+            imageUrl: '',
+            billDriveUrl: '',
+            hasServerImage: false,
+            createdAtMs: Date.now(),
+            updatedAtMs: Date.now(),
+            createdBy: req.adminUsername || 'admin',
+            updatedBy: req.adminUsername || 'admin',
+          };
+
+    const patched = sanitizeVaultPatchInput(req.body, baseExisting, req.adminUsername || 'admin');
+    if (!patched.ok) {
+      res.status(400).json({ error: patched.error });
+      return;
+    }
+
+    // Only transmit fields explicitly provided in req.body for cloud-only items so we don't overwrite other columns
+    const cloudPatchFields: Record<string, unknown> = {
+      updatedAtMs: patched.item.updatedAtMs,
+    };
+    const rawBody = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    if (rawBody.title !== undefined) cloudPatchFields.title = patched.item.title;
+    if (rawBody.category !== undefined) cloudPatchFields.category = patched.item.category;
+    if (rawBody.status !== undefined) cloudPatchFields.status = patched.item.status;
+    if (rawBody.customerName !== undefined) cloudPatchFields.customerName = patched.item.customerName;
+    if (rawBody.customerContact !== undefined) cloudPatchFields.customerContact = patched.item.customerContact;
+    if (rawBody.orderCode !== undefined) cloudPatchFields.orderCode = patched.item.orderCode;
+    if (rawBody.amountVnd !== undefined) cloudPatchFields.amountVnd = patched.item.amountVnd;
+    if (rawBody.txRef !== undefined) cloudPatchFields.txRef = patched.item.txRef;
+    if (rawBody.itemsSummary !== undefined) cloudPatchFields.itemsSummary = patched.item.itemsSummary;
+    if (rawBody.note !== undefined) cloudPatchFields.note = patched.item.note;
+
+    const cloud = await callGasVault(requestedGasUrl, 'vault_update', {
+      itemId,
+      item: cloudPatchFields,
+    });
+
+    if (targetIdx === -1 && !cloud.ok) {
+      res.status(404).json({ error: 'Không tìm thấy mục cần cập nhật.' });
+      return;
+    }
+
+    let nextEntries = [...entries];
+    let responseItem: AdminVaultItem = patched.item;
+    const cloudUpdated = cloud.ok && cloud.json ? sanitizeCloudVaultItem(cloud.json.item) : null;
+
+    if (targetIdx !== -1) {
+      const existing = entries[targetIdx];
+      const updatedEntry: StoredVaultEntry = {
+        ...patched.item,
+        ...(cloudUpdated ? cloudUpdated : {}),
+        serverImageFile: existing.serverImageFile,
+        serverImageMime: existing.serverImageMime,
+        hasServerImage: Boolean(existing.serverImageFile || cloudUpdated?.hasServerImage),
+      };
+      nextEntries[targetIdx] = updatedEntry;
+      writeVaultEntries(nextEntries);
+      responseItem = toPublicAdminVaultItem(updatedEntry);
+    } else if (cloudUpdated) {
+      responseItem = cloudUpdated;
+    }
+
+    const localPublic = nextEntries.map(toPublicAdminVaultItem);
+    const mergedItems =
+      cloud.ok && cloud.json
+        ? mergeVaultLists(sanitizeCloudVaultItems(cloud.json.items), localPublic)
+        : localPublic;
+
+    res.json({
+      item: responseItem,
+      items: mergedItems,
+      storageMode: cloud.ok ? 'google_cloud' : cloud.unauthorized ? 'key_mismatch' : 'local_fallback',
+    });
+  });
+
+  app.delete('/api/admin/vault/:itemId', requireAdminAuth, async (req, res) => {
+    const itemId = String(req.params.itemId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(itemId)) {
+      res.status(400).json({ error: 'Mã mục lưu trữ không hợp lệ.' });
+      return;
+    }
+    const requestedGasUrl = typeof req.query.gasUrl === 'string' ? req.query.gasUrl : '';
+    const cloud = await callGasVault(requestedGasUrl, 'vault_delete', { itemId });
+
+    const entries = readVaultEntries();
+    const target = entries.find((entry) => entry.itemId === itemId);
+    if (target?.serverImageFile) {
+      removeVaultImageFile(target.serverImageFile);
+    }
+    const nextEntries = entries.filter((entry) => entry.itemId !== itemId);
+    writeVaultEntries(nextEntries);
+
+    const localPublic = nextEntries.map(toPublicAdminVaultItem);
+    const mergedItems =
+      cloud.ok && cloud.json
+        ? mergeVaultLists(sanitizeCloudVaultItems(cloud.json.items), localPublic)
+        : localPublic;
+
+    res.json({
+      items: mergedItems,
+      storageMode: cloud.ok ? 'google_cloud' : cloud.unauthorized ? 'key_mismatch' : 'local_fallback',
+    });
   });
 
   return app;

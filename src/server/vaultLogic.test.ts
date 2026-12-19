@@ -1,0 +1,463 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createApiApp } from './createApiApp.ts';
+import {
+  buildDriveThumbnailUrl,
+  buildVaultItemFromVerifiedOrder,
+  deriveGasVaultKey,
+  extractGoogleDriveFileId,
+  parseAllowedGasUrl,
+  renderAdminAppsScript,
+  resolveConfinedFilePath,
+  sanitizeOptionalHttpsUrl,
+  sanitizeVaultCreateInput,
+  sanitizeVaultPatchInput,
+} from './vaultLogic.ts';
+
+test('extractGoogleDriveFileId and buildDriveThumbnailUrl parse valid Google Drive links safely', () => {
+  const driveUrl = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view';
+  assert.equal(extractGoogleDriveFileId(driveUrl), '1AbCdEfGhIjKlMnOpQrStUvWxYz');
+  assert.equal(
+    buildDriveThumbnailUrl(driveUrl),
+    'https://drive.google.com/thumbnail?sz=w800&id=1AbCdEfGhIjKlMnOpQrStUvWxYz'
+  );
+  assert.equal(sanitizeOptionalHttpsUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeOptionalHttpsUrl('data:image/png;base64,AAAA'), '');
+  assert.equal(sanitizeOptionalHttpsUrl('http://insecure.example.com/a.jpg'), '');
+});
+
+test('parseAllowedGasUrl strictly enforces script.google.com /macros/s/.../exec allowlist', () => {
+  assert.equal(parseAllowedGasUrl('http://127.0.0.1:3000/macros/s/abc/exec'), null);
+  assert.equal(parseAllowedGasUrl('https://169.254.169.254/latest/meta-data/'), null);
+  assert.equal(parseAllowedGasUrl('https://evil.example.com/macros/s/abc/exec'), null);
+  assert.equal(parseAllowedGasUrl('https://script.google.com/macros/s/abc/dev'), null);
+  const ok = parseAllowedGasUrl('https://script.google.com/macros/s/AKfycbTest123/exec');
+  assert.equal(ok, 'https://script.google.com/macros/s/AKfycbTest123/exec');
+
+  const key = deriveGasVaultKey(Buffer.from('test-secret-bytes'));
+  assert.match(key, /^[a-f0-9]{40}$/);
+  const rendered = renderAdminAppsScript("var ADMIN_VAULT_KEY = '__ADMIN_VAULT_KEY__';", key);
+  assert.equal(rendered.includes('__ADMIN_VAULT_KEY__'), false);
+  assert.equal(rendered.includes(key), true);
+});
+
+test('resolveConfinedFilePath blocks path traversal and invalid extensions', () => {
+  const base = path.resolve('/tmp/buri-vault-images');
+  assert.equal(resolveConfinedFilePath(base, '../secret.jpg'), null);
+  assert.equal(resolveConfinedFilePath(base, 'a/b.jpg'), null);
+  assert.equal(resolveConfinedFilePath(base, 'bill_123.exe'), null);
+  const ok = resolveConfinedFilePath(base, 'bill_123.jpg');
+  assert.ok(ok && ok.startsWith(base + path.sep));
+});
+
+test('sanitizeVaultCreateInput rejects empty title and invalid image mime, accepts valid payload', () => {
+  const badTitle = sanitizeVaultCreateInput({ title: '   ' }, 'immdin');
+  assert.equal(badTitle.ok, false);
+
+  const badMime = sanitizeVaultCreateInput(
+    { title: 'Bill test', imageBase64: 'AAAA', imageMimeType: 'image/svg+xml' },
+    'immdin'
+  );
+  assert.equal(badMime.ok, false);
+
+  const good = sanitizeVaultCreateInput(
+    {
+      title: 'Hóa đơn nhập hãng Khoai Môn',
+      category: 'supplier_doc',
+      customerName: 'Chủ shop',
+      customerContact: '0912345678',
+      amountVnd: 1500000,
+      note: 'Đã chuyển tiền cọc hãng đợt 2',
+      status: 'ordered',
+      imageBase64: Buffer.from('fakejpg').toString('base64'),
+      imageMimeType: 'image/jpeg',
+    },
+    'immdin'
+  );
+  assert.equal(good.ok, true);
+  if (good.ok) {
+    assert.equal(good.item.category, 'supplier_doc');
+    assert.equal(good.item.status, 'ordered');
+    assert.equal(good.item.hasServerImage, true);
+    assert.equal(good.upload?.ext, 'jpg');
+
+    const patched = sanitizeVaultPatchInput({ status: 'delivered', note: 'Đã nhận đủ hàng' }, good.item, 'immdin');
+    assert.equal(patched.ok, true);
+    if (patched.ok) {
+      assert.equal(patched.item.status, 'delivered');
+      assert.equal(patched.item.note, 'Đã nhận đủ hàng');
+      assert.equal(patched.item.itemId, good.item.itemId);
+    }
+  }
+});
+
+test('buildVaultItemFromVerifiedOrder builds structured private order archive item', () => {
+  const item = buildVaultItemFromVerifiedOrder({
+    orderCode: 'BT1912-6MLM6UEY',
+    customerName: 'Minh Anh',
+    customerContact: '0912345678',
+    customerNote: 'Giao giờ hành chính',
+    verifiedAmount: 217000,
+    txRef: 'FT261201',
+    rows: [
+      ['Minh Anh (0912345678)', 'MẪU 04 - Bánh gạo nhỏ', 'Phô mai sữa dừa', 1, '91.000'],
+      ['', 'MẪU 02 - Toast phô mai dừa', 'Phô mai sữa dừa', 1, '126.000'],
+    ],
+    billDriveUrl: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view',
+    hasServerImage: true,
+  });
+
+  assert.equal(item.category, 'order_bill');
+  assert.equal(item.orderCode, 'BT1912-6MLM6UEY');
+  assert.equal(item.amountVnd, 217000);
+  assert.ok(item.itemsSummary.includes('MẪU 04 - Bánh gạo nhỏ'));
+  assert.ok(item.itemsSummary.includes('MẪU 02 - Toast phô mai dừa'));
+  assert.equal(
+    item.imageUrl,
+    'https://drive.google.com/thumbnail?sz=w800&id=1AbCdEfGhIjKlMnOpQrStUvWxYz'
+  );
+});
+
+test('Admin Vault API strictly enforces Admin Bearer auth, serves private images, and never leaks publicly', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-vault-test-'));
+  const prevAdminUser = process.env.ADMIN_USERNAME;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+
+  // Mock legacy v3 GAS so this test stays fast, hermetic, and validates local fallback
+  const legacyGasFetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ ok: false, message: 'Chưa hỗ trợ vault v4' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  const app = createApiApp({
+    rootDir: tmpDir,
+    defaultGasUrl: 'https://script.google.com/macros/s/LEGACY_TEST/exec',
+    gasFetch: legacyGasFetch,
+  });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Unauthenticated requests must be rejected with 401
+    assert.equal((await fetch(`${baseUrl}/api/admin/vault`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/admin/gas-script`)).status, 401);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/vault`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'Unauthorized item' }),
+        })
+      ).status,
+      401
+    );
+
+    // 2. Claim temporary Admin in isolated tmpDir
+    const claimRes = await fetch(`${baseUrl}/api/admin/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'vaultadmin', password: 'StrongTestPassword123!' }),
+    });
+    assert.equal(claimRes.status, 201);
+    const claimJson = (await claimRes.json()) as { token?: string };
+    assert.ok(claimJson.token);
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${claimJson.token}`,
+    };
+
+    // 2b. Authenticated Admin gets personalized v4 Apps Script (with placeholder replaced)
+    const scriptRes = await fetch(`${baseUrl}/api/admin/gas-script`, {
+      headers: { Authorization: `Bearer ${claimJson.token}` },
+    });
+    assert.equal(scriptRes.status, 200);
+    const scriptJson = (await scriptRes.json()) as { script: string; version: string };
+    assert.equal(scriptJson.version, 'v4-bill-image-vault');
+    assert.equal(scriptJson.script.includes('__ADMIN_VAULT_KEY__'), false);
+
+    // 3. Create private vault item with uploaded JPEG image
+    const sampleJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+    const createRes = await fetch(`${baseUrl}/api/admin/vault`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        title: 'Bill khách bí mật',
+        category: 'order_bill',
+        customerName: 'Lan Chi',
+        customerContact: '0988777666',
+        amountVnd: 325000,
+        note: 'Ghi chú nội bộ chỉ admin thấy',
+        imageBase64: sampleJpeg.toString('base64'),
+        imageMimeType: 'image/jpeg',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as { item: { itemId: string; hasServerImage: boolean } };
+    assert.ok(created.item.itemId);
+    assert.equal(created.item.hasServerImage, true);
+
+    const listRes = await fetch(`${baseUrl}/api/admin/vault`, {
+      headers: { Authorization: `Bearer ${claimJson.token}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listed = (await listRes.json()) as { items: Array<{ itemId: string }>; storageMode: string };
+    assert.equal(listed.items.length, 1);
+    assert.equal(listed.items[0].itemId, created.item.itemId);
+    assert.equal(listed.storageMode, 'local_fallback');
+
+    // 4. Public /api/store/state must NOT expose any vault info
+    const publicStateRes = await fetch(`${baseUrl}/api/store/state`);
+    assert.equal(publicStateRes.status, 200);
+    const publicStateText = await publicStateRes.text();
+    assert.equal(publicStateText.includes('Lan Chi'), false);
+    assert.equal(publicStateText.includes('0988777666'), false);
+    assert.equal(publicStateText.includes('Bill khách bí mật'), false);
+
+    // 5. Image endpoint must return 401 without Bearer token and 200 with safe headers with Bearer token
+    assert.equal((await fetch(`${baseUrl}/api/admin/vault/${created.item.itemId}/image`)).status, 401);
+
+    const authImg = await fetch(`${baseUrl}/api/admin/vault/${created.item.itemId}/image`, {
+      headers: { Authorization: `Bearer ${claimJson.token}` },
+    });
+    assert.equal(authImg.status, 200);
+    assert.equal(authImg.headers.get('content-type'), 'image/jpeg');
+    assert.equal(authImg.headers.get('x-content-type-options'), 'nosniff');
+    assert.ok((authImg.headers.get('cache-control') || '').includes('no-store'));
+    assert.deepEqual(Buffer.from(await authImg.arrayBuffer()), sampleJpeg);
+
+    // 6. Patch status & note
+    const patchRes = await fetch(`${baseUrl}/api/admin/vault/${created.item.itemId}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ status: 'delivered', note: 'Đã giao xong cho khách' }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = (await patchRes.json()) as { item: { status: string; note: string } };
+    assert.equal(patched.item.status, 'delivered');
+    assert.equal(patched.item.note, 'Đã giao xong cho khách');
+
+    // 7. Delete item & verify image file is removed
+    const delRes = await fetch(`${baseUrl}/api/admin/vault/${created.item.itemId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${claimJson.token}` },
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/admin/vault/${created.item.itemId}/image`, {
+          headers: { Authorization: `Bearer ${claimJson.token}` },
+        })
+      ).status,
+      404
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevAdminUser !== undefined) process.env.ADMIN_USERNAME = prevAdminUser;
+    if (prevAdminPass !== undefined) process.env.ADMIN_PASSWORD = prevAdminPass;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Admin Vault permanently persists items and private images via GAS v4 across Vercel cold starts', async () => {
+  const tmpDir1 = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-cold1-'));
+  const tmpDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-cold2-'));
+  const prevAdminUser = process.env.ADMIN_USERNAME;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_USERNAME = 'cloudadmin';
+  process.env.ADMIN_PASSWORD = 'CloudTestPassword999!';
+
+  // In-memory simulation of Google Sheet (KhoAdmin) + Private Google Drive
+  const cloudRows: Array<Record<string, unknown>> = [];
+  const cloudImages = new Map<string, { mimeType: string; base64: string }>();
+  let expectedVaultKey = '';
+
+  const mockGasV4Fetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+    if (!expectedVaultKey || body.vault_key !== expectedVaultKey) {
+      return new Response(JSON.stringify({ ok: false, code: 'UNAUTHORIZED_VAULT_KEY' }), { status: 200 });
+    }
+    const action = String(body.action || '');
+    if (action === 'vault_list') {
+      return new Response(
+        JSON.stringify({ ok: true, version: 'v4-bill-image-vault', vault_supported: true, items: cloudRows }),
+        { status: 200 }
+      );
+    }
+    if (action === 'vault_create') {
+      const item: Record<string, unknown> = {
+        ...(body.item as Record<string, unknown>),
+        hasServerImage: Boolean(body.image_base64),
+      };
+      if (typeof body.image_base64 === 'string' && body.image_base64) {
+        cloudImages.set(String(item.itemId), {
+          mimeType: String(body.image_mime || 'image/jpeg'),
+          base64: body.image_base64,
+        });
+      }
+      cloudRows.unshift(item);
+      return new Response(
+        JSON.stringify({ ok: true, version: 'v4-bill-image-vault', vault_supported: true, item, items: cloudRows }),
+        { status: 200 }
+      );
+    }
+    if (action === 'vault_update') {
+      const idx = cloudRows.findIndex((r) => r.itemId === body.itemId);
+      if (idx === -1) return new Response(JSON.stringify({ ok: false }), { status: 200 });
+      cloudRows[idx] = { ...cloudRows[idx], ...(body.item as Record<string, unknown>) };
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: 'v4-bill-image-vault',
+          vault_supported: true,
+          item: cloudRows[idx],
+          items: cloudRows,
+        }),
+        { status: 200 }
+      );
+    }
+    if (action === 'vault_delete') {
+      const idx = cloudRows.findIndex((r) => r.itemId === body.itemId);
+      if (idx !== -1) cloudRows.splice(idx, 1);
+      cloudImages.delete(String(body.itemId));
+      return new Response(
+        JSON.stringify({ ok: true, version: 'v4-bill-image-vault', vault_supported: true, items: cloudRows }),
+        { status: 200 }
+      );
+    }
+    if (action === 'vault_get_image') {
+      const img = cloudImages.get(String(body.itemId));
+      if (!img) return new Response(JSON.stringify({ ok: false }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, ...img }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: false }), { status: 200 });
+  };
+
+  const app1 = createApiApp({
+    rootDir: tmpDir1,
+    defaultGasUrl: 'https://script.google.com/macros/s/CLOUD_V4_TEST/exec',
+    gasFetch: mockGasV4Fetch,
+  });
+  const server1 = http.createServer(app1);
+  await new Promise<void>((resolve) => server1.listen(0, '127.0.0.1', resolve));
+  const url1 = `http://127.0.0.1:${(server1.address() as AddressInfo).port}`;
+
+  let server2: http.Server | null = null;
+  try {
+    // Login on Server 1 and extract personalized vault key (simulating user pasting v4 Apps Script)
+    const login1 = await fetch(`${url1}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'cloudadmin', password: 'CloudTestPassword999!' }),
+    });
+    assert.equal(login1.status, 200);
+    const { token: token1 } = (await login1.json()) as { token: string };
+
+    const scriptRes = await fetch(`${url1}/api/admin/gas-script`, {
+      headers: { Authorization: `Bearer ${token1}` },
+    });
+    const { script } = (await scriptRes.json()) as { script: string };
+    const keyMatch = script.match(/ADMIN_VAULT_KEY = '([a-f0-9]{40})'/);
+    assert.ok(keyMatch, 'Expected personalized 40-char hex vault key in Admin Apps Script v4');
+    expectedVaultKey = keyMatch[1];
+
+    // Create item + private image on Server 1
+    const sampleJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+    const createRes = await fetch(`${url1}/api/admin/vault`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+      body: JSON.stringify({
+        title: 'Đơn khách lưu vĩnh viễn',
+        category: 'order_bill',
+        customerName: 'Thu Hà',
+        customerContact: '0909111222',
+        amountVnd: 450000,
+        imageBase64: sampleJpeg.toString('base64'),
+        imageMimeType: 'image/jpeg',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const createdJson = (await createRes.json()) as { item: { itemId: string }; storageMode: string };
+    assert.equal(createdJson.storageMode, 'google_cloud');
+    const savedId = createdJson.item.itemId;
+
+    // Simulate Vercel cold start: shut down Server 1, wipe tmpDir1, boot fresh Server 2 on empty tmpDir2!
+    await new Promise<void>((resolve) => server1.close(() => resolve()));
+    fs.rmSync(tmpDir1, { recursive: true, force: true });
+
+    const app2 = createApiApp({
+      rootDir: tmpDir2,
+      defaultGasUrl: 'https://script.google.com/macros/s/CLOUD_V4_TEST/exec',
+      gasFetch: mockGasV4Fetch,
+    });
+    server2 = http.createServer(app2);
+    await new Promise<void>((resolve) => server2!.listen(0, '127.0.0.1', resolve));
+    const url2 = `http://127.0.0.1:${(server2.address() as AddressInfo).port}`;
+
+    // Existing Bearer token STILL works across cold start, AND Vault loads 100% of data + private image from cloud!
+    const list2 = await fetch(`${url2}/api/admin/vault`, {
+      headers: { Authorization: `Bearer ${token1}` },
+    });
+    assert.equal(list2.status, 200);
+    const list2Json = (await list2.json()) as {
+      storageMode: string;
+      items: Array<{ itemId: string; customerName: string; hasServerImage: boolean }>;
+    };
+    assert.equal(list2Json.storageMode, 'google_cloud');
+    assert.equal(list2Json.items.length, 1);
+    assert.equal(list2Json.items[0].itemId, savedId);
+    assert.equal(list2Json.items[0].customerName, 'Thu Hà');
+    assert.equal(list2Json.items[0].hasServerImage, true);
+
+    // Private image still loads via cloud proxy on Server 2 even though local disk is empty
+    const img2 = await fetch(`${url2}/api/admin/vault/${savedId}/image`, {
+      headers: { Authorization: `Bearer ${token1}` },
+    });
+    assert.equal(img2.status, 200);
+    assert.equal(img2.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await img2.arrayBuffer()), sampleJpeg);
+
+    // Cloud-only PATCH and DELETE also succeed on Server 2
+    const patch2 = await fetch(`${url2}/api/admin/vault/${savedId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+      body: JSON.stringify({ status: 'ordered', note: 'Đã đặt hãng sau khi cold start' }),
+    });
+    assert.equal(patch2.status, 200);
+    const patch2Json = (await patch2.json()) as { item: { status: string; note: string } };
+    assert.equal(patch2Json.item.status, 'ordered');
+    assert.equal(patch2Json.item.note, 'Đã đặt hãng sau khi cold start');
+
+    const del2 = await fetch(`${url2}/api/admin/vault/${savedId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token1}` },
+    });
+    assert.equal(del2.status, 200);
+    const del2Json = (await del2.json()) as { items: unknown[] };
+    assert.equal(del2Json.items.length, 0);
+  } finally {
+    try {
+      await new Promise<void>((resolve) => server1.close(() => resolve()));
+    } catch {
+      // already closed
+    }
+    if (server2) {
+      await new Promise<void>((resolve) => server2!.close(() => resolve()));
+    }
+    if (prevAdminUser !== undefined) process.env.ADMIN_USERNAME = prevAdminUser;
+    else delete process.env.ADMIN_USERNAME;
+    if (prevAdminPass !== undefined) process.env.ADMIN_PASSWORD = prevAdminPass;
+    else delete process.env.ADMIN_PASSWORD;
+    fs.rmSync(tmpDir1, { recursive: true, force: true });
+    fs.rmSync(tmpDir2, { recursive: true, force: true });
+  }
+});

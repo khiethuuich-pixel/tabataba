@@ -26,6 +26,9 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import type {
+  AdminVaultCategory,
+  AdminVaultItem,
+  AdminVaultStatus,
   ProductItem,
   SavedBrandCatalog,
   StoreSchedule,
@@ -62,6 +65,7 @@ export const ADMIN_EMAIL = ADMIN_EMAILS[0];
 export const STORE_SCHEDULE_PATH = 'storeConfig/schedule';
 export const ACTIVE_CATALOG_PATH = 'storeConfig/activeCatalog';
 export const CATALOG_LIBRARY_COLLECTION = 'catalogLibrary';
+export const ADMIN_VAULT_COLLECTION = 'adminVault';
 
 export enum OperationType {
   CREATE = 'create',
@@ -423,3 +427,151 @@ export async function deleteBrandFromLibraryFirestore(brandId: string): Promise<
     handleFirestoreError(error, OperationType.DELETE, `${CATALOG_LIBRARY_COLLECTION}/${brandId}`);
   }
 }
+
+function sanitizeVaultHttpsUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 1000);
+  if (!trimmed.startsWith('https://')) return '';
+  return trimmed;
+}
+
+function normalizeVaultCategory(raw: unknown): AdminVaultCategory {
+  if (raw === 'order_bill' || raw === 'supplier_doc' || raw === 'admin_note') return raw;
+  return 'admin_note';
+}
+
+function normalizeVaultStatus(raw: unknown): AdminVaultStatus {
+  if (raw === 'pending' || raw === 'verified' || raw === 'ordered' || raw === 'delivered') {
+    return raw;
+  }
+  return 'verified';
+}
+
+function parseAdminVaultDoc(data: Record<string, unknown>, fallbackId: string): AdminVaultItem | null {
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 140) : '';
+  if (!title) return null;
+  const itemId =
+    typeof data.itemId === 'string' && /^[a-zA-Z0-9_\-]+$/.test(data.itemId)
+      ? data.itemId.slice(0, 128)
+      : fallbackId;
+  const createdAtMs =
+    data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
+  const updatedAtMs =
+    data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : createdAtMs;
+
+  return {
+    itemId,
+    category: normalizeVaultCategory(data.category),
+    title,
+    customerName: typeof data.customerName === 'string' ? data.customerName.slice(0, 120) : '',
+    customerContact: typeof data.customerContact === 'string' ? data.customerContact.slice(0, 120) : '',
+    orderCode: typeof data.orderCode === 'string' ? data.orderCode.slice(0, 48) : '',
+    amountVnd:
+      typeof data.amountVnd === 'number' && Number.isFinite(data.amountVnd) && data.amountVnd >= 0
+        ? Math.round(data.amountVnd)
+        : 0,
+    txRef: typeof data.txRef === 'string' ? data.txRef.slice(0, 80) : '',
+    itemsSummary: typeof data.itemsSummary === 'string' ? data.itemsSummary.slice(0, 1500) : '',
+    note: typeof data.note === 'string' ? data.note.slice(0, 1500) : '',
+    status: normalizeVaultStatus(data.status),
+    imageUrl: sanitizeVaultHttpsUrl(data.imageUrl),
+    billDriveUrl: sanitizeVaultHttpsUrl(data.billDriveUrl),
+    createdAtMs,
+    updatedAtMs,
+    createdBy: typeof data.createdBy === 'string' ? data.createdBy.slice(0, 128) : undefined,
+    updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy.slice(0, 128) : undefined,
+  };
+}
+
+export function subscribeAdminVault(
+  onData: (items: AdminVaultItem[]) => void,
+  onSyncError?: (error: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, ADMIN_VAULT_COLLECTION), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: AdminVaultItem[] = [];
+      snap.forEach((docSnap) => {
+        const parsed = parseAdminVaultDoc(docSnap.data(), docSnap.id);
+        if (parsed) items.push(parsed);
+      });
+      items.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, ADMIN_VAULT_COLLECTION);
+      } catch (wrapped) {
+        if (onSyncError && wrapped instanceof Error) {
+          onSyncError(wrapped);
+        }
+      }
+    }
+  );
+}
+
+export async function saveAdminVaultItemFirestore(item: AdminVaultItem): Promise<string> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Bạn cần đăng nhập Google Admin để lưu vào kho đám mây.');
+  }
+  const safeId =
+    item.itemId && /^[a-zA-Z0-9_\-]+$/.test(item.itemId)
+      ? item.itemId.slice(0, 128)
+      : `vault_${Date.now().toString(36)}`;
+  const docRef = doc(db, ADMIN_VAULT_COLLECTION, safeId);
+  const uid = currentUser.uid.slice(0, 128);
+
+  const baseFields = {
+    itemId: safeId,
+    category: normalizeVaultCategory(item.category),
+    title: (item.title || 'Mục lưu trữ').trim().slice(0, 140) || 'Mục lưu trữ',
+    customerName: (item.customerName || '').trim().slice(0, 120),
+    customerContact: (item.customerContact || '').trim().slice(0, 120),
+    orderCode: (item.orderCode || '').trim().slice(0, 48),
+    amountVnd: Math.max(0, Math.min(1_000_000_000, Math.round(Number(item.amountVnd) || 0))),
+    txRef: (item.txRef || '').trim().slice(0, 80),
+    itemsSummary: (item.itemsSummary || '').trim().slice(0, 1500),
+    note: (item.note || '').trim().slice(0, 1500),
+    status: normalizeVaultStatus(item.status),
+    imageUrl: sanitizeVaultHttpsUrl(item.imageUrl),
+    billDriveUrl: sanitizeVaultHttpsUrl(item.billDriveUrl),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data();
+      await setDoc(docRef, {
+        ...baseFields,
+        createdBy: existingData.createdBy || uid,
+        createdAt: existingData.createdAt || serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        ...baseFields,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return safeId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${ADMIN_VAULT_COLLECTION}/${safeId}`);
+  }
+}
+
+export async function deleteAdminVaultItemFirestore(itemId: string): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Bạn cần đăng nhập Google Admin để xóa mục khỏi kho.');
+  }
+  try {
+    await deleteDoc(doc(db, ADMIN_VAULT_COLLECTION, itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${ADMIN_VAULT_COLLECTION}/${itemId}`);
+  }
+}
+

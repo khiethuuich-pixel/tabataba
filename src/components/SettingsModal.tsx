@@ -11,6 +11,7 @@ import {
   EyeOff,
   FileText,
   FolderArchive,
+  Image as ImageIcon,
   KeyRound,
   Lock,
   LogIn,
@@ -25,7 +26,8 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import type { AdminAuthMode } from '../api/adminApi';
+import type { AdminAuthMode, CreateVaultItemPayload, VaultStorageMode } from '../api/adminApi';
+import { fetchAdminGasScriptViaApi } from '../api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
   BURI_APPS_SCRIPT_CODE,
@@ -33,6 +35,7 @@ import {
   VIETNAM_BANKS,
 } from '../data/catalog';
 import type {
+  AdminVaultItem,
   ProductItem,
   RulePage,
   SavedBrandCatalog,
@@ -41,6 +44,7 @@ import type {
   StoreScheduleStatus,
   SubmittedOrder,
 } from '../types/order';
+import { AdminVaultPanel } from './AdminVaultPanel';
 import {
   calculateCloseAtFromDuration,
   DEFAULT_CLOSED_MESSAGE,
@@ -61,12 +65,22 @@ interface SettingsModalProps {
   authUser: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  adminToken: string | null;
   adminAuthMode: AdminAuthMode;
   adminDisplayLabel: string;
   savingSchedule: boolean;
   brandLibrary: SavedBrandCatalog[];
   activeBrandId: string;
   savingLibrary: boolean;
+  vaultItems: AdminVaultItem[];
+  loadingVault: boolean;
+  savingVault: boolean;
+  vaultStorageMode: VaultStorageMode;
+  vaultCloudMessage: string;
+  onRefreshVault: () => Promise<void>;
+  onCreateVaultItem: (payload: CreateVaultItemPayload) => Promise<boolean>;
+  onUpdateVaultItem: (itemId: string, patch: Partial<CreateVaultItemPayload>) => Promise<boolean>;
+  onDeleteVaultItem: (itemId: string) => Promise<boolean>;
   onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
   onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
   onDeleteBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
@@ -82,7 +96,7 @@ interface SettingsModalProps {
   onNotify: (message: string) => void;
 }
 
-type ModalTab = 'schedule' | 'connection' | 'rules' | 'catalog' | 'script';
+type ModalTab = 'schedule' | 'vault' | 'connection' | 'rules' | 'catalog' | 'script';
 
 const DURATION_PRESETS: { label: string; days: number; hours: number; minutes: number }[] = [
   { label: '30 phút', days: 0, hours: 0, minutes: 30 },
@@ -113,12 +127,22 @@ export function SettingsModal({
   authUser,
   authReady,
   isAdmin,
+  adminToken,
   adminAuthMode,
   adminDisplayLabel,
   savingSchedule,
   brandLibrary,
   activeBrandId,
   savingLibrary,
+  vaultItems,
+  loadingVault,
+  savingVault,
+  vaultStorageMode,
+  vaultCloudMessage,
+  onRefreshVault,
+  onCreateVaultItem,
+  onUpdateVaultItem,
+  onDeleteVaultItem,
   onSaveCurrentBrandToLibrary,
   onActivateBrandFromLibrary,
   onDeleteBrandFromLibrary,
@@ -162,12 +186,19 @@ export function SettingsModal({
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [gasCheckBusy, setGasCheckBusy] = useState(false);
+  const [gasCheckResult, setGasCheckResult] = useState<{
+    supported: boolean;
+    message: string;
+  } | null>(null);
+  const [personalizedAppsScript, setPersonalizedAppsScript] = useState<string>(BURI_APPS_SCRIPT_CODE);
 
   useEffect(() => {
     if (!open) return;
     setDraft(settings);
     setDraftRules(ruleDeck);
     setLoginError('');
+    setGasCheckResult(null);
     setScheduleBatchLabel(storeSchedule.batchLabel || settings.batchLabel);
     setClosedMessageDraft(storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE);
     setExactCloseInput(
@@ -178,6 +209,22 @@ export function SettingsModal({
       )
     );
   }, [open, settings, ruleDeck, storeSchedule]);
+
+  useEffect(() => {
+    if (!open || !isAdmin || !adminToken) {
+      setPersonalizedAppsScript(BURI_APPS_SCRIPT_CODE);
+      return;
+    }
+    let active = true;
+    void fetchAdminGasScriptViaApi(adminToken).then((scriptText) => {
+      if (active && scriptText) {
+        setPersonalizedAppsScript(scriptText);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, isAdmin, adminToken]);
 
   if (!open) return null;
 
@@ -346,12 +393,48 @@ export function SettingsModal({
 
   const handleCopyScript = async () => {
     try {
-      await navigator.clipboard.writeText(BURI_APPS_SCRIPT_CODE);
+      await navigator.clipboard.writeText(personalizedAppsScript);
       setCopiedScript(true);
-      onNotify('Đã copy toàn bộ mã Google Apps Script.');
+      onNotify('Đã copy toàn bộ mã Google Apps Script v4 (kèm khóa bảo mật Kho Admin).');
       setTimeout(() => setCopiedScript(false), 2000);
     } catch {
       onNotify('Không thể copy tự động, hãy chọn và copy đoạn mã.');
+    }
+  };
+
+  const handleCheckGasVersion = async () => {
+    const targetUrl = draft.gasUrl.trim();
+    if (!targetUrl) {
+      setGasCheckResult({
+        supported: false,
+        message: 'Hãy dán link Web App (/exec) vào mục Sheet & VietQR trước khi kiểm tra.',
+      });
+      return;
+    }
+    setGasCheckBusy(true);
+    try {
+      const res = await fetch('/api/orders/check-gas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gasUrl: targetUrl }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        billImageSupported?: boolean;
+        vaultSupported?: boolean;
+        message?: string;
+      } | null;
+      setGasCheckResult({
+        supported: data?.billImageSupported === true && data?.vaultSupported === true,
+        message:
+          data?.message || 'Không thể đọc trạng thái Apps Script lúc này. Vui lòng thử lại.',
+      });
+    } catch {
+      setGasCheckResult({
+        supported: false,
+        message: 'Không thể kết nối máy chủ để kiểm tra Apps Script lúc này.',
+      });
+    } finally {
+      setGasCheckBusy(false);
     }
   };
 
@@ -408,6 +491,20 @@ export function SettingsModal({
             >
               <Clock className="w-4 h-4" aria-hidden="true" />
               <span>Hẹn giờ mở web</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('vault')}
+              data-testid="admin-tab-vault"
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'vault'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" aria-hidden="true" />
+              <span>Kho lưu trữ ({vaultItems.length})</span>
             </button>
 
             <button
@@ -848,6 +945,24 @@ export function SettingsModal({
             </div>
           )}
 
+          {isAdmin && activeTab === 'vault' && (
+            <AdminVaultPanel
+              items={vaultItems}
+              loading={loadingVault}
+              saving={savingVault}
+              adminToken={adminToken}
+              gasUrl={settings.gasUrl}
+              storageMode={vaultStorageMode}
+              cloudMessage={vaultCloudMessage}
+              onOpenAppsScriptTab={() => setActiveTab('script')}
+              onRefresh={onRefreshVault}
+              onCreateItem={onCreateVaultItem}
+              onUpdateItem={onUpdateVaultItem}
+              onDeleteItem={onDeleteVaultItem}
+              onNotify={onNotify}
+            />
+          )}
+
           {isAdmin && activeTab === 'connection' && (
             <form id="settings-form" onSubmit={handleSave} className="space-y-6">
               {/* Google Sheet Section */}
@@ -896,17 +1011,42 @@ export function SettingsModal({
                 </div>
 
                 <div>
-                  <label htmlFor="cfg-gas" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                    Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label htmlFor="cfg-gas" className="block text-xs font-bold text-[#5C3B31]">
+                      Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec)
+                    </label>
+                    <button
+                      type="button"
+                      disabled={gasCheckBusy}
+                      onClick={() => void handleCheckGasVersion()}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#D43F6B] hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${gasCheckBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                      <span>{gasCheckBusy ? 'Đang kiểm tra...' : 'Kiểm tra bản Script'}</span>
+                    </button>
+                  </div>
                   <input
                     id="cfg-gas"
                     type="url"
                     value={draft.gasUrl}
-                    onChange={(e) => setDraft({ ...draft, gasUrl: e.target.value })}
+                    onChange={(e) => {
+                      setDraft({ ...draft, gasUrl: e.target.value });
+                      setGasCheckResult(null);
+                    }}
                     placeholder="Dán link Web App sau khi Deploy từ tab Mã Apps Script"
                     className="w-full px-3 py-2 text-sm font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                   />
+                  {gasCheckResult && (
+                    <p
+                      className={`mt-2 text-xs font-semibold rounded-xl px-3 py-2 border ${
+                        gasCheckResult.supported
+                          ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
+                          : 'bg-[#FFF0F5] border-[#F5B5C9] text-[#A62B50]'
+                      }`}
+                    >
+                      {gasCheckResult.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1361,36 +1501,65 @@ export function SettingsModal({
 
           {isAdmin && activeTab === 'script' && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex-1 min-w-[240px]">
                   <h3 className="text-sm font-bold text-[#3B2118]">
-                    Mã Google Apps Script (Chuẩn 13 cột A..M + cột N hiện Hình Bill CK + cột O Link & Đối chiếu)
+                    Mã Google Apps Script v4 (Ảnh Bill cột N + Kho Lưu Trữ Admin Vĩnh Viễn)
                   </h3>
-                  <p className="text-xs text-[#7A554A] mt-0.5">
-                    Khớp đúng cột <strong>F (Tổng tiền/khách)</strong>, tự lưu ảnh bill vào Google Drive và hiện thẳng hình ảnh bill ở <strong>cột N</strong> + link bấm mở nét ở <strong>cột O</strong>. Sau khi dán mã mới: chọn chạy hàm <strong>capQuyenDriveVaSheet</strong> (nút Run) 1 lần để cấp quyền Drive → bấm <strong>Deploy → Manage deployments → Edit → New version → Deploy</strong>.
+                  <p className="text-xs text-[#7A554A] mt-1 leading-relaxed">
+                    Cách cập nhật 1 lần để lưu vĩnh viễn 100% bill &amp; thông tin khách trên Google Sheet + Drive (không bao giờ mất khi deploy lại Vercel):
+                    <br />
+                    1. Bấm <strong>Copy Apps Script v4</strong> (đã gắn sẵn khóa bảo mật riêng cho Admin của bạn) và dán đè toàn bộ vào Apps Script.
+                    <br />
+                    2. Bấm <strong>Lưu (Ctrl+S)</strong> → chọn hàm <strong>capQuyenDriveVaSheet</strong> → bấm <strong>Run</strong> 1 lần để tạo thư mục Drive &amp; tab <strong>KhoAdmin</strong>.
+                    <br />
+                    3. Quan trọng nhất: bấm <strong>Deploy → Manage deployments → bút chì ✏️ → Version: New version → Deploy</strong>.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleCopyScript}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#3B2118] hover:bg-[#523024] rounded-xl cursor-pointer"
-                >
-                  {copiedScript ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                      <span>Đã copy</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Copy Apps Script</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={gasCheckBusy}
+                    onClick={() => void handleCheckGasVersion()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-xl disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${gasCheckBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span>{gasCheckBusy ? 'Đang kiểm tra...' : 'Kiểm tra bản Script'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyScript}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#3B2118] hover:bg-[#523024] rounded-xl cursor-pointer"
+                  >
+                    {copiedScript ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                        <span>Đã copy</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Copy Apps Script v4</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
+              {gasCheckResult && (
+                <p
+                  className={`text-xs font-semibold rounded-xl px-3.5 py-2.5 border ${
+                    gasCheckResult.supported
+                      ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
+                      : 'bg-[#FFF0F5] border-[#F5B5C9] text-[#A62B50]'
+                  }`}
+                >
+                  {gasCheckResult.message}
+                </p>
+              )}
+
               <pre className="p-4 rounded-2xl bg-[#3B2118] text-[#FFEFF4] text-[11px] font-mono leading-relaxed overflow-x-auto max-h-80">
-                <code>{BURI_APPS_SCRIPT_CODE}</code>
+                <code>{personalizedAppsScript}</code>
               </pre>
             </div>
           )}

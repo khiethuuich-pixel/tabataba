@@ -90,6 +90,125 @@
       },
       "required": ["brandId", "brandName", "sheetTab", "itemCount", "productsJson", "updatedBy", "updatedAt"]
     },
+    "AdminVaultItem": {
+      "title": "AdminVaultItem",
+      "description": "Strictly admin-only private archive record storing customer order details, reconciliation notes, and HTTPS image/Drive links.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable document identifier matching the Firestore path ID."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["order_bill", "admin_note", "supplier_doc"],
+          "maxLength": 24,
+          "description": "Category of the private vault entry."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Short display heading for the archived record."
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Customer display/Zalo name (PII, strictly admin-only)."
+        },
+        "customerContact": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Customer phone or contact handle (PII, strictly admin-only)."
+        },
+        "orderCode": {
+          "type": "string",
+          "maxLength": 48,
+          "description": "Associated bank transfer memo / order code if any."
+        },
+        "amountVnd": {
+          "type": "number",
+          "description": "Verified transfer or order amount in VND."
+        },
+        "txRef": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Bank transaction reference extracted from receipt."
+        },
+        "itemsSummary": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Summary of ordered items or structured information."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Private shop admin notes."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "verified", "ordered", "delivered"],
+          "maxLength": 24,
+          "description": "Admin reconciliation status."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional HTTPS preview image URL (e.g. Google Drive thumbnail); never stores raw base64 blobs."
+        },
+        "billDriveUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional HTTPS link to the original full-resolution bill on Google Drive."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable UID of the verified admin who created this vault record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp of creation."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the verified admin who last updated this vault record."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "itemId",
+        "category",
+        "title",
+        "customerName",
+        "customerContact",
+        "orderCode",
+        "amountVnd",
+        "txRef",
+        "itemsSummary",
+        "note",
+        "status",
+        "imageUrl",
+        "billDriveUrl",
+        "createdBy",
+        "createdAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
     "AdminRecord": {
       "title": "AdminRecord",
       "description": "Authorized admin UID registry record.",
@@ -113,6 +232,10 @@
     "/catalogLibrary/{brandId}": {
       "schema": { "$ref": "#/entities/CatalogBrandConfig" },
       "description": "Saved library of previously sold brand catalogs (strictly admin-only read/list/write/delete)."
+    },
+    "/adminVault/{itemId}": {
+      "schema": { "$ref": "#/entities/AdminVaultItem" },
+      "description": "Strictly admin-only private vault for archived bill image links, customer order PII, and internal shop notes (zero public or non-admin access)."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

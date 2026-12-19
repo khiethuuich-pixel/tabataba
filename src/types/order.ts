@@ -129,3 +129,29 @@ export interface SubmittedOrder {
   syncNote: string;
   billUrl?: string;
 }
+
+export type AdminVaultCategory = 'order_bill' | 'admin_note' | 'supplier_doc';
+
+export type AdminVaultStatus = 'pending' | 'verified' | 'ordered' | 'delivered';
+
+export interface AdminVaultItem {
+  itemId: string;
+  category: AdminVaultCategory;
+  title: string;
+  customerName: string;
+  customerContact: string;
+  orderCode: string;
+  amountVnd: number;
+  txRef: string;
+  itemsSummary: string;
+  note: string;
+  status: AdminVaultStatus;
+  imageUrl: string;
+  billDriveUrl: string;
+  hasServerImage?: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+  createdBy?: string;
+  updatedBy?: string;
+}
+
