@@ -421,10 +421,16 @@ export function SettingsModal({
       const data = (await res.json().catch(() => null)) as {
         billImageSupported?: boolean;
         vaultSupported?: boolean;
+        trackerSupported?: boolean;
+        ownerEmailMatched?: boolean;
         message?: string;
       } | null;
       setGasCheckResult({
-        supported: data?.billImageSupported === true && data?.vaultSupported === true,
+        supported:
+          data?.billImageSupported === true &&
+          data?.vaultSupported === true &&
+          data?.trackerSupported === true &&
+          data?.ownerEmailMatched !== false,
         message:
           data?.message || 'Không thể đọc trạng thái Apps Script lúc này. Vui lòng thử lại.',
       });
@@ -1504,16 +1510,19 @@ export function SettingsModal({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex-1 min-w-[240px]">
                   <h3 className="text-sm font-bold text-[#3B2118]">
-                    Mã Google Apps Script v4 (Ảnh Bill cột N + Kho Lưu Trữ Admin Vĩnh Viễn)
+                    Mã Google Apps Script v4 — Google Drive &amp; Sheet của hutiuxaobo@gmail.com
                   </h3>
                   <p className="text-xs text-[#7A554A] mt-1 leading-relaxed">
-                    Cách cập nhật 1 lần để lưu vĩnh viễn 100% bill &amp; thông tin khách trên Google Sheet + Drive (không bao giờ mất khi deploy lại Vercel):
+                    Cách cài đặt 1 lần để web tự động lấy &amp; lưu dữ liệu trên Google Drive và Google Sheet của{' '}
+                    <strong className="text-[#D43F6B]">hutiuxaobo@gmail.com</strong>:
                     <br />
-                    1. Bấm <strong>Copy Apps Script v4</strong> (đã gắn sẵn khóa bảo mật riêng cho Admin của bạn) và dán đè toàn bộ vào Apps Script.
+                    1. Đăng nhập Google bằng mail <strong>hutiuxaobo@gmail.com</strong>, mở Google Sheet đơn hàng trên Drive của mail đó → vào <strong>Tiện ích mở rộng (Extensions) → Apps Script</strong>.
                     <br />
-                    2. Bấm <strong>Lưu (Ctrl+S)</strong> → chọn hàm <strong>capQuyenDriveVaSheet</strong> → bấm <strong>Run</strong> 1 lần để tạo thư mục Drive &amp; tab <strong>KhoAdmin</strong>.
+                    2. Bấm <strong>Copy Apps Script v4</strong> (đã gắn sẵn khóa bảo mật Admin) rồi dán đè toàn bộ vào Apps Script.
                     <br />
-                    3. Quan trọng nhất: bấm <strong>Deploy → Manage deployments → bút chì ✏️ → Version: New version → Deploy</strong>.
+                    3. Bấm <strong>Lưu (Ctrl+S)</strong> → chọn hàm <strong>capQuyenDriveVaSheet</strong> → bấm <strong>Run</strong> 1 lần để xác nhận đúng mail <strong>hutiuxaobo@gmail.com</strong> và tạo thư mục Drive + tab <strong>KhoAdmin</strong>.
+                    <br />
+                    4. Bấm <strong>Deploy → New deployment</strong> (chọn <strong>Web app</strong>, Execute as: <strong>Me (hutiuxaobo@gmail.com)</strong>, Who has access: <strong>Anyone</strong>) → bấm <strong>Deploy</strong>, rồi dán link <code>/exec</code> mới vào tab <strong>Sheet &amp; VietQR</strong> và bấm <strong>Lưu cài đặt</strong>.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

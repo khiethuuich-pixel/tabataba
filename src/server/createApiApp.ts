@@ -676,7 +676,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
 
     try {
-      const gasRes = await fetch(parsedUrl.toString(), {
+      const gasRes = await fetchImpl(parsedUrl.toString(), {
         method: 'GET',
         redirect: 'follow',
       });
@@ -701,17 +701,50 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       const billImageSupported = json.bill_image_supported === true;
       const vaultSupported = json.vault_supported === true;
       const trackerSupported = json.tracker_supported === true;
+      const ownerEmail = typeof json.owner_email === 'string' ? json.owner_email.trim() : '';
+      const expectedOwnerEmail =
+        typeof json.expected_owner_email === 'string' && json.expected_owner_email.trim()
+          ? json.expected_owner_email.trim()
+          : 'hutiuxaobo@gmail.com';
+      const ownerEmailMatched =
+        json.owner_email_matched === false
+          ? false
+          : ownerEmail
+            ? ownerEmail.toLowerCase() === expectedOwnerEmail.toLowerCase()
+            : true;
+      const spreadsheetName = typeof json.spreadsheet_name === 'string' ? json.spreadsheet_name.trim() : '';
       const version = typeof json.version === 'string' ? json.version : '';
 
+      if (!ownerEmailMatched) {
+        res.json({
+          ok: true,
+          billImageSupported,
+          vaultSupported,
+          trackerSupported,
+          ownerEmail,
+          expectedOwnerEmail,
+          ownerEmailMatched: false,
+          version,
+          message: `Apps Script hiện đang chạy bằng mail ${ownerEmail}, chưa phải ${expectedOwnerEmail}! Hãy đăng nhập Google bằng mail ${expectedOwnerEmail}, mở Google Sheet của mail đó, dán Mã Apps Script v4 và Deploy link Web App mới.`,
+        });
+        return;
+      }
+
       if (billImageSupported && vaultSupported && trackerSupported) {
+        const accountNote = ownerEmail
+          ? ` (Google Drive & Sheet của ${ownerEmail}${spreadsheetName ? ` · File "${spreadsheetName}"` : ''})`
+          : ` (tài khoản mục tiêu: ${expectedOwnerEmail})`;
         res.json({
           ok: true,
           billImageSupported: true,
           vaultSupported: true,
           trackerSupported: true,
+          ownerEmail,
+          expectedOwnerEmail,
+          ownerEmailMatched: true,
+          spreadsheetName,
           version,
-          message:
-            'Đã kết nối chuẩn bản v4 mới nhất! Ảnh bill tự hiện ở cột N + Kho lưu trữ Admin đồng bộ vĩnh viễn + Tab 5 Theo dõi đơn hàng cập nhật trực tiếp từ Google Sheet.',
+          message: `Đã kết nối chuẩn bản v4${accountNote}! Ảnh bill tự hiện ở cột N + Kho Admin đồng bộ vĩnh viễn + Tab 5 Theo dõi đơn cập nhật trực tiếp từ Google Sheet.`,
         });
         return;
       }
@@ -1214,7 +1247,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   app.get('/api/admin/gas-script', requireAdminAuth, (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.json({
-      version: 'v4-bill-image-vault',
+      version: 'v4-hutiuxaobo-drive-sheet',
+      ownerEmail: 'hutiuxaobo@gmail.com',
       script: renderAdminAppsScript(BURI_APPS_SCRIPT_CODE, gasVaultKey),
     });
   });

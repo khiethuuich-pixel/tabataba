@@ -176,14 +176,20 @@ test('Admin Vault API strictly enforces Admin Bearer auth, serves private images
       Authorization: `Bearer ${claimJson.token}`,
     };
 
-    // 2b. Authenticated Admin gets personalized v4 Apps Script (with placeholder replaced)
+    // 2b. Authenticated Admin gets personalized v4 Apps Script bound to hutiuxaobo@gmail.com
     const scriptRes = await fetch(`${baseUrl}/api/admin/gas-script`, {
       headers: { Authorization: `Bearer ${claimJson.token}` },
     });
     assert.equal(scriptRes.status, 200);
-    const scriptJson = (await scriptRes.json()) as { script: string; version: string };
-    assert.equal(scriptJson.version, 'v4-bill-image-vault');
+    const scriptJson = (await scriptRes.json()) as { script: string; version: string; ownerEmail: string };
+    assert.equal(scriptJson.version, 'v4-hutiuxaobo-drive-sheet');
+    assert.equal(scriptJson.ownerEmail, 'hutiuxaobo@gmail.com');
     assert.equal(scriptJson.script.includes('__ADMIN_VAULT_KEY__'), false);
+    assert.equal(scriptJson.script.includes("EXPECTED_OWNER_EMAIL = 'hutiuxaobo@gmail.com'"), true);
+    assert.equal(scriptJson.script.includes('DriveApp.getRootFolder()'), true);
+    assert.equal(scriptJson.script.includes('getTargetSpreadsheet()'), true);
+    // Verify the generated Google Apps Script has zero JavaScript syntax errors
+    assert.doesNotThrow(() => new Function(scriptJson.script));
 
     // 3. Create private vault item with uploaded JPEG image
     const sampleJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
@@ -461,3 +467,69 @@ test('Admin Vault permanently persists items and private images via GAS v4 acros
     fs.rmSync(tmpDir2, { recursive: true, force: true });
   }
 });
+
+test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmail.com and flags mismatched accounts', async () => {
+  const { createApiApp } = await import('./createApiApp.ts');
+  let mockOwnerEmail = 'khiethuuich@gmail.com';
+
+  const mockFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        version: 'v4-hutiuxaobo-drive-sheet',
+        owner_email: mockOwnerEmail,
+        expected_owner_email: 'hutiuxaobo@gmail.com',
+        owner_email_matched: mockOwnerEmail === 'hutiuxaobo@gmail.com',
+        spreadsheet_name: 'Buri Tabadi - Order',
+        bill_image_supported: true,
+        vault_supported: true,
+        tracker_supported: true,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    )) as typeof fetch;
+
+  const app = createApiApp({ gasFetch: mockFetch });
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const validGasUrl = 'https://script.google.com/macros/s/AKfycbzTEST1234567890/exec';
+
+    const wrongRes = await fetch(`${baseUrl}/api/orders/check-gas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gasUrl: validGasUrl }),
+    });
+    assert.equal(wrongRes.status, 200);
+    const wrongJson = (await wrongRes.json()) as { ownerEmailMatched: boolean; message: string };
+    assert.equal(wrongJson.ownerEmailMatched, false);
+    assert.ok(wrongJson.message.includes('hutiuxaobo@gmail.com'));
+
+    mockOwnerEmail = 'hutiuxaobo@gmail.com';
+    const okRes = await fetch(`${baseUrl}/api/orders/check-gas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gasUrl: validGasUrl }),
+    });
+    assert.equal(okRes.status, 200);
+    const okJson = (await okRes.json()) as {
+      ownerEmailMatched: boolean;
+      billImageSupported: boolean;
+      vaultSupported: boolean;
+      trackerSupported: boolean;
+      message: string;
+    };
+    assert.equal(okJson.ownerEmailMatched, true);
+    assert.equal(okJson.billImageSupported, true);
+    assert.equal(okJson.vaultSupported, true);
+    assert.equal(okJson.trackerSupported, true);
+    assert.ok(okJson.message.includes('hutiuxaobo@gmail.com'));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+

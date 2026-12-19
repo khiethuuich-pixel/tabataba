@@ -238,13 +238,17 @@ export const BURI_RULE_DECK: RulePage[] = [
 ];
 
 export const BURI_APPS_SCRIPT_CODE = `/**
- * BURI TABADI — Google Apps Script v4 (Bill Image + Kho Lưu Trữ Vĩnh Viễn Cho Admin)
+ * BURI TABADI — Google Apps Script v4 (Drive & Sheet của hutiuxaobo@gmail.com)
+ * - Tự động lấy & lưu dữ liệu trực tiếp trên Google Drive và Google Sheet thuộc tài khoản hutiuxaobo@gmail.com
  * - Tự động ghi đơn hàng chuẩn 13 cột A..M + cột N nhúng thẳng Hình Bill CK + cột O Link Drive & Đối chiếu
- * - Tự động sao lưu vĩnh viễn toàn bộ Bill + Thông tin khách vào tab riêng "KhoAdmin" + Google Drive
- * - Cho phép Admin đọc/thêm/sửa/xóa ảnh & thông tin nội bộ ngay trên web (không bao giờ mất khi deploy lại Vercel)
+ * - Tự động sao lưu vĩnh viễn toàn bộ Bill + Thông tin khách vào tab riêng "KhoAdmin" + thư mục Drive của hutiuxaobo@gmail.com
+ * - Cung cấp dữ liệu ẩn danh (Tên + 3 số cuối SĐT, sản phẩm, ghi chú chất) cho Tab 5 Theo dõi đơn hàng
  */
 
-var SCRIPT_VERSION = 'v4-bill-image-vault';
+var SCRIPT_VERSION = 'v4-hutiuxaobo-drive-sheet';
+var EXPECTED_OWNER_EMAIL = 'hutiuxaobo@gmail.com';
+var DEFAULT_SPREADSHEET_NAME = 'Buri Tabadi - Order';
+var TARGET_SHEET_ID = ''; // Tùy chọn: điền ID Google Sheet của hutiuxaobo@gmail.com nếu chạy Script độc lập
 var ADMIN_VAULT_KEY = '__ADMIN_VAULT_KEY__';
 var BILL_DRIVE_FOLDER_NAME = 'Buri Tabadi - Bill Chuyen Khoan';
 var VAULT_DRIVE_FOLDER_NAME = 'Buri Tabadi - Kho Admin';
@@ -288,13 +292,108 @@ var VAULT_HEADERS = [
   'updatedAtMs'
 ];
 
-// Chạy hàm này 1 lần trên thanh công cụ Apps Script (nút Run) để cấp quyền Google Drive + Sheet
+function getRunningOwnerEmail() {
+  try {
+    return String(Session.getEffectiveUser().getEmail() || '').trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+function isExpectedOwnerEmail(email) {
+  var actual = String(email || '').trim().toLowerCase();
+  var expected = String(EXPECTED_OWNER_EMAIL || '').trim().toLowerCase();
+  if (!expected) return true;
+  if (!actual) return true;
+  return actual === expected;
+}
+
+function isFileOwnedByExpectedUser(fileOrFolder) {
+  try {
+    var owner = fileOrFolder.getOwner();
+    if (!owner) return true;
+    return isExpectedOwnerEmail(owner.getEmail());
+  } catch (e) {
+    return true;
+  }
+}
+
+function getTargetSpreadsheet() {
+  // 1. Ưu tiên mở đúng Google Sheet đang gắn Apps Script nếu thuộc tài khoản hutiuxaobo@gmail.com
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) {
+    try {
+      var activeFile = DriveApp.getFileById(active.getId());
+      if (isFileOwnedByExpectedUser(activeFile)) {
+        return active;
+      }
+    } catch (activeErr) {
+      return active;
+    }
+  }
+
+  // 2. Nếu có điền TARGET_SHEET_ID hợp lệ và truy cập được từ Drive của hutiuxaobo@gmail.com
+  var customId = String(TARGET_SHEET_ID || '').trim();
+  if (customId && customId !== '__TARGET_SHEET_ID__') {
+    try {
+      var byId = SpreadsheetApp.openById(customId);
+      if (byId) return byId;
+    } catch (idErr) {
+      // Bỏ qua nếu ID cũ không thuộc hutiuxaobo@gmail.com -> chuyển sang tìm trong Drive của hutiuxaobo@gmail.com
+    }
+  }
+
+  // 3. Tự động tìm file Google Sheet "Buri Tabadi - Order" trong Google Drive của hutiuxaobo@gmail.com
+  var rootFiles = DriveApp.getRootFolder().getFilesByName(DEFAULT_SPREADSHEET_NAME);
+  while (rootFiles.hasNext()) {
+    var fRoot = rootFiles.next();
+    if (fRoot.getMimeType() === MimeType.GOOGLE_SHEETS && isFileOwnedByExpectedUser(fRoot)) {
+      return SpreadsheetApp.openById(fRoot.getId());
+    }
+  }
+
+  var allNamed = DriveApp.getFilesByName(DEFAULT_SPREADSHEET_NAME);
+  while (allNamed.hasNext()) {
+    var fAny = allNamed.next();
+    if (fAny.getMimeType() === MimeType.GOOGLE_SHEETS && isFileOwnedByExpectedUser(fAny)) {
+      return SpreadsheetApp.openById(fAny.getId());
+    }
+  }
+
+  // 4. Nếu tài khoản hutiuxaobo@gmail.com chưa có file Sheet nào -> tự tạo mới ngay trong My Drive của hutiuxaobo@gmail.com
+  if (active) return active;
+  return SpreadsheetApp.create(DEFAULT_SPREADSHEET_NAME);
+}
+
+// Chạy hàm này 1 lần trên thanh công cụ Apps Script (nút Run) khi đang đăng nhập mail hutiuxaobo@gmail.com
 function capQuyenDriveVaSheet() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var runningEmail = getRunningOwnerEmail();
+  if (runningEmail && !isExpectedOwnerEmail(runningEmail)) {
+    throw new Error(
+      'Đang chạy bằng tài khoản ' +
+        runningEmail +
+        ' (chưa phải ' +
+        EXPECTED_OWNER_EMAIL +
+        '). Hãy đăng nhập Google bằng mail ' +
+        EXPECTED_OWNER_EMAIL +
+        ' rồi mở lại Apps Script và bấm Run!'
+    );
+  }
+  var ss = getTargetSpreadsheet();
   getOrCreateDriveFolder(BILL_DRIVE_FOLDER_NAME);
   getOrCreateDriveFolder(VAULT_DRIVE_FOLDER_NAME);
   getOrCreateVaultTab(ss);
-  Logger.log('Đã cấp quyền thành công (' + SCRIPT_VERSION + ') cho Sheet: ' + ss.getName());
+  Logger.log(
+    'Đã cấp quyền thành công (' +
+      SCRIPT_VERSION +
+      ') cho tài khoản: ' +
+      (runningEmail || EXPECTED_OWNER_EMAIL) +
+      ' | Google Sheet: ' +
+      ss.getName() +
+      ' (' +
+      ss.getUrl() +
+      ')'
+  );
 }
 
 function jsonResponse(obj) {
@@ -303,8 +402,16 @@ function jsonResponse(obj) {
 }
 
 function getOrCreateDriveFolder(folderName) {
-  var folders = DriveApp.getFoldersByName(folderName);
-  return folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+  // Chỉ tìm & tạo thư mục trực tiếp trong My Drive của hutiuxaobo@gmail.com (không lấy nhầm thư mục share từ mail khác)
+  var root = DriveApp.getRootFolder();
+  var rootFolders = root.getFoldersByName(folderName);
+  while (rootFolders.hasNext()) {
+    var folder = rootFolders.next();
+    if (isFileOwnedByExpectedUser(folder)) {
+      return folder;
+    }
+  }
+  return root.createFolder(folderName);
 }
 
 function isValidVaultKey(providedKey) {
@@ -715,7 +822,7 @@ function handleAdminVaultAction(action, data) {
     });
   }
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getTargetSpreadsheet();
   var vaultSheet = getOrCreateVaultTab(ss);
 
   if (action === 'vault_list') {
@@ -1051,7 +1158,7 @@ function doPost(e) {
     var action = String(data.action || '').trim();
 
     if (action === 'public_order_tracker') {
-      return buildPublicOrderTrackerResponse(SpreadsheetApp.getActiveSpreadsheet(), data.sheet_tab);
+      return buildPublicOrderTrackerResponse(getTargetSpreadsheet(), data.sheet_tab);
     }
 
     if (action.indexOf('vault_') === 0) {
@@ -1075,7 +1182,7 @@ function doPost(e) {
       return jsonResponse({ ok: false, rows_written: 0, message: 'Không có dòng sản phẩm nào để ghi.' });
     }
 
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var ss = getTargetSpreadsheet();
     var sheet = getOrCreateTab(ss, data.sheet_tab);
 
     if (isDuplicateOrderCode(sheet, data.order_code)) {
@@ -1175,15 +1282,28 @@ function doGet(e) {
   var action = e && e.parameter && e.parameter.action ? String(e.parameter.action).trim() : '';
   if (action === 'tracker') {
     var reqTab = e && e.parameter && e.parameter.sheetTab ? String(e.parameter.sheetTab).trim() : '';
-    return buildPublicOrderTrackerResponse(SpreadsheetApp.getActiveSpreadsheet(), reqTab);
+    return buildPublicOrderTrackerResponse(getTargetSpreadsheet(), reqTab);
+  }
+  var ownerEmail = getRunningOwnerEmail();
+  var ownerMatched = isExpectedOwnerEmail(ownerEmail);
+  var ss = null;
+  try {
+    ss = getTargetSpreadsheet();
+  } catch (ssErr) {
+    ss = null;
   }
   return jsonResponse({
     ok: true,
     version: SCRIPT_VERSION,
+    owner_email: ownerEmail,
+    expected_owner_email: EXPECTED_OWNER_EMAIL,
+    owner_email_matched: ownerMatched,
+    spreadsheet_id: ss ? ss.getId() : '',
+    spreadsheet_name: ss ? ss.getName() : '',
     bill_image_supported: true,
     vault_supported: true,
     tracker_supported: true,
-    status: 'Buri Tabadi Order, Bill Image, Tracker & Private Admin Vault v4 ready'
+    status: 'Buri Tabadi Order, Bill Image, Tracker & Private Admin Vault v4 ready (' + EXPECTED_OWNER_EMAIL + ')'
   });
 }
 `;
