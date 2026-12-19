@@ -36,6 +36,7 @@ import {
   BURI_RULE_DECK,
   DEFAULT_SHOP_SETTINGS,
   LEGACY_RETIRED_GAS_URLS,
+  LEGACY_RETIRED_SHEET_IDS,
 } from './data/catalog';
 import {
   deleteAdminVaultItemFirestore,
@@ -120,7 +121,10 @@ function readInitialState(): PersistedState {
     const mergedSettings: ShopSettings = {
       ...DEFAULT_SHOP_SETTINGS,
       ...(parsed.settings || {}),
-      sheetId: savedSheetId || DEFAULT_SHOP_SETTINGS.sheetId,
+      sheetId:
+        savedSheetId && !LEGACY_RETIRED_SHEET_IDS.has(savedSheetId)
+          ? savedSheetId
+          : DEFAULT_SHOP_SETTINGS.sheetId,
       gasUrl:
         savedGasUrl && !LEGACY_RETIRED_GAS_URLS.has(savedGasUrl)
           ? savedGasUrl

@@ -29,6 +29,11 @@ export const VIETNAM_BANKS: VietnamBankOption[] = [
 
 export const LEGACY_RETIRED_GAS_URLS = new Set<string>([
   'https://script.google.com/macros/s/AKfycbzKFzznHXqXKrfaEI8k9HeaYr8vuBYpkgTo-QsuGry5WNj6DHLgpo0zHgI_n1oY3UGI/exec',
+  'https://script.google.com/macros/s/AKfycbyd2Mmf3wOyRAMW2OGYTFCWwBm-by8Eq1sKd6QMIo_12p6vIdsrNdEY5RCLDwmE3yKvWQ/exec',
+]);
+
+export const LEGACY_RETIRED_SHEET_IDS = new Set<string>([
+  '1FIZ5VAM2yFn0ZMCId_hguACY0_KDIWwUrKQxkGjrlZ0',
 ]);
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
@@ -37,7 +42,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   sheetId: '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY',
   sheetTab: 'Ăn Khoai Môn',
   gasUrl:
-    'https://script.google.com/macros/s/AKfycbyd2Mmf3wOyRAMW2OGYTFCWwBm-by8Eq1sKd6QMIo_12p6vIdsrNdEY5RCLDwmE3yKvWQ/exec',
+    'https://script.google.com/macros/s/AKfycbyVbNrQrzG2eZNj-bAq22U2ZNVpTwW0a57PlwkuuwoqdfMCOtcCoDlizRtUDoATxk9sEg/exec',
   bankId: 'VCB',
   bankAccount: '9898902025',
   bankHolder: 'NGUYEN MY DUYEN',

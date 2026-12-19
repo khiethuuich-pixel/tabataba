@@ -39,7 +39,7 @@ import {
   parseSheetRowsToTrackedOrders,
   sanitizeTrackedOrdersFromApi,
 } from './orderTracking.ts';
-import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS } from '../data/catalog.ts';
+import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS, LEGACY_RETIRED_GAS_URLS } from '../data/catalog.ts';
 import type { AdminVaultItem, SavedBrandCatalog, ShopSettings, StoreSchedule } from '../types/order.ts';
 
 dotenv.config();
@@ -158,7 +158,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
   function resolveEffectiveGasUrl(rawGasUrl: unknown): string | null {
     const savedGasUrl = parseAllowedGasUrl(readStoreState().shopSettings?.gasUrl);
-    const requested = parseAllowedGasUrl(rawGasUrl);
+    const requestedRaw = parseAllowedGasUrl(rawGasUrl);
+    const requested = requestedRaw && !LEGACY_RETIRED_GAS_URLS.has(requestedRaw) ? requestedRaw : null;
     if (savedGasUrl && (!requested || requested === DEFAULT_SHOP_SETTINGS.gasUrl)) {
       return savedGasUrl;
     }
