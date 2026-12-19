@@ -468,9 +468,20 @@ test('Admin Vault permanently persists items and private images via GAS v4 acros
   }
 });
 
-test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmail.com and flags mismatched accounts', async () => {
+test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmail.com and flags mismatched accounts or sheet permission errors', async () => {
   const { createApiApp } = await import('./createApiApp.ts');
+  const { BURI_APPS_SCRIPT_CODE } = await import('../data/catalog.ts');
   let mockOwnerEmail = 'khiethuuich@gmail.com';
+  let mockSheetAccessible = true;
+  let mockSheetError = '';
+
+  // Verify hardened Apps Script contains trashed/owner guards, PropertiesService caching, and parses cleanly
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('isTrashed()'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes("PropertiesService.getScriptProperties()"));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes("'me' in owners and trashed = false"));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('SHEET_PERMISSION_DENIED'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('sheet_accessible: Boolean(ss)'));
+  assert.doesNotThrow(() => new Function(BURI_APPS_SCRIPT_CODE));
 
   const mockFetch = (async () =>
     new Response(
@@ -480,7 +491,9 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
         owner_email: mockOwnerEmail,
         expected_owner_email: 'hutiuxaobo@gmail.com',
         owner_email_matched: mockOwnerEmail === 'hutiuxaobo@gmail.com',
-        spreadsheet_name: 'Buri Tabadi - Order',
+        sheet_accessible: mockSheetAccessible,
+        sheet_error: mockSheetError,
+        spreadsheet_name: mockSheetAccessible ? 'Buri Tabadi - Order' : '',
         bill_image_supported: true,
         vault_supported: true,
         tracker_supported: true,
@@ -509,7 +522,24 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
     assert.equal(wrongJson.ownerEmailMatched, false);
     assert.ok(wrongJson.message.includes('hutiuxaobo@gmail.com'));
 
+    // Right email, but Sheet permission denied (e.g. Execute as: User accessing web app or locked doc)
     mockOwnerEmail = 'hutiuxaobo@gmail.com';
+    mockSheetAccessible = false;
+    mockSheetError = 'You do not have permission to access the requested document.';
+    const deniedRes = await fetch(`${baseUrl}/api/orders/check-gas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gasUrl: validGasUrl }),
+    });
+    assert.equal(deniedRes.status, 200);
+    const deniedJson = (await deniedRes.json()) as { sheetAccessible: boolean; message: string };
+    assert.equal(deniedJson.sheetAccessible, false);
+    assert.ok(deniedJson.message.includes('capQuyenDriveVaSheet'));
+    assert.ok(deniedJson.message.includes('Execute as: Me'));
+
+    // Right email and accessible Sheet
+    mockSheetAccessible = true;
+    mockSheetError = '';
     const okRes = await fetch(`${baseUrl}/api/orders/check-gas`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -518,12 +548,14 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
     assert.equal(okRes.status, 200);
     const okJson = (await okRes.json()) as {
       ownerEmailMatched: boolean;
+      sheetAccessible: boolean;
       billImageSupported: boolean;
       vaultSupported: boolean;
       trackerSupported: boolean;
       message: string;
     };
     assert.equal(okJson.ownerEmailMatched, true);
+    assert.equal(okJson.sheetAccessible, true);
     assert.equal(okJson.billImageSupported, true);
     assert.equal(okJson.vaultSupported, true);
     assert.equal(okJson.trackerSupported, true);
@@ -532,4 +564,5 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
 

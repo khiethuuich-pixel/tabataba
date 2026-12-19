@@ -310,59 +310,132 @@ function isExpectedOwnerEmail(email) {
 
 function isFileOwnedByExpectedUser(fileOrFolder) {
   try {
+    if (typeof fileOrFolder.isTrashed === 'function' && fileOrFolder.isTrashed()) {
+      return false;
+    }
     var owner = fileOrFolder.getOwner();
-    if (!owner) return true;
+    if (!owner) return false;
     return isExpectedOwnerEmail(owner.getEmail());
   } catch (e) {
-    return true;
+    return false;
   }
 }
 
+function cacheTargetSheetId(sheetId) {
+  try {
+    if (sheetId) {
+      PropertiesService.getScriptProperties().setProperty('BURI_TARGET_SHEET_ID', String(sheetId));
+    }
+  } catch (propErr) {
+    // Bỏ qua nếu không lưu được ScriptProperties
+  }
+}
+
+function tryOpenOwnedSpreadsheetById(sheetId, requireExpectedOwner) {
+  var id = String(sheetId || '').trim();
+  if (!id || id === '__TARGET_SHEET_ID__') return null;
+  try {
+    var file = DriveApp.getFileById(id);
+    if (file.isTrashed()) return null;
+    if (requireExpectedOwner && !isFileOwnedByExpectedUser(file)) {
+      return null;
+    }
+    var opened = SpreadsheetApp.openById(id);
+    if (opened) {
+      opened.getSheets(); // Xác thực có quyền đọc/truy cập thực sự
+      return opened;
+    }
+  } catch (openErr) {
+    return null;
+  }
+  return null;
+}
+
 function getTargetSpreadsheet() {
-  // 1. Ưu tiên mở đúng Google Sheet đang gắn Apps Script nếu thuộc tài khoản hutiuxaobo@gmail.com
-  var active = SpreadsheetApp.getActiveSpreadsheet();
+  // 1. Ưu tiên mở đúng Google Sheet đang gắn Apps Script nếu không bị xóa và thuộc mail hutiuxaobo@gmail.com
+  var active = null;
+  try {
+    active = SpreadsheetApp.getActiveSpreadsheet();
+  } catch (activeAccessErr) {
+    active = null;
+  }
   if (active) {
     try {
       var activeFile = DriveApp.getFileById(active.getId());
-      if (isFileOwnedByExpectedUser(activeFile)) {
+      if (!activeFile.isTrashed() && isFileOwnedByExpectedUser(activeFile)) {
+        active.getSheets();
+        cacheTargetSheetId(active.getId());
         return active;
       }
     } catch (activeErr) {
-      return active;
+      // Nếu file gắn kèm thuộc mail khác hoặc bị khóa quyền -> tiếp tục tìm Sheet của hutiuxaobo@gmail.com
     }
   }
 
-  // 2. Nếu có điền TARGET_SHEET_ID hợp lệ và truy cập được từ Drive của hutiuxaobo@gmail.com
-  var customId = String(TARGET_SHEET_ID || '').trim();
-  if (customId && customId !== '__TARGET_SHEET_ID__') {
-    try {
-      var byId = SpreadsheetApp.openById(customId);
-      if (byId) return byId;
-    } catch (idErr) {
-      // Bỏ qua nếu ID cũ không thuộc hutiuxaobo@gmail.com -> chuyển sang tìm trong Drive của hutiuxaobo@gmail.com
-    }
+  // 2. Nếu có điền TARGET_SHEET_ID hợp lệ và tài khoản đang chạy truy cập được
+  var customSs = tryOpenOwnedSpreadsheetById(TARGET_SHEET_ID, false);
+  if (customSs) {
+    cacheTargetSheetId(customSs.getId());
+    return customSs;
   }
 
-  // 3. Tự động tìm file Google Sheet "Buri Tabadi - Order" trong Google Drive của hutiuxaobo@gmail.com
-  var rootFiles = DriveApp.getRootFolder().getFilesByName(DEFAULT_SPREADSHEET_NAME);
-  while (rootFiles.hasNext()) {
-    var fRoot = rootFiles.next();
-    if (fRoot.getMimeType() === MimeType.GOOGLE_SHEETS && isFileOwnedByExpectedUser(fRoot)) {
-      return SpreadsheetApp.openById(fRoot.getId());
-    }
+  // 3. Mở lại đúng file Google Sheet đã lưu sẵn trong ScriptProperties của hutiuxaobo@gmail.com
+  try {
+    var savedId = PropertiesService.getScriptProperties().getProperty('BURI_TARGET_SHEET_ID');
+    var cachedSs = tryOpenOwnedSpreadsheetById(savedId, true);
+    if (cachedSs) return cachedSs;
+  } catch (cacheErr) {
+    // Tiếp tục tìm trong Drive của hutiuxaobo@gmail.com
   }
 
-  var allNamed = DriveApp.getFilesByName(DEFAULT_SPREADSHEET_NAME);
-  while (allNamed.hasNext()) {
-    var fAny = allNamed.next();
-    if (fAny.getMimeType() === MimeType.GOOGLE_SHEETS && isFileOwnedByExpectedUser(fAny)) {
-      return SpreadsheetApp.openById(fAny.getId());
+  // 4. Tìm file Google Sheet "Buri Tabadi - Order" nằm trong My Drive của hutiuxaobo@gmail.com (bỏ qua thùng rác & file share)
+  try {
+    var rootFiles = DriveApp.getRootFolder().getFilesByName(DEFAULT_SPREADSHEET_NAME);
+    while (rootFiles.hasNext()) {
+      var fRoot = rootFiles.next();
+      if (fRoot.getMimeType() === MimeType.GOOGLE_SHEETS && isFileOwnedByExpectedUser(fRoot)) {
+        var rootSs = tryOpenOwnedSpreadsheetById(fRoot.getId(), true);
+        if (rootSs) {
+          cacheTargetSheetId(rootSs.getId());
+          return rootSs;
+        }
+      }
     }
+  } catch (rootSearchErr) {
+    // Chuyển sang bước tìm kiếm tiếp theo
   }
 
-  // 4. Nếu tài khoản hutiuxaobo@gmail.com chưa có file Sheet nào -> tự tạo mới ngay trong My Drive của hutiuxaobo@gmail.com
-  if (active) return active;
-  return SpreadsheetApp.create(DEFAULT_SPREADSHEET_NAME);
+  // 5. Tìm trong toàn bộ Drive chỉ những file do chính tài khoản này sở hữu ("me" in owners) và chưa xóa
+  try {
+    var safeQueryName = DEFAULT_SPREADSHEET_NAME.replace(/'/g, "\\\\'");
+    var ownedFiles = DriveApp.searchFiles(
+      "title = '" +
+        safeQueryName +
+        "' and mimeType = 'application/vnd.google-apps.spreadsheet' and 'me' in owners and trashed = false"
+    );
+    while (ownedFiles.hasNext()) {
+      var fOwned = ownedFiles.next();
+      if (isFileOwnedByExpectedUser(fOwned)) {
+        var ownedSs = tryOpenOwnedSpreadsheetById(fOwned.getId(), true);
+        if (ownedSs) {
+          cacheTargetSheetId(ownedSs.getId());
+          return ownedSs;
+        }
+      }
+    }
+  } catch (ownedSearchErr) {
+    // Chuyển sang tạo mới
+  }
+
+  // 6. Nếu tài khoản hutiuxaobo@gmail.com chưa có file Sheet nào -> tự tạo mới ngay trong My Drive của hutiuxaobo@gmail.com
+  try {
+    var createdSs = SpreadsheetApp.create(DEFAULT_SPREADSHEET_NAME);
+    cacheTargetSheetId(createdSs.getId());
+    return createdSs;
+  } catch (createErr) {
+    if (active) return active;
+    throw createErr;
+  }
 }
 
 // Chạy hàm này 1 lần trên thanh công cụ Apps Script (nút Run) khi đang đăng nhập mail hutiuxaobo@gmail.com
@@ -402,12 +475,12 @@ function jsonResponse(obj) {
 }
 
 function getOrCreateDriveFolder(folderName) {
-  // Chỉ tìm & tạo thư mục trực tiếp trong My Drive của hutiuxaobo@gmail.com (không lấy nhầm thư mục share từ mail khác)
+  // Chỉ tìm & tạo thư mục trực tiếp trong My Drive của hutiuxaobo@gmail.com (bỏ qua thùng rác & thư mục share từ mail khác)
   var root = DriveApp.getRootFolder();
   var rootFolders = root.getFoldersByName(folderName);
   while (rootFolders.hasNext()) {
     var folder = rootFolders.next();
-    if (isFileOwnedByExpectedUser(folder)) {
+    if (!folder.isTrashed() && isFileOwnedByExpectedUser(folder)) {
       return folder;
     }
   }
@@ -1274,7 +1347,20 @@ function doPost(e) {
         driveNote
     });
   } catch (err) {
-    return jsonResponse({ ok: false, message: 'Lỗi Apps Script: ' + err.message });
+    var errMsg = String((err && err.message) || err || '');
+    if (/permission to access the requested document|do not have permission/i.test(errMsg)) {
+      return jsonResponse({
+        ok: false,
+        code: 'SHEET_PERMISSION_DENIED',
+        message:
+          'Apps Script chưa có quyền mở Google Sheet! Chủ shop hãy mở Apps Script bằng đúng mail ' +
+          EXPECTED_OWNER_EMAIL +
+          ' → bấm Run hàm capQuyenDriveVaSheet → rồi vào Deploy → Manage deployments → Edit → chọn Execute as: Me (' +
+          EXPECTED_OWNER_EMAIL +
+          ') và Who has access: Anyone → Version: New version → Deploy.'
+      });
+    }
+    return jsonResponse({ ok: false, message: 'Lỗi Apps Script: ' + errMsg });
   }
 }
 
@@ -1287,10 +1373,12 @@ function doGet(e) {
   var ownerEmail = getRunningOwnerEmail();
   var ownerMatched = isExpectedOwnerEmail(ownerEmail);
   var ss = null;
+  var sheetError = '';
   try {
     ss = getTargetSpreadsheet();
   } catch (ssErr) {
     ss = null;
+    sheetError = String((ssErr && ssErr.message) || ssErr || '');
   }
   return jsonResponse({
     ok: true,
@@ -1298,6 +1386,8 @@ function doGet(e) {
     owner_email: ownerEmail,
     expected_owner_email: EXPECTED_OWNER_EMAIL,
     owner_email_matched: ownerMatched,
+    sheet_accessible: Boolean(ss),
+    sheet_error: sheetError,
     spreadsheet_id: ss ? ss.getId() : '',
     spreadsheet_name: ss ? ss.getName() : '',
     bill_image_supported: true,

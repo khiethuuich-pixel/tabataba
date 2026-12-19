@@ -423,6 +423,7 @@ export function SettingsModal({
         vaultSupported?: boolean;
         trackerSupported?: boolean;
         ownerEmailMatched?: boolean;
+        sheetAccessible?: boolean;
         message?: string;
       } | null;
       setGasCheckResult({
@@ -430,7 +431,8 @@ export function SettingsModal({
           data?.billImageSupported === true &&
           data?.vaultSupported === true &&
           data?.trackerSupported === true &&
-          data?.ownerEmailMatched !== false,
+          data?.ownerEmailMatched !== false &&
+          data?.sheetAccessible !== false,
         message:
           data?.message || 'Không thể đọc trạng thái Apps Script lúc này. Vui lòng thử lại.',
       });

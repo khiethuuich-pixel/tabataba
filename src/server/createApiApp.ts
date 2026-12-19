@@ -551,7 +551,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     };
 
     try {
-      const gasRes = await fetch(parsedUrl.toString(), {
+      const gasRes = await fetchImpl(parsedUrl.toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(verifiedOrderPayload),
@@ -576,9 +576,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       }
 
       if (json.ok === false) {
+        const rawErrMsg = String(json.message || 'Google Sheet từ chối ghi đơn hàng.');
+        const isPermissionDenied =
+          json.code === 'SHEET_PERMISSION_DENIED' ||
+          /permission to access the requested document|do not have permission/i.test(rawErrMsg);
         res.status(400).json({
           ok: false,
-          message: String(json.message || 'Google Sheet từ chối ghi đơn hàng.'),
+          message: isPermissionDenied
+            ? 'Apps Script chưa có quyền ghi vào Google Sheet (lỗi phân quyền Google). Chủ shop hãy mở Apps Script bằng đúng mail hutiuxaobo@gmail.com → cập nhật Mã Apps Script v4 → bấm Run hàm capQuyenDriveVaSheet → vào Deploy → Manage deployments → Edit → chọn Execute as: Me (hutiuxaobo@gmail.com) và Who has access: Anyone → Version: New version → Deploy.'
+            : rawErrMsg,
         });
         return;
       }
@@ -713,6 +719,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
             ? ownerEmail.toLowerCase() === expectedOwnerEmail.toLowerCase()
             : true;
       const spreadsheetName = typeof json.spreadsheet_name === 'string' ? json.spreadsheet_name.trim() : '';
+      const sheetAccessible = json.sheet_accessible !== false;
+      const sheetError = typeof json.sheet_error === 'string' ? json.sheet_error.trim() : '';
       const version = typeof json.version === 'string' ? json.version : '';
 
       if (!ownerEmailMatched) {
@@ -724,8 +732,26 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           ownerEmail,
           expectedOwnerEmail,
           ownerEmailMatched: false,
+          sheetAccessible,
           version,
           message: `Apps Script hiện đang chạy bằng mail ${ownerEmail}, chưa phải ${expectedOwnerEmail}! Hãy đăng nhập Google bằng mail ${expectedOwnerEmail}, mở Google Sheet của mail đó, dán Mã Apps Script v4 và Deploy link Web App mới.`,
+        });
+        return;
+      }
+
+      if (!sheetAccessible) {
+        res.json({
+          ok: true,
+          billImageSupported,
+          vaultSupported,
+          trackerSupported,
+          ownerEmail,
+          expectedOwnerEmail,
+          ownerEmailMatched: true,
+          sheetAccessible: false,
+          sheetError,
+          version,
+          message: `Apps Script chưa có quyền mở Google Sheet của ${expectedOwnerEmail}${sheetError ? ` (${sheetError})` : ''}! Hãy vào Apps Script bằng mail ${expectedOwnerEmail} → bấm Run hàm capQuyenDriveVaSheet → vào Deploy → Manage deployments → Edit → chọn Execute as: Me (${expectedOwnerEmail}) và Who has access: Anyone → Version: New version → Deploy.`,
         });
         return;
       }
@@ -742,6 +768,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           ownerEmail,
           expectedOwnerEmail,
           ownerEmailMatched: true,
+          sheetAccessible: true,
           spreadsheetName,
           version,
           message: `Đã kết nối chuẩn bản v4${accountNote}! Ảnh bill tự hiện ở cột N + Kho Admin đồng bộ vĩnh viễn + Tab 5 Theo dõi đơn cập nhật trực tiếp từ Google Sheet.`,
