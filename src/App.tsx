@@ -22,6 +22,7 @@ import {
   logoutAdminSession,
   publishActiveCatalogViaApi,
   saveBrandViaApi,
+  saveRuleDeckViaApi,
   saveScheduleViaApi,
   saveShopSettingsViaApi,
   updateAdminVaultItemViaApi,
@@ -136,10 +137,7 @@ function readInitialState(): PersistedState {
         Array.isArray(parsed.products) && parsed.products.length > 0
           ? parsed.products
           : AI_CHI_YU_YUAN_NIE_CATALOG,
-      ruleDeck:
-        Array.isArray(parsed.ruleDeck) && parsed.ruleDeck.length > 0
-          ? parsed.ruleDeck
-          : BURI_RULE_DECK,
+      ruleDeck: BURI_RULE_DECK,
       customer: { ...fallback.customer, ...(parsed.customer || {}), note: '' },
       cart: parsed.cart && typeof parsed.cart === 'object' ? parsed.cart : {},
       readRuleIndices: Array.isArray(parsed.readRuleIndices) ? parsed.readRuleIndices : [],
@@ -261,13 +259,20 @@ export default function App() {
       void fetchStoreState().then((state) => {
         if (!active || !state) return;
         if (state.shopSettings) {
-          setSettings((prev) => ({
-            ...prev,
-            ...state.shopSettings,
-          }));
+          setSettings((prev) => {
+            const next = { ...prev, ...state.shopSettings };
+            return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+          });
+        }
+        if (state.ruleDeck && state.ruleDeck.length > 0) {
+          setRuleDeck((prev) =>
+            JSON.stringify(prev) === JSON.stringify(state.ruleDeck) ? prev : state.ruleDeck!
+          );
         }
         if (state.schedule) {
-          setStoreSchedule(state.schedule);
+          setStoreSchedule((prev) =>
+            JSON.stringify(prev) === JSON.stringify(state.schedule) ? prev : state.schedule!
+          );
           if (state.schedule.batchLabel) {
             setSettings((prev) =>
               prev.batchLabel === state.schedule?.batchLabel
@@ -277,13 +282,24 @@ export default function App() {
           }
         }
         if (state.activeCatalog && state.activeCatalog.products.length > 0) {
-          setActiveBrandId(state.activeCatalog.brandId);
-          setProducts(state.activeCatalog.products);
-          setSettings((prev) => ({
-            ...prev,
-            batchLabel: state.activeCatalog!.brandName,
-            sheetTab: state.activeCatalog!.sheetTab || state.activeCatalog!.brandName,
-          }));
+          setActiveBrandId((prev) =>
+            prev === state.activeCatalog!.brandId ? prev : state.activeCatalog!.brandId
+          );
+          setProducts((prev) =>
+            JSON.stringify(prev) === JSON.stringify(state.activeCatalog!.products)
+              ? prev
+              : state.activeCatalog!.products
+          );
+          setSettings((prev) => {
+            const nextBatch = state.activeCatalog!.brandName;
+            const nextTab = state.activeCatalog!.sheetTab || state.activeCatalog!.brandName;
+            if (prev.batchLabel === nextBatch && prev.sheetTab === nextTab) return prev;
+            return {
+              ...prev,
+              batchLabel: nextBatch,
+              sheetTab: nextTab,
+            };
+          });
         }
       });
     };
@@ -1194,6 +1210,20 @@ export default function App() {
             return;
           }
           setRuleDeck(next);
+          if (adminToken) {
+            void saveRuleDeckViaApi(adminToken, next)
+              .then((saved) => {
+                setRuleDeck(saved);
+                showToast('Đã lưu nội dung lưu ý & đồng bộ sang mọi thiết bị!');
+              })
+              .catch((err) => {
+                showToast(
+                  err instanceof Error
+                    ? err.message
+                    : 'Đã lưu cục bộ (chưa đồng bộ được nội dung lưu ý lên máy chủ).'
+                );
+              });
+          }
         }}
         onReplaceCatalog={(items, newBatchLabel) => {
           if (!isAdmin) {

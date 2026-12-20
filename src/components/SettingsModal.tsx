@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BookmarkCheck,
@@ -193,8 +193,15 @@ export function SettingsModal({
   } | null>(null);
   const [personalizedAppsScript, setPersonalizedAppsScript] = useState<string>(BURI_APPS_SCRIPT_CODE);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setDraft(settings);
     setDraftRules(ruleDeck);
     setLoginError('');
@@ -1283,7 +1290,7 @@ export function SettingsModal({
                           className="w-full px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                         />
                         <textarea
-                          rows={2}
+                          rows={4}
                           aria-label={`Nội dung mục ${itemIdx + 1}`}
                           value={item.text}
                           onChange={(e) => {
@@ -1301,6 +1308,36 @@ export function SettingsModal({
                           }}
                           className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                         />
+                        {!item.isCalloutBox && (
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-bold text-[#B02458]">
+                              Khung nhấn mạnh màu hồng (để trống nếu không hiện)
+                            </label>
+                            <input
+                              type="text"
+                              aria-label={`Khung nhấn mạnh mục ${itemIdx + 1}`}
+                              value={item.highlightNote || ''}
+                              placeholder="Ví dụ: không nhận cọc"
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const next = draftRules.map((p, pIdx) =>
+                                  pIdx === editingRuleIdx
+                                    ? {
+                                        ...p,
+                                        items: p.items.map((it, j) =>
+                                          j === itemIdx
+                                            ? { ...it, highlightNote: val || undefined }
+                                            : it
+                                        ),
+                                      }
+                                    : p
+                                );
+                                setDraftRules(next);
+                              }}
+                              className="w-full px-3 py-1.5 text-xs sm:text-sm font-semibold bg-[#FFF0F5] border border-[#F4A6BE] rounded-xl text-[#B02458] focus:outline-none focus:bg-white focus:border-[#D43F6B]"
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

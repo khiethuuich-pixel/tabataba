@@ -622,10 +622,53 @@ test('PUT /api/admin/settings enforces Admin auth, validates gasUrl/sheetId, and
     assert.equal(stateRes.status, 200);
     const stateJson = (await stateRes.json()) as {
       shopSettings: { gasUrl: string; sheetId: string; sheetTab: string } | null;
+      ruleDeck: Array<{ id: string; title: string; items: Array<{ heading: string; highlightNote?: string }> }> | null;
     };
     assert.equal(stateJson.shopSettings?.gasUrl, newGasUrl);
     assert.equal(stateJson.shopSettings?.sheetId, newSheetId);
     assert.equal(stateJson.shopSettings?.sheetTab, 'Ăn Khoai Môn');
+    assert.equal(stateJson.ruleDeck, null);
+
+    // 5. PUT /api/admin/rules blocks unauthenticated caller and syncs ruleDeck to GET /api/store/state
+    const unauthRulesRes = await fetch(`${baseUrl}/api/admin/rules`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ruleDeck: [] }),
+    });
+    assert.equal(unauthRulesRes.status, 401);
+
+    const saveRulesRes = await fetch(`${baseUrl}/api/admin/rules`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        ruleDeck: [
+          {
+            id: 'r1',
+            index: 0,
+            tabLabel: 'Trang 1/3',
+            pagerLabel: 'Trang 1 / 3',
+            title: 'Về việc thanh toán và giá order',
+            subtitle: '',
+            items: [
+              {
+                heading: 'Chuyển khoản đủ 100%',
+                text: 'Hàng order Buri chỉ nhận chuyển khoản đủ, không nhận cọc.',
+                highlightNote: 'không nhận cọc',
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    assert.equal(saveRulesRes.status, 200);
+
+    const stateAfterRulesRes = await fetch(`${baseUrl}/api/store/state`);
+    assert.equal(stateAfterRulesRes.status, 200);
+    const stateAfterRulesJson = (await stateAfterRulesRes.json()) as {
+      ruleDeck: Array<{ id: string; title: string; items: Array<{ heading: string; highlightNote?: string }> }> | null;
+    };
+    assert.equal(stateAfterRulesJson.ruleDeck?.[0]?.title, 'Về việc thanh toán và giá order');
+    assert.equal(stateAfterRulesJson.ruleDeck?.[0]?.items?.[0]?.highlightNote, 'không nhận cọc');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;

@@ -5,8 +5,15 @@ import type { RuleEntry, RulePage } from '../types/order';
 import { canNavigateToRulePage, canUnlockAgreement, countCoreRulesRead } from '../utils/orderLogic';
 
 function renderInlineBold(text: string): ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const parts = text.split(/(==[^=]+==|\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
+    if (part.startsWith('==') && part.endsWith('==') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-[#C8235A]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
         <strong key={idx} className="font-bold text-[#3B2118]">
@@ -118,7 +125,7 @@ export function RulesStep({
             <span aria-hidden="true" className="text-[#C79BA8]">·</span>
             <span className="text-[#5C3B31]">Đợt mở order {batchLabel}</span>
           </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-4xl font-bold tracking-tight uppercase text-[#D43F6B] [text-wrap:balance]">
+          <h1 className="mt-1 font-display text-2xl sm:text-4xl font-bold tracking-tight uppercase text-[#9E1F4E] [text-wrap:balance]">
             LƯU Ý TRƯỚC KHI ĐẶT ORDER
           </h1>
           <p className="mt-1.5 text-xs sm:text-[15px] leading-relaxed text-[#5C3B31]">
@@ -184,7 +191,7 @@ export function RulesStep({
         >
           <div className="pb-4 sm:pb-5 border-b border-dashed border-[#F5CBD8]">
             <p className="text-xs font-bold text-[#D43F6B] tabular-nums">{activeRule.pagerLabel}</p>
-            <h2 className="mt-1 font-display text-xl sm:text-2xl font-bold text-[#3B2118]">
+            <h2 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[#9E1F4E] tracking-tight">
               {activeRule.title}
             </h2>
             {activeRule.subtitle && (
@@ -202,7 +209,7 @@ export function RulesStep({
                 >
                   {section.title && (
                     <div className="pb-3 border-b border-dashed border-[#F5CBD8]">
-                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#D43F6B]">
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#C82E61]">
                         {section.title}
                       </h3>
                       {section.note && (
@@ -226,7 +233,7 @@ export function RulesStep({
                             </h4>
                           )}
                           <p className="text-base sm:text-[17px] font-bold leading-snug text-[#B02458]">
-                            {item.text}
+                            {renderInlineBold(item.text)}
                           </p>
                         </div>
                       ) : (
@@ -261,7 +268,7 @@ export function RulesStep({
                         </h3>
                       )}
                       <p className="text-base sm:text-[17px] font-bold leading-snug text-[#B02458]">
-                        {item.text}
+                        {renderInlineBold(item.text)}
                       </p>
                     </div>
                   </div>

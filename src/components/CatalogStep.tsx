@@ -104,7 +104,7 @@ export function CatalogStep({
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{groups.length} nhóm chất</span>
           </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#9E1F4E]">
             {batchLabel}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#7A554A]">

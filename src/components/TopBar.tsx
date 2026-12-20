@@ -16,11 +16,11 @@ interface TopBarProps {
 }
 
 const STEPS: { step: OrderStep; label: string; mdLabel: string; xsLabel: string }[] = [
-  { step: 1, label: '1. Lưu ý', mdLabel: '1. Lưu ý', xsLabel: '1. Lưu ý' },
-  { step: 2, label: '2. Thông tin', mdLabel: '2. Thông tin', xsLabel: '2. Khách' },
-  { step: 3, label: '3. Chọn sản phẩm', mdLabel: '3. Chọn', xsLabel: '3. Chọn' },
-  { step: 4, label: '4. Thanh toán QR', mdLabel: '4. QR', xsLabel: '4. QR' },
-  { step: 5, label: '5. Theo dõi đơn', mdLabel: '5. Theo dõi', xsLabel: '5. Tra đơn' },
+  { step: 1, label: 'Lưu ý', mdLabel: 'Lưu ý', xsLabel: 'Lưu ý' },
+  { step: 2, label: 'Thông tin', mdLabel: 'Thông tin', xsLabel: 'Thông tin' },
+  { step: 3, label: 'Chọn sản phẩm', mdLabel: 'Chọn sản phẩm', xsLabel: 'Chọn sản phẩm' },
+  { step: 4, label: 'Thanh toán', mdLabel: 'Thanh toán', xsLabel: 'Thanh toán' },
+  { step: 5, label: 'Theo dõi đơn hàng', mdLabel: 'Theo dõi đơn hàng', xsLabel: 'Theo dõi đơn hàng' },
 ];
 
 export function TopBar({
@@ -58,7 +58,7 @@ export function TopBar({
         {!isStoreClosed ? (
           <nav
             aria-label="Tiến trình đặt hàng và theo dõi đơn"
-            className="flex-1 min-w-0 flex items-center justify-between sm:justify-center gap-0.5 sm:gap-4 md:gap-5 overflow-x-auto no-scrollbar snap-x"
+            className="flex-1 min-w-0 flex items-center justify-start sm:justify-center gap-3 sm:gap-4 md:gap-5 overflow-x-auto no-scrollbar snap-x px-1 sm:px-0"
           >
             {STEPS.map(({ step, label, mdLabel, xsLabel }) => {
               const isActive = currentStep === step;
@@ -119,7 +119,7 @@ export function TopBar({
                 currentStep === 5 ? 'text-[#D43F6B]' : 'text-[#6A483E] hover:text-[#3B2118]'
               }`}
             >
-              <span>5. Theo dõi đơn</span>
+              <span>Theo dõi đơn hàng</span>
               {currentStep === 5 && (
                 <span
                   aria-hidden="true"

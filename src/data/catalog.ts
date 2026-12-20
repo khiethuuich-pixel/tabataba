@@ -173,70 +173,96 @@ export const BUILT_IN_BRAND_LIBRARY: SavedBrandCatalog[] = [
 
 export const BURI_RULE_DECK: RulePage[] = [
   {
-    id: 'rule-page-1',
+    id: 'r1',
     index: 0,
     tabLabel: 'Trang 1/3',
-    pagerLabel: 'Trang 1 / 3 · Thanh toán & Giá order',
-    title: 'Thanh toán, độ tuổi & cách tính giá order',
-    subtitle: 'Đọc kỹ các điều khoản thanh toán để tránh nhầm lẫn khi chốt đơn cùng Buri nha.',
+    pagerLabel: 'Trang 1 / 3',
+    title: 'VỀ VIỆC THANH TOÁN VÀ GIÁ ORDER',
+    subtitle: '',
     items: [
       {
-        heading: '1. Chuyển khoản đủ 100% giá trị đơn hàng',
-        text: 'Tất cả đơn đặt hàng order tại Buri Tabadi đều yêu cầu **chuyển khoản đủ 100% tiền hàng** ngay tại bước thanh toán QR. Hệ thống chỉ ghi nhận đơn khi đã thanh toán đủ 100% và gửi kèm bill chuyển khoản.',
+        sectionTitle: 'VỀ VIỆC THANH TOÁN',
+        heading: '1. Chuyển khoản đủ 100%',
+        text: 'Hàng order Buri chỉ nhận chuyển khoản đủ, không nhận cọc. Sau khi đóng order thì Buri đã chốt đơn với hãng nên không hỗ trợ huỷ đơn, hoàn tiền. Các cục dàng cân nhắc kĩ trước khi đặt nhé!',
+      },
+      {
+        heading: '2. Đối với người dưới 18 tuổi',
+        text: 'Nếu bạn dưới 18 tuổi, hãy trao đổi trước với phụ huynh trước khi đặt hàng và có trách nhiệm với đơn hàng của mình. ==Sau khi hoàn tất đặt hàng theo thoả thuận, Buri xin phép không giải quyết các khiếu nại hoàn tiền hoặc huỷ đơn đến từ phía phụ huynh các bạn.== Nên hãy cân nhắc thật kỹ trước khi đặt hàng nhé!',
+      },
+      {
+        sectionTitle: 'GIÁ ORDER',
+        heading: '',
+        text: 'Giá order sẽ thay đổi tuỳ theo tỉ giá đổi tiền, hiện tại Buri đang nhận mốc giá ổn định nhất có thể cho mọi người, nhưng nếu tỉ giá tăng lên cao thì Buri cũng phải điều chỉnh lại giá nhận order. Vậy nên, giá giữa các đợt order có thể sẽ khác nhau, không thể cam kết chắc chắn. Nên các cục dàng cần cân nhắc trước khi mua hàng nha.',
         highlightNote:
-          'Không nhận cọc, không nhận COD, không hỗ trợ hủy hoặc đổi mẫu sau khi Buri đã chốt đơn với hãng.',
-      },
-      {
-        heading: '2. Đối với các cục dàng dưới 18 tuổi',
-        text: 'Các bạn dưới 18 tuổi vui lòng **hỏi ý kiến và được sự đồng ý của phụ huynh** trước khi chuyển khoản đặt mua. Buri xin phép không giải quyết hoàn tiền với lý do gia đình không cho phép sau khi đơn đã đặt.',
-      },
-      {
-        heading: '3. Giá order trên web đã gồm những gì?',
-        text: '- Giá hiển thị trên từng mẫu **chỉ là giá tiền hàng order** (đã tính công mua và tỷ giá).\n- **Chưa bao gồm phí cân nặng** Trung – Việt (**25.000₫/kg**, cân thực tế khi hàng về kho Việt Nam, tính theo số gram thực tế nên rất nhẹ nhàng nha) và **phí ship nội địa** tới tay bạn.',
+          'Giá order chưa bao gồm phí cân và các khoản ship khác (phí cân hiện tại là 25.000/kg)',
       },
     ],
   },
   {
-    id: 'rule-page-2',
+    id: 'r2',
     index: 1,
     tabLabel: 'Trang 2/3',
-    pagerLabel: 'Trang 2 / 3 · Thời gian đợi & Unbox',
-    title: 'Thời gian chờ hàng order & quy định unbox',
-    subtitle: 'Taba thủ công cần thời gian làm theo lô và vận chuyển xuyên biên giới.',
+    pagerLabel: 'Trang 2 / 3',
+    title: 'THỜI GIAN NHẬN HÀNG & HÌNH THỨC MỞ BÁN CỦA CÁC HÃNG',
+    subtitle: '',
     items: [
       {
-        heading: '1. Thời gian làm hàng và vận chuyển',
-        text: '- Taba là sản phẩm **đổ khuôn thủ công 100%** theo từng đợt mở bán của hãng. Thời gian chờ hãng sản xuất và vận chuyển về Việt Nam thường từ **3 – 6 tuần** (có thể nhanh hơn hoặc chậm hơn tùy tiến độ hãng và thông quan).\n- Nếu cục dàng cần gấp để tặng quà đúng ngày thì hãy cân nhắc kỹ trước khi đặt nha.',
+        sectionTitle: 'HÌNH THỨC MỞ BÁN',
+        sectionNote: '(phần này có liên quan đến thời gian nhận hàng)',
+        heading: '1. Mở bán có giới hạn:',
+        text: '- Giới hạn số lượng: ví dụ hãng thông báo chỉ mở bán 200 cái, hết là hết (không cam kết săn được hình thức này)\n- Giới hạn thời gian: Không giới hạn số lượng sản phẩm nhưng chỉ mở bán trong 5 - 10 phút. Đóng link là không còn order được, cần chờ đợt sau. (Sẽ có hãng không mở thêm đợt sau, còn các hãng có mở thêm thì thường đợt sau sẽ cách vài tháng so với đợt đầu)',
       },
       {
-        heading: '2. Thông báo khi hàng về & thanh toán phí cân',
-        text: 'Khi hàng về kho Việt Nam, Buri sẽ nhắn trực tiếp qua **Zalo / số điện thoại** bạn đã điền ở bước 2 để báo tổng cân nặng thực tế và gửi hàng cho bạn.',
+        heading: '2. Mở bán lâu dài',
+        text: 'Còn link sản phẩm là còn đặt được, nếu hãng đã gỡ link có nghĩa là không còn mua được nha. Và các hãng bán lâu dài cũng sẽ cần thời gian sản xuất hàng - không phải đặt là có hàng gửi đi liền.',
       },
       {
-        heading: '3. Quy định bắt buộc quay video unbox',
-        text: 'Để bảo vệ quyền lợi nếu có sai sót thiếu hàng hoặc nhầm mẫu, bạn vui lòng **quay video unbox liền mạch từ lúc gói hàng còn nguyên niêm phong** (thấy rõ mã vận đơn, không cắt ghép).',
+        sectionTitle: 'THỜI GIAN NHẬN HÀNG ORDER LÀ BAO LÂU?',
+        heading: '',
+        text: 'Các hãng taba sản xuất hàng theo đơn đặt, không sản xuất sẵn (kể cả hãng bán theo hình thức lâu dài). Vậy nên hàng order ==MẶC ĐỊNH VỀ LÂU== (có thể kéo dài hơn 2 tháng)\nThời gian nhận hàng còn bị ảnh hưởng bởi các yếu tố khác như: kẹt biên, kiểm hoá, thời tiết,... và **Buri không can thiệp vào các yếu tố này** được. Các cục dàng cần cân nhắc kỹ khả năng chờ hàng trước khi đặt nhé.\nTuy nhiên không có nghĩa lúc nào hàng cũng sẽ về lâu, nếu hãng gửi hàng nhanh và vận chuyển thuận lợi thì hàng hoàn toàn có thể về sớm.',
+      },
+      {
+        heading: '',
+        text: 'Buri không giải đáp các khiếu nại về thời gian nhận hàng vì đã thông báo đầy đủ các vấn đề về thời gian nhận hàng tại đây',
+        isCalloutBox: true,
+      },
+      {
+        heading: 'Khi Buri đóng order',
+        text: 'Web đăng kí mua hàng sẽ tự đóng, Buri không nhận thêm đơn. Các cục dàng đợi Buri thông báo nhận đợt sau nhé.',
+        isCalloutBox: true,
+      },
+      {
+        heading: '',
+        text: 'Buri không nhận order theo yêu cầu',
         isCalloutBox: true,
       },
     ],
   },
   {
-    id: 'rule-page-3',
+    id: 'r3',
     index: 2,
     tabLabel: 'Trang 3/3',
-    pagerLabel: 'Trang 3 / 3 · Đặc tính taba thủ công',
-    title: 'Đặc tính silicone thủ công & lưu ý chất mềm lỏng',
-    subtitle: 'Hiểu rõ đặc tính tự nhiên của squishy thủ công trước khi chọn chất bùn/kem.',
+    pagerLabel: 'Trang 3 / 3',
+    title: 'Về tình trạng sản phẩm',
+    subtitle: '',
     isAppendix: true,
     items: [
       {
-        heading: '1. Đặc tính tự nhiên của hàng thủ công (handmade)',
-        text: '- Vì được đổ khuôn và trang trí hoàn toàn bằng tay, taba có thể có **bọt khí nhỏ, bụi mịn li ti, đường viền khuôn nhẹ hoặc chênh lệch màu sắc đôi chút** so với ảnh chụp ánh sáng studio.\n- Những chi tiết nhỏ này là đặc trưng bình thường của squishy thủ công, không phải hàng lỗi và hãng không hỗ trợ đổi trả.',
+        heading: 'Tình trạng taba',
+        text: 'Taba là hàng thủ công - mặc định có lỗi (kể cả từ khâu sản xuất): bụi nhẹ, lem màu, cấn nhẹ, hình vẽ không đồng đều,...\nNếu các cục dàng có social của hãng có thể lên xem xác nhận thông tin. Kể cả hãng cũng sẽ thông báo trước là hàng mặc định có lỗi nhỏ trên trang của họ. Cho nên, các cục dàng cần cân nhắc kĩ trước khi đặt hàng **vì Buri không chịu trách nhiệm với lỗi từ nhà sản xuất.**',
       },
       {
-        heading: '2. Lưu ý riêng với các chất mềm, lỏng (sữa chua, kem mềm, bùn kem dưỡng)',
-        text: '- Các chất càng mềm, càng hồi chậm thì trong quá trình vận chuyển đường dài càng dễ bị **hằn túi, lệch form nhẹ hoặc nứt bề mặt nhẹ** (xem 2 ảnh minh họa thực tế ngay bên dưới).\n- Nếu bạn là người thích bề mặt hoàn hảo 100% không vết hằn, hãy cân nhắc chọn nhóm chất **kem khô (Sữa bò / Sữa đậm)** để giữ form tốt hơn nha.',
-        highlightNote:
-          'Buri luôn dặn hãng đóng gói chống sốc kỹ nhất có thể, nhưng không thể cam kết 100% không cấn hằn với các chất siêu mềm lỏng.',
+        heading: 'Tình trạng bao bì',
+        text: 'Khoảng thời gian từ tháng 10 đến tháng 2, thời tiết bên Trung sẽ trở nên lạnh hơn do vào đông và một số nơi còn có tuyết - cho nên bao bì của taba vào mùa này rất dễ bị rách, bục, lủng túi. **Đây là điều Buri không thể kiểm soát**, nên nếu hãng có gửi kèm túi thay thì Buri sẽ gửi đầy đủ cho bạn nhé',
+      },
+      {
+        heading: 'Về chất của taba trong quá trình vận chuyển',
+        text: 'Các loại chất thuộc dạng lỏng mềm như: sữa chua, kem siêu mềm, kem lỏng, nước, kem nước,... rất dễ xảy ra tình trạng cấn, nứt nhẹ khi vận chuyển. Nên các cục dàng hãy cân nhắc kĩ trước khi đặt hàng loại chất này.\nVới các chất khác, cho đến nay tình trạng hàng hoá đến tay Buri vẫn rất ổn nhưng không thể cam kết trước là sẽ không xảy ra tình trạng bị cấn, nứt vì điều này còn phụ thuộc vào các khâu vận chuyển.\nNếu có vấn đề xảy ra, Buri chỉ có thể hỗ trợ bạn liên hệ với hãng để xử lí nhưng cách xử lí như thế nào còn phụ thuộc vào hãng, không thể chỉ mình Buri quyết định.',
+      },
+      {
+        heading: '',
+        text: 'Nên nếu xảy ra vấn đề mà hãng không đưa ra được phương pháp giải quyết phù hợp thì Buri cũng không thể làm gì hơn. Cục dàng cân nhắc thật kĩ nhé',
+        isCalloutBox: true,
       },
     ],
   },

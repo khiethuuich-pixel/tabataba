@@ -65,7 +65,7 @@ export function CustomerInfoStep({
               <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Đã xác nhận đọc đủ 3/3 trang lưu ý</span>
             </p>
-            <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#3B2118] leading-snug">
+            <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#9E1F4E] leading-snug">
               Điền thông tin của cục dàng ở đây nhaa
             </h1>
             <p className="text-xs sm:text-sm text-[#7A554A] mt-0.5">

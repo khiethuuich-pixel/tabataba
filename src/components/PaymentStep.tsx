@@ -477,7 +477,7 @@ export function PaymentStep({
                 <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Đã xác nhận chuyển khoản đủ 100%</span>
               </p>
-              <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#3B2118] break-words">
+              <h1 className="mt-1 font-display text-xl sm:text-3xl font-bold text-[#9E1F4E] break-words">
                 Đặt order thành công · {submittedOrder.orderCode}
               </h1>
               <p className="mt-1.5 text-xs sm:text-sm text-[#5C3B31]">{submittedOrder.syncNote}</p>
@@ -598,7 +598,7 @@ export function PaymentStep({
               Mã đơn: <strong className="font-mono text-[#D43F6B] break-all">{orderCode}</strong>
             </span>
           </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#9E1F4E]">
             Xác nhận đơn và thanh toán
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#5C3B31]">
@@ -819,9 +819,6 @@ export function PaymentStep({
               <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
                 CỔNG XÁC THỰC ẢNH BILL CHUYỂN KHOẢN
               </h2>
-              <p className="text-xs text-[#7A554A] mt-0.5">
-                Hệ thống tự động kiểm tra ảnh bill thật (đúng STK Buri Tabadi, đủ 100% số tiền và đúng mã đơn hàng), sau đó tự lưu và gắn link bill lên Google Sheet để shop đối chiếu.
-              </p>
             </div>
 
             <div className="space-y-4">

@@ -1,4 +1,4 @@
-import type { SavedBrandCatalog, ShopSettings, StoreSchedule } from '../types/order';
+import type { RulePage, SavedBrandCatalog, ShopSettings, StoreSchedule } from '../types/order';
 
 export type AdminAuthMode = 'loading' | 'needs_claim' | 'claimed' | 'env_configured';
 
@@ -12,6 +12,7 @@ export interface StoreStateResponse {
   schedule: StoreSchedule | null;
   activeCatalog: SavedBrandCatalog | null;
   shopSettings: Partial<ShopSettings> | null;
+  ruleDeck: RulePage[] | null;
 }
 
 function authHeaders(token: string | null): Record<string, string> {
@@ -39,6 +40,7 @@ export async function fetchStoreState(): Promise<StoreStateResponse | null> {
       schedule: (data.schedule as StoreSchedule | null) || null,
       activeCatalog: (data.activeCatalog as SavedBrandCatalog | null) || null,
       shopSettings: (data.shopSettings as Partial<ShopSettings> | null) || null,
+      ruleDeck: Array.isArray(data.ruleDeck) && data.ruleDeck.length > 0 ? (data.ruleDeck as RulePage[]) : null,
     };
   } catch {
     return null;
@@ -128,6 +130,19 @@ export async function saveShopSettingsViaApi(
     throw new Error(String(data.error || 'Không thể lưu cài đặt kết nối lên máy chủ.'));
   }
   return data.shopSettings as Partial<ShopSettings>;
+}
+
+export async function saveRuleDeckViaApi(token: string, ruleDeck: RulePage[]): Promise<RulePage[]> {
+  const res = await fetch('/api/admin/rules', {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify({ ruleDeck }),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || !Array.isArray(data.ruleDeck)) {
+    throw new Error(String(data.error || 'Không thể lưu nội dung lưu ý lên máy chủ.'));
+  }
+  return data.ruleDeck as RulePage[];
 }
 
 export async function saveScheduleViaApi(

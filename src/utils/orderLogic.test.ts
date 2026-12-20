@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_CHI_YU_YUAN_NIE_CATALOG, DEFAULT_SHOP_SETTINGS } from '../data/catalog';
+import { AI_CHI_YU_YUAN_NIE_CATALOG, BURI_RULE_DECK, DEFAULT_SHOP_SETTINGS } from '../data/catalog';
 import {
   buildVietQrEmvPayload,
   buildVietQrUrl,
@@ -325,4 +325,30 @@ test('resolveTrackedProductImage matches tracked Sheet rows by code, name, and t
     ''
   );
 });
+
+test('BURI_RULE_DECK ships the exact 3-page Buri Tabadi wording in source code', () => {
+  assert.equal(BURI_RULE_DECK.length, 3);
+  assert.equal(BURI_RULE_DECK[0].title, 'VỀ VIỆC THANH TOÁN VÀ GIÁ ORDER');
+  assert.equal(BURI_RULE_DECK[0].items[0].sectionTitle, 'VỀ VIỆC THANH TOÁN');
+  assert.equal(BURI_RULE_DECK[0].items[0].heading, '1. Chuyển khoản đủ 100%');
+  assert.equal(BURI_RULE_DECK[0].items[0].highlightNote, undefined);
+  assert.equal(BURI_RULE_DECK[0].items[1].heading, '2. Đối với người dưới 18 tuổi');
+  assert.equal(BURI_RULE_DECK[0].items[1].highlightNote, undefined);
+  assert.ok(BURI_RULE_DECK[0].items[1].text.includes('==Sau khi hoàn tất đặt hàng'));
+  assert.equal(BURI_RULE_DECK[0].items[2].sectionTitle, 'GIÁ ORDER');
+  assert.ok(BURI_RULE_DECK[0].items[2].highlightNote?.includes('25.000/kg'));
+
+  assert.equal(BURI_RULE_DECK[1].title, 'THỜI GIAN NHẬN HÀNG & HÌNH THỨC MỞ BÁN CỦA CÁC HÃNG');
+  assert.equal(BURI_RULE_DECK[1].items[0].sectionTitle, 'HÌNH THỨC MỞ BÁN');
+  assert.equal(BURI_RULE_DECK[1].items[2].sectionTitle, 'THỜI GIAN NHẬN HÀNG ORDER LÀ BAO LÂU?');
+  assert.equal(BURI_RULE_DECK[1].items[2].heading, '');
+  assert.equal(BURI_RULE_DECK[1].items[2].highlightNote, undefined);
+  assert.ok(BURI_RULE_DECK[1].items[2].text.includes('==MẶC ĐỊNH VỀ LÂU=='));
+  assert.equal(BURI_RULE_DECK[1].items[4].heading, 'Khi Buri đóng order');
+  assert.equal(BURI_RULE_DECK[1].items[4].isCalloutBox, true);
+
+  assert.equal(BURI_RULE_DECK[2].title, 'Về tình trạng sản phẩm');
+  assert.equal(BURI_RULE_DECK[2].isAppendix, true);
+});
+
 

@@ -332,13 +332,11 @@ export function OrderTrackingStep({
             <span aria-hidden="true">·</span>
             <span className="text-[#D43F6B]">Đợt {resolvedTabLabel}</span>
           </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#3B2118]">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#9E1F4E]">
             Tra cứu trạng thái đơn hàng
           </h1>
           <p className="text-xs sm:text-sm text-[#5C3B31] max-w-2xl leading-relaxed">
-            Dữ liệu cập nhật trực tiếp từ Google Sheet của shop. Tìm bằng <strong>tên khách</strong>,{' '}
-            <strong>3 số cuối số điện thoại</strong>, <strong>tên sản phẩm</strong> hoặc{' '}
-            <strong>ghi chú chất</strong>.
+            Nhập tên hoặc số điện thoại để tra đơn
           </p>
         </div>
 
