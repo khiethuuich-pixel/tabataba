@@ -6,6 +6,8 @@ import type {
   PaymentGateMode,
   PaymentGateResult,
   ProductItem,
+  RuleEntry,
+  RulePage,
   SavedBrandCatalog,
   ShopSettings,
   SortOption,
@@ -189,6 +191,60 @@ export function canNavigateToRulePage(targetIndex: number, readRuleIndices: numb
     if (!set.has(i)) return false;
   }
   return true;
+}
+
+export interface RulePartGroup {
+  id: string;
+  title?: string;
+  note?: string;
+  entries: RuleEntry[];
+}
+
+export function groupRuleParts(page: RulePage): RulePartGroup[] {
+  const hasSections = page.items.some((item) => Boolean(item.sectionTitle?.trim()));
+  const rawGroups: { title?: string; note?: string; entries: RuleEntry[] }[] = [];
+
+  if (hasSections) {
+    for (const item of page.items) {
+      if (item.sectionTitle?.trim()) {
+        rawGroups.push({
+          title: item.sectionTitle,
+          note: item.sectionNote,
+          entries: [item],
+        });
+      } else if (rawGroups.length > 0) {
+        rawGroups[rawGroups.length - 1].entries.push(item);
+      } else {
+        rawGroups.push({ entries: [item] });
+      }
+    }
+  } else {
+    for (const item of page.items) {
+      if (!item.isCalloutBox && item.heading?.trim()) {
+        rawGroups.push({ entries: [item] });
+      } else if (rawGroups.length > 0) {
+        rawGroups[rawGroups.length - 1].entries.push(item);
+      } else {
+        rawGroups.push({ entries: [item] });
+      }
+    }
+  }
+
+  return rawGroups.map((group, idx) => ({
+    ...group,
+    id: `${page.id}-part-${idx}`,
+  }));
+}
+
+export function getAllRulePartIds(ruleDeck: RulePage[]): string[] {
+  return ruleDeck.flatMap((page) => groupRuleParts(page).map((part) => part.id));
+}
+
+export function isRulePageFullyRead(page: RulePage, readPartIds: string[]): boolean {
+  const parts = groupRuleParts(page);
+  if (parts.length === 0) return true;
+  const checkedSet = new Set(readPartIds);
+  return parts.every((part) => checkedSet.has(part.id));
 }
 
 export interface CustomerValidationErrors {

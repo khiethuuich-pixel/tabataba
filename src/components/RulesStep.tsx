@@ -1,8 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Eye, Lock, ShieldCheck } from 'lucide-react';
 import { BURI_LOGO_IMAGE, HOMIE_EXAMPLE_IMAGE_1, HOMIE_EXAMPLE_IMAGE_2 } from '../data/catalog';
-import type { RuleEntry, RulePage } from '../types/order';
-import { canNavigateToRulePage, canUnlockAgreement, countCoreRulesRead } from '../utils/orderLogic';
+import type { RulePage } from '../types/order';
+import {
+  canNavigateToRulePage,
+  canUnlockAgreement,
+  countCoreRulesRead,
+  groupRuleParts,
+} from '../utils/orderLogic';
 
 function renderInlineBold(text: string): ReactNode[] {
   const parts = text.split(/(==[^=]+==|\*\*[^*]+\*\*)/g);
@@ -55,37 +60,15 @@ function renderFormattedText(text: string): ReactNode {
   );
 }
 
-interface RuleSectionGroup {
-  title?: string;
-  note?: string;
-  entries: RuleEntry[];
-}
-
-function groupRuleSections(items: RuleEntry[]): RuleSectionGroup[] {
-  const sections: RuleSectionGroup[] = [];
-  for (const item of items) {
-    if (item.sectionTitle) {
-      sections.push({
-        title: item.sectionTitle,
-        note: item.sectionNote,
-        entries: [item],
-      });
-    } else if (sections.length > 0) {
-      sections[sections.length - 1].entries.push(item);
-    } else {
-      sections.push({ entries: [item] });
-    }
-  }
-  return sections;
-}
-
 interface RulesStepProps {
   batchLabel: string;
   ruleDeck: RulePage[];
   ruleIndex: number;
   readRuleIndices: number[];
+  readPartIds: string[];
   onSelectRulePage: (index: number) => void;
-  onToggleRuleRead: (index: number, checked: boolean) => void;
+  onToggleRulePart: (pageIndex: number, partId: string, checked: boolean) => void;
+  onAdvanceFromRulePage: () => void;
   onProceedToInfo: () => void;
 }
 
@@ -94,17 +77,22 @@ export function RulesStep({
   ruleDeck,
   ruleIndex,
   readRuleIndices,
+  readPartIds,
   onSelectRulePage,
-  onToggleRuleRead,
+  onToggleRulePart,
+  onAdvanceFromRulePage,
   onProceedToInfo,
 }: RulesStepProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
   const activeRule = ruleDeck[ruleIndex] ?? ruleDeck[0];
+  const activeParts = groupRuleParts(activeRule);
   const coreReadCount = countCoreRulesRead(readRuleIndices);
   const isUnlocked = canUnlockAgreement(readRuleIndices);
   const readSet = new Set(readRuleIndices);
-  const isCurrentRead = readSet.has(activeRule.index);
+  const readPartSet = new Set(readPartIds);
+  const readPartsOnPageCount = activeParts.filter((part) => readPartSet.has(part.id)).length;
+  const isCurrentPageComplete = activeParts.length > 0 && readPartsOnPageCount === activeParts.length;
   const hasNextRulePage = ruleIndex < ruleDeck.length - 1;
 
   return (
@@ -131,7 +119,7 @@ export function RulesStep({
           <p className="mt-1.5 text-xs sm:text-[15px] leading-relaxed text-[#5C3B31]">
             Các cục dàng đọc thật kỹ các lưu ý giúp Buri nhaaa.
             <br />
-            Cần phải xác nhận <strong className="text-[#D43F6B]">&ldquo;Đã đọc&rdquo;</strong> ở cuối mỗi trang rồi mới qua trang tiếp được nhen.
+            Cần phải tích xác nhận <strong className="text-[#D43F6B]">&ldquo;Đã đọc&rdquo;</strong> ở từng phần trong mỗi trang rồi mới qua trang tiếp được nhen.
           </p>
         </div>
       </div>
@@ -180,7 +168,7 @@ export function RulesStep({
           </div>
 
           <div className="text-xs sm:text-sm font-semibold text-[#7A554A] tabular-nums whitespace-nowrap text-right sm:text-left">
-            Đã tick đọc: <strong className="text-[#3B2118]">{coreReadCount}/3 trang</strong>
+            Đã đọc đủ: <strong className="text-[#3B2118]">{coreReadCount}/3 trang</strong>
           </div>
         </div>
 
@@ -189,39 +177,55 @@ export function RulesStep({
           key={activeRule.id}
           className="[overflow-anchor:none] bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-4 sm:p-8"
         >
-          <div className="pb-4 sm:pb-5 border-b border-dashed border-[#F5CBD8]">
-            <p className="text-xs font-bold text-[#D43F6B] tabular-nums">{activeRule.pagerLabel}</p>
-            <h2 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[#9E1F4E] tracking-tight">
-              {activeRule.title}
-            </h2>
-            {activeRule.subtitle && (
-              <p className="mt-1 text-xs sm:text-sm text-[#7A554A]">{activeRule.subtitle}</p>
-            )}
+          <div className="pb-4 sm:pb-5 border-b border-dashed border-[#F5CBD8] flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-[#D43F6B] tabular-nums">{activeRule.pagerLabel}</p>
+              <h2 className="mt-1 font-display text-xl sm:text-2xl font-extrabold text-[#9E1F4E] tracking-tight">
+                {activeRule.title}
+              </h2>
+              {activeRule.subtitle && (
+                <p className="mt-1 text-xs sm:text-sm text-[#7A554A]">{activeRule.subtitle}</p>
+              )}
+            </div>
+            <p className="text-xs font-bold text-[#7A554A] tabular-nums">
+              Trang này:{' '}
+              <span className={isCurrentPageComplete ? 'text-[#18804E]' : 'text-[#D43F6B]'}>
+                {readPartsOnPageCount}/{activeParts.length} phần
+              </span>
+            </p>
           </div>
 
-          {/* Rule Entries (Sectioned or Single-List) */}
-          {activeRule.items.some((item) => item.sectionTitle) ? (
-            <div className="mt-5 space-y-5">
-              {groupRuleSections(activeRule.items).map((section, sIdx) => (
+          {/* Per-Part Rule Cards — Each part requires its own "Đã đọc" confirmation */}
+          <div className="mt-5 space-y-5">
+            {activeParts.map((part, partIdx) => {
+              const partChecked = readPartSet.has(part.id);
+              const showAppendixInside = Boolean(activeRule.isAppendix) && partIdx === activeParts.length - 1;
+
+              return (
                 <div
-                  key={section.title || sIdx}
-                  className="rounded-2xl border-2 border-[#F5CBD8] bg-[#FFFBFD] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4"
+                  key={part.id}
+                  data-testid={`rule-part-card-${part.id}`}
+                  className={`rounded-2xl border-2 p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 transition-colors ${
+                    partChecked
+                      ? 'border-[#BFE6D0] bg-[#FAFFFC]'
+                      : 'border-[#F5CBD8] bg-[#FFFBFD]'
+                  }`}
                 >
-                  {section.title && (
+                  {part.title && (
                     <div className="pb-3 border-b border-dashed border-[#F5CBD8]">
                       <h3 className="font-display text-lg sm:text-xl font-bold text-[#C82E61]">
-                        {section.title}
+                        {part.title}
                       </h3>
-                      {section.note && (
+                      {part.note && (
                         <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[#7A554A]">
-                          {section.note}
+                          {part.note}
                         </p>
                       )}
                     </div>
                   )}
 
                   <div className="space-y-4">
-                    {section.entries.map((item, idx) =>
+                    {part.entries.map((item, idx) =>
                       item.isCalloutBox ? (
                         <div
                           key={`${item.heading}-${idx}`}
@@ -253,139 +257,132 @@ export function RulesStep({
                       )
                     )}
                   </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="divide-y divide-[#FCE6EE] mt-2">
-              {activeRule.items.map((item, idx) =>
-                item.isCalloutBox ? (
-                  <div key={`${item.heading}-${idx}`} className="py-5 last:pb-2">
-                    <div className="rounded-2xl border-2 border-[#E85B88] bg-[#FFF0F5] px-4 sm:px-5 py-3.5 sm:py-4 space-y-1">
-                      {item.heading && (
-                        <h3 className="text-base sm:text-[17px] font-bold text-[#D43F6B]">
-                          {item.heading}
-                        </h3>
+
+                  {/* Appendix Interactive Two-Angle Comparison (Attached to final part of Trang 3) */}
+                  {showAppendixInside && (
+                    <div className="pt-4 border-t border-dashed border-[#F5CBD8]">
+                      <div className="mb-3">
+                        <span className="text-sm font-bold text-[#D43F6B] inline-flex items-center gap-1.5">
+                          <Eye className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
+                          Minh họa thực tế cho taba chất lỏng (Homie chất sữa chua mua mới)
+                        </span>
+                      </div>
+
+                      {!imgFailed ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <figure className="rounded-2xl overflow-hidden bg-[#FFF0F4] border border-[#F5CBD8]">
+                            <div className="relative overflow-hidden aspect-square">
+                              <img
+                                src={HOMIE_EXAMPLE_IMAGE_1}
+                                alt="Hình 1 minh họa mẫu Homie chất sữa chua mua mới bị cấn nứt do vận chuyển"
+                                referrerPolicy="no-referrer"
+                                onError={() => setImgFailed(true)}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <figcaption className="px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFF8FA] border-t border-[#F5CBD8]">
+                              Hình 1
+                            </figcaption>
+                          </figure>
+
+                          <figure className="rounded-2xl overflow-hidden bg-[#FFF0F4] border border-[#F5CBD8]">
+                            <div className="relative overflow-hidden aspect-square">
+                              <img
+                                src={HOMIE_EXAMPLE_IMAGE_2}
+                                alt="Hình 2 góc khác minh họa mẫu Homie chất sữa chua bị cấn nứt do vận chuyển"
+                                referrerPolicy="no-referrer"
+                                onError={() => setImgFailed(true)}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <figcaption className="px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFF8FA] border-t border-[#F5CBD8]">
+                              Hình 2
+                            </figcaption>
+                          </figure>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl bg-[#FFF0F4] border border-[#F5CBD8] p-6 text-center text-[#7A554A]">
+                          <p className="text-sm font-bold text-[#3B2118]">Minh họa mẫu Homie chất sữa chua</p>
+                          <p className="text-xs mt-1 max-w-sm mx-auto">
+                            Chất sữa chua và kem mềm lỏng có độ chảy cao nên dễ xuất hiện vết hằn nén nhẹ khi vận chuyển đường dài.
+                          </p>
+                        </div>
                       )}
-                      <p className="text-base sm:text-[17px] font-bold leading-snug text-[#B02458]">
-                        {renderInlineBold(item.text)}
+
+                      <p className="mt-3 text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
+                        Cục Homie này chất sữa chua, Buri mua mới mà do vận chuyển nên về tay nó bị cấn nứt như này. Đây là hình tham khảo để cục dàng cân nhắc, không phải lúc nào cũng sẽ 100% bị như này nha. Buri sẽ luôn nhờ hãng đóng gói kĩ hết mức có thể.
                       </p>
                     </div>
+                  )}
+
+                  {/* Per-Part "Đã đọc phần này" Tick Control */}
+                  <div className="pt-3 border-t border-dashed border-[#F5CBD8]">
+                    <label
+                      className={`min-h-[48px] flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border-2 active:scale-[0.99] transition-all cursor-pointer ${
+                        partChecked
+                          ? 'bg-[#EEF9F3] border-[#A8DFBF] text-[#145C39]'
+                          : 'bg-white border-[#F3D2DC] hover:border-[#F47A9A] text-[#3B2118]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          data-testid={`rule-part-check-${part.id}`}
+                          checked={partChecked}
+                          onChange={(e) => {
+                            e.currentTarget.blur();
+                            onToggleRulePart(activeRule.index, part.id, e.target.checked);
+                          }}
+                          className="h-5 w-5 accent-[#D43F6B] rounded-md cursor-pointer shrink-0"
+                        />
+                        <span className="text-xs sm:text-sm font-bold">
+                          Đã đọc phần này
+                        </span>
+                      </span>
+
+                      {partChecked && (
+                        <Check className="w-4 h-4 text-[#18804E] shrink-0" aria-hidden="true" />
+                      )}
+                    </label>
                   </div>
-                ) : (
-                  <div key={`${item.heading}-${idx}`} className="py-4 first:pt-5 last:pb-2">
-                    {item.heading && (
-                      <h3 className="text-[15px] sm:text-base font-bold text-[#D43F6B]">{item.heading}</h3>
-                    )}
-                    <div className={item.heading ? 'mt-1.5' : ''}>{renderFormattedText(item.text)}</div>
-                    {item.highlightNote && (
-                      <p className="mt-3 text-sm sm:text-base font-bold leading-snug text-[#B02458] bg-[#FFF0F5] border border-[#F4A6BE] px-4 py-3 rounded-2xl">
-                        {item.highlightNote}
-                      </p>
-                    )}
-                  </div>
-                )
-              )}
-            </div>
-          )}
-
-          {/* Appendix Interactive Two-Angle Comparison (Shown below Trang 3 content) */}
-          {activeRule.isAppendix && (
-            <div className="mt-6 pt-6 border-t border-dashed border-[#F5CBD8]">
-              <div className="mb-3">
-                <span className="text-sm font-bold text-[#D43F6B] inline-flex items-center gap-1.5">
-                  <Eye className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-                  Minh họa thực tế cho taba chất lỏng (Homie chất sữa chua mua mới)
-                </span>
-              </div>
-
-              {!imgFailed ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <figure className="rounded-2xl overflow-hidden bg-[#FFF0F4] border border-[#F5CBD8]">
-                    <div className="relative overflow-hidden aspect-square">
-                      <img
-                        src={HOMIE_EXAMPLE_IMAGE_1}
-                        alt="Hình 1 minh họa mẫu Homie chất sữa chua mua mới bị cấn nứt do vận chuyển"
-                        referrerPolicy="no-referrer"
-                        onError={() => setImgFailed(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <figcaption className="px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFF8FA] border-t border-[#F5CBD8]">
-                      Hình 1
-                    </figcaption>
-                  </figure>
-
-                  <figure className="rounded-2xl overflow-hidden bg-[#FFF0F4] border border-[#F5CBD8]">
-                    <div className="relative overflow-hidden aspect-square">
-                      <img
-                        src={HOMIE_EXAMPLE_IMAGE_2}
-                        alt="Hình 2 góc khác minh họa mẫu Homie chất sữa chua bị cấn nứt do vận chuyển"
-                        referrerPolicy="no-referrer"
-                        onError={() => setImgFailed(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <figcaption className="px-3.5 py-2 text-xs font-bold text-[#5C3B31] bg-[#FFF8FA] border-t border-[#F5CBD8]">
-                      Hình 2
-                    </figcaption>
-                  </figure>
                 </div>
+              );
+            })}
+          </div>
+
+          {/* Page Completion Bar -> Advance to Next Rule Page or Customer Info */}
+          <div className="mt-5 pt-5 border-t border-dashed border-[#F5CBD8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm">
+              {isCurrentPageComplete ? (
+                <p className="font-bold text-[#145C39] inline-flex items-center gap-1.5">
+                  <Check className="w-4 h-4 text-[#18804E] shrink-0" aria-hidden="true" />
+                  <span>
+                    Đã tích đọc đủ {readPartsOnPageCount}/{activeParts.length} phần ở {activeRule.tabLabel}!
+                  </span>
+                </p>
               ) : (
-                <div className="rounded-2xl bg-[#FFF0F4] border border-[#F5CBD8] p-6 text-center text-[#7A554A]">
-                  <p className="text-sm font-bold text-[#3B2118]">Minh họa mẫu Homie chất sữa chua</p>
-                  <p className="text-xs mt-1 max-w-sm mx-auto">
-                    Chất sữa chua và kem mềm lỏng có độ chảy cao nên dễ xuất hiện vết hằn nén nhẹ khi vận chuyển đường dài.
-                  </p>
-                </div>
+                <p className="text-[#5C3B31]">
+                  Vui lòng tích <strong className="text-[#D43F6B]">&ldquo;Đã đọc phần này&rdquo;</strong> cho đủ{' '}
+                  <strong className="text-[#3B2118]">
+                    {readPartsOnPageCount}/{activeParts.length} phần
+                  </strong>{' '}
+                  phía trên để tiếp tục nha.
+                </p>
               )}
-
-              <p className="mt-3 text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                Cục Homie này chất sữa chua, Buri mua mới mà do vận chuyển nên về tay nó bị cấn nứt như này. Đây là hình tham khảo để cục dàng cân nhắc, không phải lúc nào cũng sẽ 100% bị như này nha. Buri sẽ luôn nhờ hãng đóng gói kĩ hết mức có thể.
-              </p>
             </div>
-          )}
 
-          {/* Per-Page Explicit "Đã đọc" Tick Control (auto-advances to next page) */}
-          <div className="mt-5 pt-5 border-t border-dashed border-[#F5CBD8]">
-            <label
-              className={`min-h-[60px] flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl border-2 active:scale-[0.99] transition-all cursor-pointer ${
-                isCurrentRead
-                  ? 'bg-[#EEF9F3] border-[#A8DFBF] text-[#145C39]'
-                  : 'bg-[#FFF8FA] border-[#F3D2DC] hover:border-[#F47A9A] text-[#3B2118]'
-              }`}
+            <button
+              type="button"
+              data-testid="rule-page-next-btn"
+              disabled={!isCurrentPageComplete}
+              onClick={onAdvanceFromRulePage}
+              className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] active:scale-[0.99] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
             >
-              <span className="flex items-center gap-3.5">
-                <input
-                  key={`read-check-${activeRule.id}`}
-                  type="checkbox"
-                  checked={isCurrentRead}
-                  onChange={(e) => {
-                    e.currentTarget.blur();
-                    onToggleRuleRead(activeRule.index, e.target.checked);
-                  }}
-                  className="h-6 w-6 accent-[#D43F6B] rounded-md cursor-pointer shrink-0"
-                />
-                <span>
-                  <span className="block text-sm font-bold">
-                    {hasNextRulePage
-                      ? 'Đã đọc, chuyển sang trang tiếp theo'
-                      : 'Đã đọc, chuyển sang trang điền thông tin'}
-                  </span>
-                  <span className="block text-xs opacity-80">
-                    {isCurrentRead
-                      ? 'Đã xác nhận đọc xong nội dung trang này.'
-                      : hasNextRulePage
-                        ? 'Tích vào ô này để tự động chuyển sang trang lưu ý tiếp theo nha.'
-                        : 'Tích vào ô này để tự động chuyển sang trang điền thông tin đặt hàng nha.'}
-                  </span>
-                </span>
+              <span>
+                {hasNextRulePage ? 'Sang trang tiếp theo' : 'Sang trang điền thông tin'}
               </span>
-
-              {isCurrentRead && (
-                <Check className="w-5 h-5 text-[#18804E] shrink-0" aria-hidden="true" />
-              )}
-            </label>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         </article>
 
@@ -406,11 +403,11 @@ export function RulesStep({
             <div className="text-xs sm:text-sm">
               {isUnlocked ? (
                 <p className="text-[#145C39]">
-                  <strong className="font-bold">Cảm ơn bạn đã tick Đã đọc đủ 3/3 trang lưu ý!</strong> Giờ bạn bấm nút bên cạnh để sang trang điền thông tin nha.
+                  <strong className="font-bold">Cảm ơn bạn đã đọc đủ 3/3 trang lưu ý!</strong> Giờ bạn bấm nút bên cạnh để sang trang điền thông tin nha.
                 </p>
               ) : (
                 <p className="text-[#5C3B31]">
-                  <strong className="font-bold text-[#3B2118]">Chưa mở khóa điền thông tin ({coreReadCount}/3 trang).</strong> Bạn nhớ tick <strong>Đã đọc</strong> ở cuối cả Trang 1/3, Trang 2/3 và Trang 3/3 nha.
+                  <strong className="font-bold text-[#3B2118]">Chưa mở khóa điền thông tin ({coreReadCount}/3 trang).</strong> Bạn nhớ tích <strong>Đã đọc</strong> đủ từng phần ở cả Trang 1/3, Trang 2/3 và Trang 3/3 nha.
                 </p>
               )}
             </div>

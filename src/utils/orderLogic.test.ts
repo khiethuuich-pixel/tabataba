@@ -15,6 +15,9 @@ import {
   filterAndSortProducts,
   formatCountdownVi,
   formatOrderRowsForSheet,
+  getAllRulePartIds,
+  groupRuleParts,
+  isRulePageFullyRead,
   mergeBrandLibrary,
   paginateItems,
   parseCatalogImport,
@@ -349,6 +352,27 @@ test('BURI_RULE_DECK ships the exact 3-page Buri Tabadi wording in source code',
 
   assert.equal(BURI_RULE_DECK[2].title, 'Về tình trạng sản phẩm');
   assert.equal(BURI_RULE_DECK[2].isAppendix, true);
+});
+
+test('groupRuleParts and isRulePageFullyRead require ticking every part on each of the 3 rule pages', () => {
+  const p1Parts = groupRuleParts(BURI_RULE_DECK[0]);
+  const p2Parts = groupRuleParts(BURI_RULE_DECK[1]);
+  const p3Parts = groupRuleParts(BURI_RULE_DECK[2]);
+
+  assert.equal(p1Parts.length, 2);
+  assert.equal(p2Parts.length, 2);
+  assert.equal(p3Parts.length, 3);
+  assert.equal(getAllRulePartIds(BURI_RULE_DECK).length, 7);
+
+  assert.equal(isRulePageFullyRead(BURI_RULE_DECK[0], []), false);
+  assert.equal(isRulePageFullyRead(BURI_RULE_DECK[0], [p1Parts[0].id]), false);
+  assert.equal(isRulePageFullyRead(BURI_RULE_DECK[0], [p1Parts[0].id, p1Parts[1].id]), true);
+
+  assert.equal(isRulePageFullyRead(BURI_RULE_DECK[2], [p3Parts[0].id, p3Parts[1].id]), false);
+  assert.equal(
+    isRulePageFullyRead(BURI_RULE_DECK[2], [p3Parts[0].id, p3Parts[1].id, p3Parts[2].id]),
+    true
+  );
 });
 
 

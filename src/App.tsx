@@ -4,6 +4,7 @@ import { Clock, EyeOff } from 'lucide-react';
 import { CatalogStep } from './components/CatalogStep';
 import { ClosedStoreScreen } from './components/ClosedStoreScreen';
 import { CustomerInfoStep } from './components/CustomerInfoStep';
+import { OrderGuideModal } from './components/OrderGuideModal';
 import { OrderTrackingStep } from './components/OrderTrackingStep';
 import { PaymentStep } from './components/PaymentStep';
 import { RulesStep } from './components/RulesStep';
@@ -75,6 +76,8 @@ import {
   evaluateStoreSchedule,
   formatCloseTimeVi,
   formatCountdownVi,
+  getAllRulePartIds,
+  isRulePageFullyRead,
   mergeBrandLibrary,
   slugifyBrandId,
   validateCustomerInfo,
@@ -140,7 +143,7 @@ function readInitialState(): PersistedState {
       ruleDeck: BURI_RULE_DECK,
       customer: { ...fallback.customer, ...(parsed.customer || {}), note: '' },
       cart: parsed.cart && typeof parsed.cart === 'object' ? parsed.cart : {},
-      readRuleIndices: Array.isArray(parsed.readRuleIndices) ? parsed.readRuleIndices : [],
+      readRuleIndices: [],
       orderHistory: Array.isArray(parsed.orderHistory) ? parsed.orderHistory : [],
     };
   } catch {
@@ -162,6 +165,9 @@ export default function App() {
   const [cart, setCart] = useState<Record<string, number>>(initial.cart);
   const [ruleIndex, setRuleIndex] = useState<number>(0);
   const [readRuleIndices, setReadRuleIndices] = useState<number[]>(initial.readRuleIndices);
+  const [readPartIds, setReadPartIds] = useState<string[]>(() =>
+    isAutostart ? getAllRulePartIds(initial.ruleDeck) : []
+  );
   const [orderCode, setOrderCode] = useState<string>(() =>
     createOrderCode(
       new Date(),
@@ -172,6 +178,8 @@ export default function App() {
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const [orderHistory, setOrderHistory] = useState<SubmittedOrder[]>(initial.orderHistory);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [orderGuideOpen, setOrderGuideOpen] = useState(false);
+  const [hasSeenOrderGuide, setHasSeenOrderGuide] = useState(isAutostart);
   const [toast, setToast] = useState<string | null>(null);
 
   // Admin Auth (Server ID+Password Bearer session in memory ONLY + optional Google Auth)
@@ -447,14 +455,14 @@ export default function App() {
         ruleDeck,
         customer,
         cart,
-        readRuleIndices,
+        readRuleIndices: [],
         orderHistory,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings, products, ruleDeck, customer, cart, readRuleIndices, orderHistory]);
+  }, [settings, products, ruleDeck, customer, cart, orderHistory]);
 
   useEffect(() => {
     document.body.dataset.step = String(step);
@@ -512,30 +520,39 @@ export default function App() {
 
   const handleSelectRulePage = (idx: number) => {
     if (idx > ruleIndex && !canNavigateToRulePage(idx, readRuleIndices)) {
-      showToast('Bạn nhớ xác nhận "Đã đọc" ở cuối trang hiện tại rồi mới qua trang tiếp được nhen!');
+      showToast('Bạn nhớ tích "Đã đọc" đủ từng phần ở trang hiện tại rồi mới qua trang tiếp được nhen!');
       return;
     }
     setRuleIndex(idx);
     scrollToPageTop();
   };
 
-  const handleToggleRuleRead = (idx: number, checked: boolean) => {
-    const nextRead = checked
-      ? readRuleIndices.includes(idx)
-        ? readRuleIndices
-        : [...readRuleIndices, idx]
-      : readRuleIndices.filter((item) => item !== idx);
+  const handleToggleRulePart = (_pageIdx: number, partId: string, checked: boolean) => {
+    const nextPartIds = checked
+      ? readPartIds.includes(partId)
+        ? readPartIds
+        : [...readPartIds, partId]
+      : readPartIds.filter((id) => id !== partId);
 
-    setReadRuleIndices(nextRead);
+    setReadPartIds(nextPartIds);
 
-    if (checked) {
-      if (idx < ruleDeck.length - 1) {
-        setRuleIndex(idx + 1);
-        scrollToPageTop();
-      } else if (canUnlockAgreement(nextRead)) {
-        setStep(2);
-        scrollToPageTop();
-      }
+    const nextReadIndices = ruleDeck
+      .filter((page) => isRulePageFullyRead(page, nextPartIds))
+      .map((page) => page.index);
+    setReadRuleIndices(nextReadIndices);
+  };
+
+  const handleAdvanceFromRulePage = () => {
+    if (!readRuleIndices.includes(ruleIndex)) {
+      showToast('Bạn nhớ tích "Đã đọc" đủ từng phần ở trang hiện tại nha!');
+      return;
+    }
+    if (ruleIndex < ruleDeck.length - 1) {
+      setRuleIndex(ruleIndex + 1);
+      scrollToPageTop();
+    } else if (canUnlockAgreement(readRuleIndices)) {
+      setStep(2);
+      scrollToPageTop();
     }
   };
 
@@ -552,7 +569,7 @@ export default function App() {
     }
     if (target === 2) {
       if (!canAccessStep2) {
-        showToast('Bạn nhớ đọc và tick "Đã đọc" ở cuối cả 3 trang lưu ý trước nha.');
+        showToast('Bạn nhớ đọc và tích "Đã đọc" đủ từng phần ở cả 3 trang lưu ý trước nha.');
         return;
       }
       setStep(2);
@@ -561,7 +578,7 @@ export default function App() {
     }
     if (target === 3) {
       if (!canAccessStep2) {
-        showToast('Bạn nhớ đọc và tick "Đã đọc" ở cuối cả 3 trang lưu ý trước nha.');
+        showToast('Bạn nhớ đọc và tích "Đã đọc" đủ từng phần ở cả 3 trang lưu ý trước nha.');
         return;
       }
       if (!customerValid) {
@@ -574,6 +591,9 @@ export default function App() {
       }
       setStep(3);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (!hasSeenOrderGuide) {
+        setOrderGuideOpen(true);
+      }
       return;
     }
     if (target === 4) {
@@ -943,8 +963,10 @@ export default function App() {
                 ruleDeck={ruleDeck}
                 ruleIndex={ruleIndex}
                 readRuleIndices={readRuleIndices}
+                readPartIds={readPartIds}
                 onSelectRulePage={handleSelectRulePage}
-                onToggleRuleRead={handleToggleRuleRead}
+                onToggleRulePart={handleToggleRulePart}
+                onAdvanceFromRulePage={handleAdvanceFromRulePage}
                 onProceedToInfo={() => {
                   setStep(2);
                   scrollToPageTop();
@@ -964,6 +986,9 @@ export default function App() {
                 onProceedToCatalog={() => {
                   setStep(3);
                   scrollToPageTop();
+                  if (!hasSeenOrderGuide) {
+                    setOrderGuideOpen(true);
+                  }
                 }}
               />
             )}
@@ -1241,6 +1266,15 @@ export default function App() {
           handleReplaceCatalog(items, newBatchLabel);
         }}
         onNotify={showToast}
+      />
+
+      <OrderGuideModal
+        open={orderGuideOpen}
+        customerName={customer.name}
+        onConfirm={() => {
+          setOrderGuideOpen(false);
+          setHasSeenOrderGuide(true);
+        }}
       />
 
       {/* Accessible Non-Blocking Toast */}
