@@ -78,8 +78,8 @@ export function ClosedStoreScreen({
           </button>
         </div>
 
-        <div className="pt-2 border-t border-dashed border-[#F5CBD8]">
-          {isAdmin ? (
+        {isAdmin && (
+          <div className="pt-2 border-t border-dashed border-[#F5CBD8]">
             <div className="space-y-2.5">
               <p className="text-xs font-bold text-[#18804E] inline-flex items-center justify-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -104,16 +104,8 @@ export function ClosedStoreScreen({
                 </button>
               </div>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenAdminSettings}
-              className="min-h-[44px] px-3 text-xs sm:text-sm font-bold text-[#8A635A] hover:text-[#D43F6B] underline underline-offset-4 transition-colors cursor-pointer"
-            >
-              Chủ shop (Admin)? Đăng nhập để mở lại đợt order
-            </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
     </main>
   );

@@ -1,4 +1,4 @@
-import { Check, SlidersHorizontal } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { BURI_LOGO_IMAGE } from '../data/catalog';
 import type { OrderStep } from '../types/order';
 
@@ -10,9 +10,7 @@ interface TopBarProps {
   canAccessStep4: boolean;
   cartQty: number;
   isStoreClosed?: boolean;
-  isAdmin?: boolean;
   onSelectStep: (step: OrderStep) => void;
-  onOpenSettings: () => void;
 }
 
 const STEPS: { step: OrderStep; label: string; mdLabel: string; xsLabel: string }[] = [
@@ -31,9 +29,7 @@ export function TopBar({
   canAccessStep4,
   cartQty,
   isStoreClosed = false,
-  isAdmin = false,
   onSelectStep,
-  onOpenSettings,
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 h-14 sm:h-15 w-full bg-white/95 backdrop-blur-md border-b-2 border-[#F8CFD9]">
@@ -130,18 +126,8 @@ export function TopBar({
           </nav>
         )}
 
-        {/* Zone 3: Single utility action */}
-        <div className="shrink-0">
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            aria-label="Cài đặt Admin & Hẹn giờ"
-            className="min-w-[44px] min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-[#3B2118] bg-[#FFEFF4] hover:bg-[#FFE0EA] active:scale-[0.97] border border-[#F5C5D4] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-[#D43F6B]" aria-hidden="true" />
-            <span className="hidden sm:inline">{isAdmin ? 'Admin · Hẹn giờ' : 'Cài đặt Admin'}</span>
-          </button>
-        </div>
+        {/* Quiet right spacer on desktop to keep navigation visually centered */}
+        <div aria-hidden="true" className="hidden md:block md:w-32 shrink-0" />
       </div>
     </header>
   );

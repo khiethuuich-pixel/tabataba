@@ -96,7 +96,7 @@ export function CustomerInfoStep({
               autoComplete="name"
               value={customer.name}
               onChange={(e) => handleField('name', e.target.value)}
-              placeholder="Ví dụ: Nguyễn Tường Vy (Zalo: Tường Vy)"
+              placeholder="Ghi đầy đủ họ và tên"
               className={`w-full px-3.5 sm:px-4 py-3 text-base sm:text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
                 errors.name ? 'border-[#C82838]' : 'border-[#F3D2DC]'
               }`}
@@ -119,7 +119,7 @@ export function CustomerInfoStep({
               autoComplete="tel"
               value={customer.contact}
               onChange={(e) => handleField('contact', e.target.value)}
-              placeholder="Ví dụ: 0912345678 hoặc zalo.me/0912345678"
+              placeholder="Điền số điện thoại"
               className={`w-full px-3.5 sm:px-4 py-3 text-base sm:text-sm bg-[#FFF8FA] border-2 rounded-2xl text-[#3B2118] placeholder:text-[#B5948B] focus:outline-none focus:bg-white focus:border-[#F47A9A] transition-colors ${
                 errors.contact ? 'border-[#C82838]' : 'border-[#F3D2DC]'
               }`}

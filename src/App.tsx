@@ -865,9 +865,7 @@ export default function App() {
         canAccessStep4={canAccessStep4 || Boolean(submittedOrder)}
         cartQty={cartSummary.totalQty}
         isStoreClosed={effectiveStoreClosed}
-        isAdmin={isAdmin}
         onSelectStep={handleSelectStep}
-        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       {/* Admin Preview Strip (only visible to Admin while previewing a closed storefront) */}
@@ -1020,9 +1018,19 @@ export default function App() {
         )}
       </div>
 
-      {/* Quiet Footer (hidden on Step 3 where sticky cart bar sits cleanly at bottom) */}
-      {(effectiveStoreClosed || step !== 3) && (
-        <footer className="border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center flex items-center justify-center gap-2">
+      {/* Quiet Footer — Buri Tabadi logo quietly opens Admin Settings */}
+      <footer
+        className={`border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center flex items-center justify-center ${
+          !effectiveStoreClosed && step === 3 ? 'pb-28 sm:pb-24' : ''
+        }`}
+      >
+        <button
+          type="button"
+          data-testid="footer-admin-trigger"
+          onClick={() => setSettingsOpen(true)}
+          aria-label={settings.brandName}
+          className="inline-flex items-center justify-center gap-2 rounded-full px-3 py-1.5 transition-opacity hover:opacity-85 active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
+        >
           <img
             src={BURI_LOGO_IMAGE}
             alt="Logo Buri Tabadi"
@@ -1030,8 +1038,8 @@ export default function App() {
             className="w-7 h-7 rounded-full object-cover ring-2 ring-[#F8A3B9] bg-[#FFE9F0]"
           />
           <span className="font-display text-base font-bold text-[#D43F6B]">{settings.brandName}</span>
-        </footer>
-      )}
+        </button>
+      </footer>
 
       <SettingsModal
         open={settingsOpen}

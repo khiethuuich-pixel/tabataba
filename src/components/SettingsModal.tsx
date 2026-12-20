@@ -701,7 +701,7 @@ export function SettingsModal({
                         spellCheck={false}
                         value={loginUsername}
                         onChange={(e) => setLoginUsername(e.target.value)}
-                        placeholder="VD: immdin"
+                        placeholder="Nhập ID Admin"
                         className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                       />
                     </div>
