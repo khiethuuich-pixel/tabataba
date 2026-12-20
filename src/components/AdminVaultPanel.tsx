@@ -140,6 +140,7 @@ function VaultSecureImage({
   onZoom: (src: string, title: string) => void;
 }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loadingBlob, setLoadingBlob] = useState<boolean>(Boolean(item.hasServerImage && adminToken));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -148,6 +149,7 @@ function VaultSecureImage({
     setFailed(false);
 
     if (item.hasServerImage && adminToken) {
+      setLoadingBlob(true);
       void fetchAdminVaultImageBlobUrl(adminToken, item.itemId, gasUrl).then((url) => {
         if (!active) {
           if (url) URL.revokeObjectURL(url);
@@ -155,9 +157,12 @@ function VaultSecureImage({
         }
         createdUrl = url;
         setBlobUrl(url);
+        if (url) setFailed(false);
+        setLoadingBlob(false);
       });
     } else {
       setBlobUrl(null);
+      setLoadingBlob(false);
     }
 
     return () => {
@@ -167,6 +172,15 @@ function VaultSecureImage({
       }
     };
   }, [item.itemId, item.hasServerImage, adminToken, gasUrl]);
+
+  if (loadingBlob && !blobUrl) {
+    return (
+      <div className="w-24 h-28 sm:w-28 sm:h-32 shrink-0 rounded-2xl border border-[#F5CBD8] bg-[#FFF8FA] flex flex-col items-center justify-center gap-1.5 text-[#A67F74] text-[11px] text-center p-2">
+        <RefreshCw className="w-4 h-4 animate-spin text-[#D43F6B]" aria-hidden="true" />
+        <span>Đang tải ảnh...</span>
+      </div>
+    );
+  }
 
   const resolvedSrc = blobUrl || (item.imageUrl.startsWith('https://') ? item.imageUrl : '');
   if (!resolvedSrc || failed) {

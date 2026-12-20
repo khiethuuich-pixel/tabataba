@@ -534,7 +534,8 @@ function dinhDangLaiSheet() {
     ensureFormattedOrderTab(sh);
     formattedCount++;
   }
-  Logger.log('Đã định dạng chuẩn mẫu Buri Tabadi cho ' + formattedCount + ' tab đơn hàng.');
+  backfillHistoricalOrdersToVault(ss, true);
+  Logger.log('Đã định dạng chuẩn mẫu Buri Tabadi và đồng bộ toàn bộ đơn cũ + ảnh bill cho ' + formattedCount + ' tab đơn hàng.');
 }
 
 function jsonResponse(obj) {
@@ -706,6 +707,85 @@ function styleSummaryAndRefundSection(sheet, summaryRow) {
   sheet.setRowHeight(refundRow, 28);
 }
 
+function rescueStrandedOrdersBelowFooter(sheet, summaryRow) {
+  var lastRow = sheet.getLastRow();
+  if (summaryRow < 4 || lastRow <= summaryRow) return summaryRow;
+  var colCount = HEADERS.length;
+  var scanCount = lastRow - summaryRow;
+  var values = sheet.getRange(summaryRow + 1, 1, scanCount, colCount).getValues();
+  var formulasO = sheet.getRange(summaryRow + 1, 15, scanCount, 1).getFormulas();
+  var strandedRows = [];
+  var insideStrandedOrder = false;
+
+  for (var i = 0; i < values.length; i++) {
+    var rowNum = summaryRow + 1 + i;
+    var row = values[i];
+    var colA = String(row[0] || '').trim();
+    var colB = String(row[1] || '').trim();
+    var colD = Number(row[3]) || 0;
+    var colE = String(row[4] || '').trim();
+    var colG = row[6];
+    var colO = String(row[14] || '').trim();
+    var formulaO = String(formulasO[i][0] || '').trim().toUpperCase();
+
+    if (isSummaryOrFooterRow(colA)) {
+      insideStrandedOrder = false;
+      continue;
+    }
+
+    var isPrimaryWebOrder =
+      /\\[BT\\d{4}-[A-Z0-9]{4,12}\\]/i.test(colA) ||
+      colO.indexOf('Xem Bill') === 0 ||
+      colO.indexOf('Đã duyệt:') === 0 ||
+      formulaO.indexOf('=HYPERLINK(') === 0 ||
+      (colG === true && colB !== '' && (colD > 0 || colE !== ''));
+
+    if (isPrimaryWebOrder) {
+      strandedRows.push(rowNum);
+      insideStrandedOrder = true;
+      continue;
+    }
+
+    if (insideStrandedOrder && colA === '' && colB !== '' && colG === true) {
+      strandedRows.push(rowNum);
+      continue;
+    }
+
+    insideStrandedOrder = false;
+  }
+
+  if (!strandedRows.length) return summaryRow;
+
+  var insertRow = findNextOrderInsertRow(sheet, summaryRow);
+  var neededEnd = insertRow + strandedRows.length - 1;
+  if (neededEnd >= summaryRow) {
+    var extraRows = neededEnd - summaryRow + 5;
+    sheet.insertRowsBefore(summaryRow, extraRows);
+    sheet.getRange(summaryRow, 7, extraRows, 4).insertCheckboxes();
+    sheet.getRange(summaryRow, 12, extraRows, 2).insertCheckboxes();
+    summaryRow += extraRows;
+    for (var s = 0; s < strandedRows.length; s++) {
+      strandedRows[s] += extraRows;
+    }
+  }
+
+  for (var k = 0; k < strandedRows.length; k++) {
+    var srcRow = strandedRows[k];
+    var destRow = insertRow + k;
+    sheet.getRange(srcRow, 1, 1, colCount).copyTo(sheet.getRange(destRow, 1, 1, colCount));
+    var srcHeight = sheet.getRowHeight(srcRow);
+    if (srcHeight > 25) {
+      sheet.setRowHeight(destRow, srcHeight);
+    }
+  }
+
+  for (var d = strandedRows.length - 1; d >= 0; d--) {
+    sheet.deleteRow(strandedRows[d]);
+  }
+
+  return summaryRow;
+}
+
 function ensureFormattedOrderTab(sheet) {
   var colCount = HEADERS.length;
   var tabName = sheet.getName();
@@ -811,6 +891,8 @@ function ensureFormattedOrderTab(sheet) {
     }
     summaryRow = templateEnd + 1;
   }
+
+  summaryRow = rescueStrandedOrdersBelowFooter(sheet, summaryRow);
 
   if (summaryRow > 4) {
     styleOrderDataRows(sheet, 4, summaryRow - 4);
@@ -1043,19 +1125,78 @@ function readAllVaultRows(ss) {
   return items.slice(0, 300);
 }
 
-function backfillHistoricalOrdersToVault(ss) {
+function buildBillDriveIndex() {
+  var byOrderCode = {};
+  var byFileId = {};
+  var allOrderFiles = [];
+  try {
+    var folder = getOrCreateDriveFolder(BILL_DRIVE_FOLDER_NAME);
+    var files = folder.getFiles();
+    while (files.hasNext()) {
+      var f = files.next();
+      if (f.isTrashed()) continue;
+      var fid = f.getId();
+      var fname = String(f.getName() || '');
+      var entry = {
+        fileId: fid,
+        name: fname,
+        viewUrl: 'https://drive.google.com/file/d/' + fid + '/view',
+        thumbUrl: 'https://drive.google.com/thumbnail?sz=w800&id=' + fid,
+        createdAtMs: typeof f.getDateCreated === 'function' ? f.getDateCreated().getTime() : Date.now()
+      };
+      byFileId[fid] = entry;
+      var m = fname.match(/BT\\d{4}-[A-Z0-9]{4,12}/i);
+      if (m && m[0]) {
+        var code = m[0].toUpperCase();
+        if (!byOrderCode[code]) byOrderCode[code] = entry;
+        entry.orderCode = code;
+        allOrderFiles.push(entry);
+      }
+    }
+  } catch (driveIdxErr) {
+    // Bỏ qua nếu chưa cấp quyền Drive
+  }
+  return { byOrderCode: byOrderCode, byFileId: byFileId, allOrderFiles: allOrderFiles };
+}
+
+function ensureDriveFileLinkView(fileId) {
+  if (!fileId) return;
+  try {
+    DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareErr) {
+    // Bỏ qua nếu tài khoản giới hạn chia sẻ công khai
+  }
+}
+
+function backfillHistoricalOrdersToVault(ss, repairSheetCells) {
   var vaultSheet = getOrCreateVaultTab(ss);
-  var existing = readAllVaultRows(ss);
-  var existingCodes = {};
-  for (var e = 0; e < existing.length; e++) {
-    if (existing[e].orderCode) {
-      existingCodes[existing[e].orderCode.toUpperCase()] = true;
-    }
-    if (existing[e].itemId) {
-      existingCodes[existing[e].itemId] = true;
-    }
+  var vaultLastRow = vaultSheet.getLastRow();
+  var vaultRaw = vaultLastRow >= 2 ? vaultSheet.getRange(2, 1, vaultLastRow - 1, VAULT_HEADERS.length).getValues() : [];
+  var existingRowByCode = {};
+  var existingRowById = {};
+  var existingFileIds = {};
+
+  for (var e = 0; e < vaultRaw.length; e++) {
+    var vRowNum = e + 2;
+    var vItemId = String(vaultRaw[e][0] || '').trim();
+    var vCode = String(vaultRaw[e][5] || '').trim().toUpperCase();
+    var vImgUrl = String(vaultRaw[e][11] || '').trim();
+    var vBillUrl = String(vaultRaw[e][12] || '').trim();
+    var vFileId = String(vaultRaw[e][13] || '').trim() || extractDriveFileIdFromUrl(vBillUrl || vImgUrl);
+    var rec = {
+      rowNum: vRowNum,
+      itemId: vItemId,
+      orderCode: vCode,
+      imageUrl: vImgUrl,
+      billDriveUrl: vBillUrl,
+      driveFileId: vFileId
+    };
+    if (vItemId) existingRowById[vItemId] = rec;
+    if (vCode) existingRowByCode[vCode] = rec;
+    if (vFileId) existingFileIds[vFileId] = true;
   }
 
+  var driveIndex = buildBillDriveIndex();
   var allSheets = ss.getSheets();
   var appendedRows = [];
   var baseTime = Date.now() - 60000;
@@ -1070,13 +1211,17 @@ function backfillHistoricalOrdersToVault(ss) {
     var maxCol = Math.min(15, Math.max(6, tab.getLastColumn()));
     var rowCount = lastRow - dataStartRow + 1;
     var vals = tab.getRange(dataStartRow, 1, rowCount, maxCol).getValues();
-    var formulas = maxCol >= 15 ? tab.getRange(dataStartRow, 15, rowCount, 1).getFormulas() : [];
-    var richTexts = maxCol >= 15 ? tab.getRange(dataStartRow, 15, rowCount, 1).getRichTextValues() : [];
+    var formulasN = maxCol >= 14 ? tab.getRange(dataStartRow, 14, rowCount, 1).getFormulas() : [];
+    var formulasO = maxCol >= 15 ? tab.getRange(dataStartRow, 15, rowCount, 1).getFormulas() : [];
+    var richTextsO = maxCol >= 15 ? tab.getRange(dataStartRow, 15, rowCount, 1).getRichTextValues() : [];
 
     var i = 0;
     while (i < vals.length) {
       var colA = String(vals[i][0] || '').trim();
-      if (isSummaryOrFooterRow(colA)) break;
+      if (isSummaryOrFooterRow(colA)) {
+        i++;
+        continue;
+      }
       var colB = String(vals[i][1] || '').trim();
       if (!colA || !colB) {
         i++;
@@ -1086,13 +1231,16 @@ function backfillHistoricalOrdersToVault(ss) {
       // Gom tất cả các dòng sản phẩm thuộc cùng 1 đơn khách
       var itemsList = [];
       var startIdx = i;
+      var sheetRowNum = startIdx + dataStartRow;
       var amountRaw = String(vals[i][5] || '').replace(/[^\\d]/g, '');
       var amountVnd = Number(amountRaw) || 0;
+      var colNVal = maxCol >= 14 ? vals[i][13] : '';
+      var colNFormula = maxCol >= 14 && formulasN[i] ? String(formulasN[i][0] || '').trim() : '';
       var colOVal = maxCol >= 15 ? String(vals[i][14] || '').trim() : '';
-      var colOFormula = maxCol >= 15 && formulas[i] ? String(formulas[i][0] || '').trim() : '';
+      var colOFormula = maxCol >= 15 && formulasO[i] ? String(formulasO[i][0] || '').trim() : '';
       var colORichUrl =
-        maxCol >= 15 && richTexts[i] && richTexts[i][0] && typeof richTexts[i][0].getLinkUrl === 'function'
-          ? String(richTexts[i][0].getLinkUrl() || '').trim()
+        maxCol >= 15 && richTextsO[i] && richTextsO[i][0] && typeof richTextsO[i][0].getLinkUrl === 'function'
+          ? String(richTextsO[i][0].getLinkUrl() || '').trim()
           : '';
 
       while (i < vals.length) {
@@ -1109,34 +1257,93 @@ function backfillHistoricalOrdersToVault(ss) {
         i++;
       }
 
-      var codeMatch = (colA + ' ' + colOVal).match(/BT\\d{4}-[A-Z0-9]{4,12}/i);
+      var codeMatch = (colA + ' ' + colOVal + ' ' + colOFormula).match(/BT\\d{4}-[A-Z0-9]{4,12}/i);
       var orderCode = codeMatch ? codeMatch[0].toUpperCase() : '';
-      var fallbackId = 'sheet_' + tab.getSheetId() + '_r' + (startIdx + dataStartRow);
-      if ((orderCode && existingCodes[orderCode]) || existingCodes[fallbackId]) {
-        continue;
+      var fallbackId = 'sheet_' + tab.getSheetId() + '_r' + sheetRowNum;
+      var itemId = orderCode ? 'ord_' + orderCode.replace(/[^A-Za-z0-9_-]/g, '') : fallbackId;
+
+      // Tìm ảnh bill cũ từ mọi nguồn: RichText cột O -> Formula cột O -> Text cột O -> Formula cột N -> Thư mục Drive BuriTabadi_BillChuyenKhoan
+      var formulaOMatch = colOFormula.match(/https:\\/\\/drive\\.google\\.com\\/[^"\\s)]+/i);
+      var valOMatch = colOVal.match(/https:\\/\\/drive\\.google\\.com\\/[^"\\s)]+/i);
+      var formulaNMatch = colNFormula.match(/https:\\/\\/drive\\.google\\.com\\/[^"\\s)]+/i);
+      var driveEntry = orderCode && driveIndex.byOrderCode[orderCode] ? driveIndex.byOrderCode[orderCode] : null;
+      var rawDriveUrl =
+        colORichUrl ||
+        (formulaOMatch ? formulaOMatch[0] : '') ||
+        (valOMatch ? valOMatch[0] : '') ||
+        (formulaNMatch ? formulaNMatch[0] : '') ||
+        (driveEntry ? driveEntry.viewUrl : '');
+      var driveFileId = extractDriveFileIdFromUrl(rawDriveUrl) || (driveEntry ? driveEntry.fileId : '');
+      var driveUrl = driveFileId ? 'https://drive.google.com/file/d/' + driveFileId + '/view' : rawDriveUrl;
+      var thumbUrl = driveFileId ? 'https://drive.google.com/thumbnail?sz=w800&id=' + driveFileId : '';
+
+      var existingRec = (orderCode && existingRowByCode[orderCode]) || existingRowById[itemId] || existingRowById[fallbackId];
+      if (!driveFileId && existingRec && existingRec.driveFileId) {
+        driveFileId = existingRec.driveFileId;
+        driveUrl = existingRec.billDriveUrl || ('https://drive.google.com/file/d/' + driveFileId + '/view');
+        thumbUrl = existingRec.imageUrl || ('https://drive.google.com/thumbnail?sz=w800&id=' + driveFileId);
       }
 
-      var driveMatch = colOFormula.match(/https:\\/\\/drive\\.google\\.com\\/[^"\\s)]+/i);
-      var driveUrl = colORichUrl || (driveMatch ? driveMatch[0] : '');
-      var driveFileId = extractDriveFileIdFromUrl(driveUrl);
-      var thumbUrl = driveFileId ? 'https://drive.google.com/thumbnail?sz=w800&id=' + driveFileId : '';
+      // Khôi phục ảnh bill ở cột N & link ở cột O ngay trên tab đơn hàng (nếu bị thiếu hoặc lỗi #ERROR!)
+      if (repairSheetCells && driveFileId && maxCol >= 15) {
+        ensureDriveFileLinkView(driveFileId);
+        var auditShort = orderCode || String(vals[startIdx][5] || 'CK');
+        if (!colORichUrl || colOVal === '#ERROR!' || colOFormula.toUpperCase().indexOf('=HYPERLINK(') === 0) {
+          setLocaleSafeBillLink(tab, sheetRowNum, driveUrl, auditShort);
+        }
+        var hasColNImage =
+          (colNFormula && colNFormula.toUpperCase().indexOf('=IMAGE(') === 0) ||
+          (colNVal && typeof colNVal === 'object');
+        if (!hasColNImage) {
+          insertBillCellImage(
+            tab,
+            sheetRowNum,
+            '',
+            '',
+            'image/jpeg',
+            { fileId: driveFileId, viewUrl: driveUrl, thumbUrl: thumbUrl },
+            auditShort,
+            'Bill ' + auditShort
+          );
+        }
+      }
+
+      if (existingRec) {
+        // Nếu đơn cũ đã nằm trong KhoAdmin nhưng trước đó bị thiếu ảnh/link Drive -> tự động vá lại ngay!
+        if (driveFileId && (!existingRec.driveFileId || !existingRec.imageUrl || !existingRec.billDriveUrl)) {
+          vaultSheet.getRange(existingRec.rowNum, 12, 1, 3).setValues([[thumbUrl, driveUrl, driveFileId]]);
+          existingRec.driveFileId = driveFileId;
+          existingRec.imageUrl = thumbUrl;
+          existingRec.billDriveUrl = driveUrl;
+          existingFileIds[driveFileId] = true;
+        }
+        continue;
+      }
 
       var nameClean = colA.replace(/\\[.*?\\]/g, '').trim();
       var phoneMatch = nameClean.match(/\\(([^)]+)\\)/);
       var customerContact = phoneMatch ? phoneMatch[1].trim() : '';
       var customerName = nameClean.replace(/\\([^)]*\\)/g, '').trim() || colA;
 
-      var itemId = orderCode ? 'ord_' + orderCode.replace(/[^A-Za-z0-9_-]/g, '') : fallbackId;
-      existingCodes[itemId] = true;
-      if (orderCode) existingCodes[orderCode] = true;
+      var createdRec = {
+        rowNum: -1,
+        itemId: itemId,
+        orderCode: orderCode,
+        imageUrl: thumbUrl,
+        billDriveUrl: driveUrl,
+        driveFileId: driveFileId
+      };
+      existingRowById[itemId] = createdRec;
+      if (orderCode) existingRowByCode[orderCode] = createdRec;
+      if (driveFileId) existingFileIds[driveFileId] = true;
 
-      var ts = baseTime + startIdx * 1000;
+      var ts = driveEntry && driveEntry.createdAtMs ? driveEntry.createdAtMs : baseTime + startIdx * 1000;
       appendedRows.push(
         vaultObjectToRow(
           {
             itemId: itemId,
             category: 'order_bill',
-            title: 'Đơn ' + (orderCode || ('#' + (startIdx + 2))) + ' — ' + customerName,
+            title: 'Đơn ' + (orderCode || ('#' + sheetRowNum)) + ' — ' + customerName,
             customerName: customerName,
             customerContact: customerContact,
             orderCode: orderCode,
@@ -1155,6 +1362,58 @@ function backfillHistoricalOrdersToVault(ss) {
         )
       );
     }
+  }
+
+  // Vá thêm các dòng KhoAdmin cũ bị mất mã file Drive bằng cách tra trực tiếp theo orderCode trong thư mục BuriTabadi_BillChuyenKhoan
+  for (var v = 0; v < vaultRaw.length; v++) {
+    var existingCode = String(vaultRaw[v][5] || '').trim().toUpperCase();
+    var existingFid = String(vaultRaw[v][13] || '').trim();
+    if (!existingFid && existingCode && driveIndex.byOrderCode[existingCode]) {
+      var foundDrive = driveIndex.byOrderCode[existingCode];
+      vaultSheet.getRange(v + 2, 12, 1, 3).setValues([[foundDrive.thumbUrl, foundDrive.viewUrl, foundDrive.fileId]]);
+      existingFileIds[foundDrive.fileId] = true;
+    }
+  }
+
+  // Đồng bộ cả các ảnh bill cũ nằm sẵn trong thư mục Drive BuriTabadi_BillChuyenKhoan nếu chưa có trong KhoAdmin
+  for (var df = 0; df < driveIndex.allOrderFiles.length; df++) {
+    var dFile = driveIndex.allOrderFiles[df];
+    if (!dFile.orderCode) continue;
+    if (existingRowByCode[dFile.orderCode] || existingFileIds[dFile.fileId]) continue;
+    var dItemId = 'ord_' + dFile.orderCode.replace(/[^A-Za-z0-9_-]/g, '');
+    if (existingRowById[dItemId]) continue;
+    var parsedCust = dFile.name
+      .replace(/\\.[^.]+$/, '')
+      .replace(/^BT\\d{4}-[A-Z0-9]{4,12}[_-]?/i, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
+    var custDisplay = parsedCust || 'Khách đặt đơn';
+    existingRowByCode[dFile.orderCode] = { rowNum: -1, itemId: dItemId, orderCode: dFile.orderCode, driveFileId: dFile.fileId };
+    existingRowById[dItemId] = existingRowByCode[dFile.orderCode];
+    existingFileIds[dFile.fileId] = true;
+    appendedRows.push(
+      vaultObjectToRow(
+        {
+          itemId: dItemId,
+          category: 'order_bill',
+          title: 'Đơn ' + dFile.orderCode + ' — ' + custDisplay,
+          customerName: custDisplay,
+          customerContact: '',
+          orderCode: dFile.orderCode,
+          amountVnd: 0,
+          txRef: '',
+          itemsSummary: '',
+          note: 'Tự khôi phục ảnh bill cũ từ thư mục Drive ' + BILL_DRIVE_FOLDER_NAME,
+          status: 'verified',
+          imageUrl: dFile.thumbUrl,
+          billDriveUrl: dFile.viewUrl,
+          createdBy: 'drive_sync',
+          createdAtMs: dFile.createdAtMs || baseTime,
+          updatedAtMs: dFile.createdAtMs || baseTime
+        },
+        dFile.fileId
+      )
+    );
   }
 
   if (appendedRows.length > 0) {
@@ -1384,6 +1643,17 @@ function handleAdminVaultAction(action, data) {
     for (var m = 0; m < imgRows.length; m++) {
       if (String(imgRows[m][0] || '').trim() === imgItemId) {
         var fileId = String(imgRows[m][13] || '').trim() || extractDriveFileIdFromUrl(imgRows[m][12] || imgRows[m][11]);
+        if (!fileId) {
+          var rowOrderCode = String(imgRows[m][5] || '').trim().toUpperCase();
+          if (rowOrderCode) {
+            var idx = buildBillDriveIndex();
+            if (idx.byOrderCode[rowOrderCode]) {
+              var recovered = idx.byOrderCode[rowOrderCode];
+              fileId = recovered.fileId;
+              vaultSheet.getRange(m + 2, 12, 1, 3).setValues([[recovered.thumbUrl, recovered.viewUrl, recovered.fileId]]);
+            }
+          }
+        }
         if (!fileId) {
           return jsonResponse({ ok: false, message: 'Mục này không có tệp ảnh trên Drive.' });
         }
@@ -1748,6 +2018,7 @@ function doGet(e) {
     bill_image_supported: true,
     vault_supported: true,
     tracker_supported: true,
+    sheet_layout: 'v2_formatted',
     status: 'Buri Tabadi Order, Bill Image, Tracker & Private Admin Vault v4 ready (' + EXPECTED_OWNER_EMAIL + ')'
   });
 }

@@ -101,7 +101,7 @@ function getEnvAdminConfig(): { configured: boolean; username: string; password:
   };
 }
 
-function resolveSessionSecret(): Buffer {
+function resolveSessionSecret(dataDir: string): Buffer {
   const explicitSecret = normalizeEnvValue(process.env.ADMIN_SESSION_SECRET);
   if (explicitSecret) {
     return crypto.createHash('sha256').update(explicitSecret, 'utf8').digest();
@@ -115,7 +115,25 @@ function resolveSessionSecret(): Buffer {
       .update(`buri-session-v1:${envCfg.username.toLowerCase()}:${envCfg.password}`, 'utf8')
       .digest();
   }
-  return crypto.randomBytes(32);
+  // In local/preview runtimes without env secrets, persist a generated key inside dataDir
+  // so gasVaultKey does not rotate randomly across server restarts.
+  const secretFile = path.resolve(dataDir, 'session-secret.hex');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const hex = fs.readFileSync(secretFile, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(hex)) {
+        return Buffer.from(hex, 'hex');
+      }
+    }
+    const generated = crypto.randomBytes(32);
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    }
+    fs.writeFileSync(secretFile, generated.toString('hex'), { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32);
+  }
 }
 
 function resolveDataDir(rootDir?: string): string {
@@ -147,7 +165,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const storeStateFile = path.resolve(dataDir, 'store-state.json');
   const vaultFile = path.resolve(dataDir, 'admin-vault.json');
   const vaultImagesDir = path.resolve(dataDir, 'vault-images');
-  const sessionSecret = resolveSessionSecret();
+  const sessionSecret = resolveSessionSecret(dataDir);
   const gasVaultKey = deriveGasVaultKey(sessionSecret);
   const fetchImpl = options.gasFetch || fetch;
   const fallbackGasUrl =
@@ -265,6 +283,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           hasServerImage: Boolean(item.hasServerImage || local?.hasServerImage),
           imageUrl: item.imageUrl || local?.imageUrl || '',
           billDriveUrl: item.billDriveUrl || local?.billDriveUrl || '',
+        });
+      } else {
+        byId.set(item.itemId, {
+          ...item,
+          ...local,
+          hasServerImage: Boolean(local.hasServerImage || item.hasServerImage),
+          imageUrl: local.imageUrl || item.imageUrl || '',
+          billDriveUrl: local.billDriveUrl || item.billDriveUrl || '',
         });
       }
     }

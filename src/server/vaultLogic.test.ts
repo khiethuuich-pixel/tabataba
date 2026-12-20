@@ -486,6 +486,10 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('TỔNG SỐ MÓN ORDER'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('HOÀN TIỀN TỪ HÃNG / NGÂN HÀNG'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('newRichTextValue'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('function rescueStrandedOrdersBelowFooter('));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('function buildBillDriveIndex()'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('backfillHistoricalOrdersToVault(ss, true)'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes("sheet_layout: 'v2_formatted'"));
   assert.ok(!BURI_APPS_SCRIPT_CODE.includes('.setFormula(\'=HYPERLINK('));
   assert.doesNotThrow(() => new Function(BURI_APPS_SCRIPT_CODE));
 
@@ -684,6 +688,54 @@ test('PUT /api/admin/settings enforces Admin auth, validates gasUrl/sheetId, and
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('createApiApp persists session secret across restarts so gasVaultKey stays identical without env vars', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-secret-persist-'));
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_SESSION_SECRET;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+
+  const extractVaultKey = async (rootDir: string, claimFirst: boolean): Promise<string> => {
+    const app = createApiApp({ rootDir });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const authRes = await fetch(`${baseUrl}/api/admin/${claimFirst ? 'claim' : 'login'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'persistadmin', password: 'PersistPassword123!' }),
+      });
+      assert.ok(authRes.status === 200 || authRes.status === 201);
+      const { token } = (await authRes.json()) as { token: string };
+      const scriptRes = await fetch(`${baseUrl}/api/admin/gas-script`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(scriptRes.status, 200);
+      const { script } = (await scriptRes.json()) as { script: string };
+      const match = script.match(/ADMIN_VAULT_KEY = '([a-f0-9]{40})'/);
+      assert.ok(match);
+      return match[1];
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  };
+
+  try {
+    const key1 = await extractVaultKey(tmpDir, true);
+    const key2 = await extractVaultKey(tmpDir, false);
+    assert.equal(key1, key2);
+  } finally {
+    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 
 
 
