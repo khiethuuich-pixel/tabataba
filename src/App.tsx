@@ -12,11 +12,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { TopBar } from './components/TopBar';
 import {
   claimAdminAccount,
-  createAdminVaultItemViaApi,
-  deleteAdminVaultItemViaApi,
   deleteBrandViaApi,
   fetchAdminStatus,
-  fetchAdminVaultViaApi,
   fetchBrandLibraryViaApi,
   fetchStoreState,
   loginAdminWithPassword,
@@ -26,10 +23,7 @@ import {
   saveRuleDeckViaApi,
   saveScheduleViaApi,
   saveShopSettingsViaApi,
-  updateAdminVaultItemViaApi,
   type AdminAuthMode,
-  type CreateVaultItemPayload,
-  type VaultStorageMode,
 } from './api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
@@ -41,23 +35,19 @@ import {
   LEGACY_RETIRED_SHEET_IDS,
 } from './data/catalog';
 import {
-  deleteAdminVaultItemFirestore,
   deleteBrandFromLibraryFirestore,
   publishActiveCatalogFirestore,
-  saveAdminVaultItemFirestore,
   saveBrandToLibraryFirestore,
   saveStoreScheduleToFirestore,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeActiveCatalog,
-  subscribeAdminVault,
   subscribeAuth,
   subscribeCatalogLibrary,
   subscribeStoreSchedule,
   verifyAdminUser,
 } from './firebase';
 import type {
-  AdminVaultItem,
   CustomerInfo,
   OrderStep,
   ProductItem,
@@ -206,34 +196,6 @@ export default function App() {
   const [activeBrandId, setActiveBrandId] = useState<string>('brand_an_khoai_mon');
   const [savingLibrary, setSavingLibrary] = useState(false);
 
-  // Admin-Only Private Vault (Images & Customer/Internal Info — strictly empty for non-admins)
-  const [serverVaultItems, setServerVaultItems] = useState<AdminVaultItem[]>([]);
-  const [firestoreVaultItems, setFirestoreVaultItems] = useState<AdminVaultItem[]>([]);
-  const [loadingVault, setLoadingVault] = useState(false);
-  const [savingVault, setSavingVault] = useState(false);
-  const [vaultStorageMode, setVaultStorageMode] = useState<VaultStorageMode>('local_fallback');
-  const [vaultCloudMessage, setVaultCloudMessage] = useState('');
-
-  const adminVaultItems = useMemo(() => {
-    if (!isAdmin) return [];
-    const byId = new Map<string, AdminVaultItem>();
-    for (const item of firestoreVaultItems) {
-      byId.set(item.itemId, item);
-    }
-    for (const item of serverVaultItems) {
-      const existing = byId.get(item.itemId);
-      if (!existing || item.updatedAtMs >= existing.updatedAtMs) {
-        byId.set(item.itemId, {
-          ...existing,
-          ...item,
-          imageUrl: item.imageUrl || existing?.imageUrl || '',
-          billDriveUrl: item.billDriveUrl || existing?.billDriveUrl || '',
-        });
-      }
-    }
-    return Array.from(byId.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  }, [isAdmin, serverVaultItems, firestoreVaultItems]);
-
   const brandLibrary = useMemo(
     () => mergeBrandLibrary(BUILT_IN_BRAND_LIBRARY, remoteBrandLibrary),
     [remoteBrandLibrary]
@@ -372,10 +334,6 @@ export default function App() {
   useEffect(() => {
     if (!isAdmin) {
       setRemoteBrandLibrary([]);
-      setServerVaultItems([]);
-      setFirestoreVaultItems([]);
-      setVaultStorageMode('local_fallback');
-      setVaultCloudMessage('');
       setAdminPreviewBypass(false);
       return;
     }
@@ -389,42 +347,22 @@ export default function App() {
         .catch(() => {
           // Keep existing library if transient error
         });
-
-      setLoadingVault(true);
-      void fetchAdminVaultViaApi(adminToken, settings.gasUrl)
-        .then((res) => {
-          if (!cancelled) {
-            setServerVaultItems(res.items);
-            setVaultStorageMode(res.storageMode);
-            setVaultCloudMessage(res.cloudMessage);
-          }
-        })
-        .catch(() => {
-          // Keep existing items if transient error
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingVault(false);
-        });
     }
 
     if (isGoogleAdmin) {
       const unsubLibrary = subscribeCatalogLibrary((brands) => {
         if (!cancelled) setRemoteBrandLibrary(brands);
       });
-      const unsubVault = subscribeAdminVault((items) => {
-        if (!cancelled) setFirestoreVaultItems(items);
-      });
       return () => {
         cancelled = true;
         unsubLibrary();
-        unsubVault();
       };
     }
 
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, adminToken, isGoogleAdmin, settings.gasUrl]);
+  }, [isAdmin, adminToken, isGoogleAdmin]);
 
   useEffect(() => {
     if (storeSchedule.mode !== 'timed' || storeSchedule.closeAtMs <= 0) {
@@ -1084,133 +1022,6 @@ export default function App() {
         brandLibrary={brandLibrary}
         activeBrandId={activeBrandId}
         savingLibrary={savingLibrary}
-        vaultItems={adminVaultItems}
-        loadingVault={loadingVault}
-        savingVault={savingVault}
-        vaultStorageMode={vaultStorageMode}
-        vaultCloudMessage={vaultCloudMessage}
-        onRefreshVault={async () => {
-          if (!isAdmin || !adminToken) return;
-          setLoadingVault(true);
-          try {
-            const res = await fetchAdminVaultViaApi(adminToken, settings.gasUrl);
-            setServerVaultItems(res.items);
-            setVaultStorageMode(res.storageMode);
-            setVaultCloudMessage(res.cloudMessage);
-            showToast(
-              res.storageMode === 'google_cloud'
-                ? 'Đã đồng bộ kho Admin từ Google Sheet & Drive.'
-                : 'Đã làm mới kho lưu trữ Admin.'
-            );
-          } catch {
-            showToast('Không thể làm mới kho lưu trữ lúc này.');
-          } finally {
-            setLoadingVault(false);
-          }
-        }}
-        onCreateVaultItem={async (payload: CreateVaultItemPayload) => {
-          if (!isAdmin) {
-            showToast('Chỉ Admin mới có thể lưu vào kho.');
-            return false;
-          }
-          setSavingVault(true);
-          try {
-            let savedItem: AdminVaultItem | null = null;
-            let savedMode: VaultStorageMode = vaultStorageMode;
-            if (adminToken) {
-              const res = await createAdminVaultItemViaApi(adminToken, payload, settings.gasUrl);
-              setServerVaultItems(res.items);
-              setVaultStorageMode(res.storageMode);
-              setVaultCloudMessage(res.cloudMessage);
-              savedItem = res.item;
-              savedMode = res.storageMode;
-            }
-            if (isGoogleAdmin) {
-              const now = Date.now();
-              const target: AdminVaultItem = savedItem || {
-                itemId: `vault_${now.toString(36)}`,
-                category: payload.category,
-                title: payload.title,
-                customerName: payload.customerName || '',
-                customerContact: payload.customerContact || '',
-                orderCode: payload.orderCode || '',
-                amountVnd: payload.amountVnd || 0,
-                txRef: payload.txRef || '',
-                itemsSummary: payload.itemsSummary || '',
-                note: payload.note || '',
-                status: payload.status || 'verified',
-                imageUrl: payload.imageUrl || '',
-                billDriveUrl: payload.billDriveUrl || '',
-                createdAtMs: now,
-                updatedAtMs: now,
-              };
-              await saveAdminVaultItemFirestore(target);
-            }
-            showToast(
-              savedMode === 'google_cloud'
-                ? 'Đã lưu vĩnh viễn vào Kho Admin (Google Sheet & Drive).'
-                : 'Đã lưu hình ảnh & thông tin vào kho Admin.'
-            );
-            return true;
-          } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Không thể lưu vào kho Admin.');
-            return false;
-          } finally {
-            setSavingVault(false);
-          }
-        }}
-        onUpdateVaultItem={async (itemId: string, patch: Partial<CreateVaultItemPayload>) => {
-          if (!isAdmin) return false;
-          setSavingVault(true);
-          try {
-            let updated: AdminVaultItem | null = null;
-            if (adminToken && serverVaultItems.some((i) => i.itemId === itemId)) {
-              const res = await updateAdminVaultItemViaApi(adminToken, itemId, patch, settings.gasUrl);
-              setServerVaultItems(res.items);
-              setVaultStorageMode(res.storageMode);
-              updated = res.item;
-            }
-            if (isGoogleAdmin) {
-              const base = updated || adminVaultItems.find((i) => i.itemId === itemId);
-              if (base) {
-                await saveAdminVaultItemFirestore({
-                  ...base,
-                  ...(patch.status ? { status: patch.status } : {}),
-                  ...(patch.note !== undefined ? { note: patch.note } : {}),
-                  updatedAtMs: Date.now(),
-                });
-              }
-            }
-            showToast('Đã cập nhật mục trong kho Admin.');
-            return true;
-          } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Không thể cập nhật mục.');
-            return false;
-          } finally {
-            setSavingVault(false);
-          }
-        }}
-        onDeleteVaultItem={async (itemId: string) => {
-          if (!isAdmin) return false;
-          setSavingVault(true);
-          try {
-            if (adminToken) {
-              const next = await deleteAdminVaultItemViaApi(adminToken, itemId, settings.gasUrl);
-              setServerVaultItems(next.items);
-              setVaultStorageMode(next.storageMode);
-            }
-            if (isGoogleAdmin) {
-              await deleteAdminVaultItemFirestore(itemId);
-            }
-            showToast('Đã xóa mục khỏi kho Admin.');
-            return true;
-          } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Không thể xóa mục.');
-            return false;
-          } finally {
-            setSavingVault(false);
-          }
-        }}
         onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}
         onActivateBrandFromLibrary={handleActivateBrandFromLibrary}
         onDeleteBrandFromLibrary={handleDeleteBrandFromLibrary}

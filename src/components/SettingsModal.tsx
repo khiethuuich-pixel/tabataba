@@ -11,7 +11,6 @@ import {
   EyeOff,
   FileText,
   FolderArchive,
-  Image as ImageIcon,
   KeyRound,
   Lock,
   LogIn,
@@ -22,11 +21,12 @@ import {
   Save,
   Settings2,
   ShieldCheck,
+  Table2,
   Trash2,
   Unlock,
   X,
 } from 'lucide-react';
-import type { AdminAuthMode, CreateVaultItemPayload, VaultStorageMode } from '../api/adminApi';
+import type { AdminAuthMode } from '../api/adminApi';
 import { fetchAdminGasScriptViaApi } from '../api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
@@ -35,7 +35,6 @@ import {
   VIETNAM_BANKS,
 } from '../data/catalog';
 import type {
-  AdminVaultItem,
   ProductItem,
   RulePage,
   SavedBrandCatalog,
@@ -44,7 +43,7 @@ import type {
   StoreScheduleStatus,
   SubmittedOrder,
 } from '../types/order';
-import { AdminVaultPanel } from './AdminVaultPanel';
+import { GoogleSheetArchivePanel } from './GoogleSheetArchivePanel';
 import {
   calculateCloseAtFromDuration,
   DEFAULT_CLOSED_MESSAGE,
@@ -72,15 +71,6 @@ interface SettingsModalProps {
   brandLibrary: SavedBrandCatalog[];
   activeBrandId: string;
   savingLibrary: boolean;
-  vaultItems: AdminVaultItem[];
-  loadingVault: boolean;
-  savingVault: boolean;
-  vaultStorageMode: VaultStorageMode;
-  vaultCloudMessage: string;
-  onRefreshVault: () => Promise<void>;
-  onCreateVaultItem: (payload: CreateVaultItemPayload) => Promise<boolean>;
-  onUpdateVaultItem: (itemId: string, patch: Partial<CreateVaultItemPayload>) => Promise<boolean>;
-  onDeleteVaultItem: (itemId: string) => Promise<boolean>;
   onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
   onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
   onDeleteBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
@@ -96,7 +86,7 @@ interface SettingsModalProps {
   onNotify: (message: string) => void;
 }
 
-type ModalTab = 'schedule' | 'vault' | 'connection' | 'rules' | 'catalog' | 'script';
+type ModalTab = 'schedule' | 'sheet_archive' | 'connection' | 'rules' | 'catalog' | 'script';
 
 const DURATION_PRESETS: { label: string; days: number; hours: number; minutes: number }[] = [
   { label: '30 phút', days: 0, hours: 0, minutes: 30 },
@@ -134,15 +124,6 @@ export function SettingsModal({
   brandLibrary,
   activeBrandId,
   savingLibrary,
-  vaultItems,
-  loadingVault,
-  savingVault,
-  vaultStorageMode,
-  vaultCloudMessage,
-  onRefreshVault,
-  onCreateVaultItem,
-  onUpdateVaultItem,
-  onDeleteVaultItem,
   onSaveCurrentBrandToLibrary,
   onActivateBrandFromLibrary,
   onDeleteBrandFromLibrary,
@@ -158,6 +139,7 @@ export function SettingsModal({
   onNotify,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<ModalTab>('schedule');
+  const [sheetArchiveExpanded, setSheetArchiveExpanded] = useState(false);
   const [draft, setDraft] = useState<ShopSettings>(settings);
   const [draftRules, setDraftRules] = useState<RulePage[]>(ruleDeck);
   const [editingRuleIdx, setEditingRuleIdx] = useState(0);
@@ -466,7 +448,19 @@ export function SettingsModal({
       onClick={onClose}
     >
       <div
-        className={`w-full ${isAdmin ? 'max-w-4xl' : 'max-w-lg'} max-h-[92dvh] sm:max-h-[90dvh] bg-white border-t-2 sm:border-2 border-[#F5CBD8] sm:shadow-[0_6px_0_#FCE3EB] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden animate-sheet-up`}
+        className={`w-full ${
+          !isAdmin
+            ? 'max-w-lg'
+            : activeTab === 'sheet_archive'
+              ? sheetArchiveExpanded
+                ? 'max-w-[96vw]'
+                : 'max-w-6xl'
+              : 'max-w-4xl'
+        } ${
+          isAdmin && activeTab === 'sheet_archive' && sheetArchiveExpanded
+            ? 'max-h-[96dvh]'
+            : 'max-h-[92dvh] sm:max-h-[90dvh]'
+        } bg-white border-t-2 sm:border-2 border-[#F5CBD8] sm:shadow-[0_6px_0_#FCE3EB] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden animate-sheet-up transition-[max-width] duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Bottom Sheet Grab Handle */}
@@ -514,16 +508,16 @@ export function SettingsModal({
 
             <button
               type="button"
-              onClick={() => setActiveTab('vault')}
-              data-testid="admin-tab-vault"
+              onClick={() => setActiveTab('sheet_archive')}
+              data-testid="admin-tab-sheet-archive"
               className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-                activeTab === 'vault'
+                activeTab === 'sheet_archive'
                   ? 'border-[#D43F6B] text-[#D43F6B]'
                   : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
               }`}
             >
-              <ImageIcon className="w-4 h-4" aria-hidden="true" />
-              <span>Kho lưu trữ ({vaultItems.length})</span>
+              <Table2 className="w-4 h-4" aria-hidden="true" />
+              <span>Kho lưu trữ</span>
             </button>
 
             <button
@@ -964,20 +958,17 @@ export function SettingsModal({
             </div>
           )}
 
-          {isAdmin && activeTab === 'vault' && (
-            <AdminVaultPanel
-              items={vaultItems}
-              loading={loadingVault}
-              saving={savingVault}
-              adminToken={adminToken}
-              gasUrl={settings.gasUrl}
-              storageMode={vaultStorageMode}
-              cloudMessage={vaultCloudMessage}
-              onOpenAppsScriptTab={() => setActiveTab('script')}
-              onRefresh={onRefreshVault}
-              onCreateItem={onCreateVaultItem}
-              onUpdateItem={onUpdateVaultItem}
-              onDeleteItem={onDeleteVaultItem}
+          {isAdmin && activeTab === 'sheet_archive' && (
+            <GoogleSheetArchivePanel
+              sheetId={draft.sheetId || settings.sheetId}
+              sheetTab={draft.sheetTab || settings.sheetTab}
+              expanded={sheetArchiveExpanded}
+              onToggleExpanded={() => setSheetArchiveExpanded((prev) => !prev)}
+              onUpdateSheetLink={(nextSheetId) => {
+                const nextSettings = { ...settings, sheetId: nextSheetId };
+                setDraft((prev) => ({ ...prev, sheetId: nextSheetId }));
+                onSaveSettings(nextSettings);
+              }}
               onNotify={onNotify}
             />
           )}
