@@ -226,7 +226,7 @@ export function RulesStep({
                             </h4>
                           )}
                           <p className="text-base sm:text-[17px] font-bold leading-snug text-[#B02458]">
-                            {item.text}
+                            {renderInlineBold(item.text)}
                           </p>
                         </div>
                       ) : (
@@ -261,7 +261,7 @@ export function RulesStep({
                         </h3>
                       )}
                       <p className="text-base sm:text-[17px] font-bold leading-snug text-[#B02458]">
-                        {item.text}
+                        {renderInlineBold(item.text)}
                       </p>
                     </div>
                   </div>

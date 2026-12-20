@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BookmarkCheck,
@@ -193,8 +193,15 @@ export function SettingsModal({
   } | null>(null);
   const [personalizedAppsScript, setPersonalizedAppsScript] = useState<string>(BURI_APPS_SCRIPT_CODE);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setDraft(settings);
     setDraftRules(ruleDeck);
     setLoginError('');
@@ -1262,45 +1269,85 @@ export function SettingsModal({
 
                   <div className="space-y-3">
                     {draftRules[editingRuleIdx].items.map((item, itemIdx) => (
-                      <div key={itemIdx} className="p-3.5 rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] space-y-2">
-                        <input
-                          type="text"
-                          aria-label={`Tiêu đề mục ${itemIdx + 1}`}
-                          value={item.heading}
-                          onChange={(e) => {
-                            const next = draftRules.map((p, pIdx) =>
-                              pIdx === editingRuleIdx
-                                ? {
-                                    ...p,
-                                    items: p.items.map((it, j) =>
-                                      j === itemIdx ? { ...it, heading: e.target.value } : it
-                                    ),
-                                  }
-                                : p
-                            );
-                            setDraftRules(next);
-                          }}
-                          className="w-full px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                        />
-                        <textarea
-                          rows={2}
-                          aria-label={`Nội dung mục ${itemIdx + 1}`}
-                          value={item.text}
-                          onChange={(e) => {
-                            const next = draftRules.map((p, pIdx) =>
-                              pIdx === editingRuleIdx
-                                ? {
-                                    ...p,
-                                    items: p.items.map((it, j) =>
-                                      j === itemIdx ? { ...it, text: e.target.value } : it
-                                    ),
-                                  }
-                                : p
-                            );
-                            setDraftRules(next);
-                          }}
-                          className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
-                        />
+                      <div key={itemIdx} className="p-3.5 rounded-2xl bg-[#FFF8FA] border border-[#F5CBD8] space-y-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#7A554A] mb-1">
+                            Tiêu đề mục {itemIdx + 1}
+                          </label>
+                          <input
+                            type="text"
+                            aria-label={`Tiêu đề mục ${itemIdx + 1}`}
+                            value={item.heading}
+                            onChange={(e) => {
+                              const next = draftRules.map((p, pIdx) =>
+                                pIdx === editingRuleIdx
+                                  ? {
+                                      ...p,
+                                      items: p.items.map((it, j) =>
+                                        j === itemIdx ? { ...it, heading: e.target.value } : it
+                                      ),
+                                    }
+                                  : p
+                              );
+                              setDraftRules(next);
+                            }}
+                            className="w-full px-3 py-1.5 text-xs sm:text-sm font-bold bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#7A554A] mb-1">
+                            Nội dung mục {itemIdx + 1} (dùng **chữ** để in đậm, xuống dòng với &ldquo;- &rdquo; để tạo gạch đầu dòng)
+                          </label>
+                          <textarea
+                            rows={4}
+                            aria-label={`Nội dung mục ${itemIdx + 1}`}
+                            value={item.text}
+                            onChange={(e) => {
+                              const next = draftRules.map((p, pIdx) =>
+                                pIdx === editingRuleIdx
+                                  ? {
+                                      ...p,
+                                      items: p.items.map((it, j) =>
+                                        j === itemIdx ? { ...it, text: e.target.value } : it
+                                      ),
+                                    }
+                                  : p
+                              );
+                              setDraftRules(next);
+                            }}
+                            className="w-full px-3 py-1.5 text-xs sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
+                          />
+                        </div>
+                        {!item.isCalloutBox && (
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#D43F6B] mb-1">
+                              Khung lưu ý nhấn mạnh màu hồng (tùy chọn — để trống nếu không dùng)
+                            </label>
+                            <textarea
+                              rows={2}
+                              aria-label={`Khung nhấn mạnh mục ${itemIdx + 1}`}
+                              value={item.highlightNote || ''}
+                              placeholder="VD: Không nhận cọc, không nhận COD..."
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const next = draftRules.map((p, pIdx) =>
+                                  pIdx === editingRuleIdx
+                                    ? {
+                                        ...p,
+                                        items: p.items.map((it, j) =>
+                                          j === itemIdx
+                                            ? { ...it, highlightNote: val.trim() ? val : undefined }
+                                            : it
+                                        ),
+                                      }
+                                    : p
+                                );
+                                setDraftRules(next);
+                              }}
+                              className="w-full px-3 py-1.5 text-xs sm:text-sm bg-[#FFF0F5] border-2 border-[#F4A6BE] rounded-xl text-[#B02458] focus:outline-none focus:bg-white focus:border-[#D43F6B]"
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

@@ -40,7 +40,7 @@ import {
   sanitizeTrackedOrdersFromApi,
 } from './orderTracking.ts';
 import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS, LEGACY_RETIRED_GAS_URLS } from '../data/catalog.ts';
-import type { AdminVaultItem, SavedBrandCatalog, ShopSettings, StoreSchedule } from '../types/order.ts';
+import type { AdminVaultItem, RuleEntry, RulePage, SavedBrandCatalog, ShopSettings, StoreSchedule } from '../types/order.ts';
 
 dotenv.config();
 
@@ -58,6 +58,7 @@ interface StoredServerState {
   activeCatalog: SavedBrandCatalog | null;
   brandLibrary: SavedBrandCatalog[];
   shopSettings: Partial<ShopSettings> | null;
+  ruleDeck: RulePage[] | null;
 }
 
 interface AuthedRequest extends Request {
@@ -371,7 +372,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   function readStoreState(): StoredServerState {
     try {
       if (!fs.existsSync(storeStateFile)) {
-        return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null };
+        return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null, ruleDeck: null };
       }
       const parsed = JSON.parse(fs.readFileSync(storeStateFile, 'utf8')) as Partial<StoredServerState>;
       return {
@@ -380,9 +381,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         brandLibrary: Array.isArray(parsed.brandLibrary) ? parsed.brandLibrary : [],
         shopSettings:
           parsed.shopSettings && typeof parsed.shopSettings === 'object' ? parsed.shopSettings : null,
+        ruleDeck:
+          Array.isArray(parsed.ruleDeck) && parsed.ruleDeck.length > 0 ? parsed.ruleDeck : null,
       };
     } catch {
-      return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null };
+      return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null, ruleDeck: null };
     }
   }
 
@@ -436,6 +439,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       schedule: state.schedule,
       activeCatalog: state.activeCatalog,
       shopSettings: state.shopSettings,
+      ruleDeck: state.ruleDeck,
     });
   });
 
@@ -1282,6 +1286,90 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     });
 
     res.json({ shopSettings: nextShopSettings });
+  });
+
+  app.put('/api/admin/rules', requireAdminAuth, (req: AuthedRequest, res) => {
+    const rawPages = Array.isArray(req.body?.ruleDeck)
+      ? req.body.ruleDeck
+      : Array.isArray(req.body)
+        ? req.body
+        : null;
+    if (!rawPages || rawPages.length === 0 || rawPages.length > 10) {
+      res.status(400).json({ error: 'Danh sách trang lưu ý không hợp lệ.' });
+      return;
+    }
+
+    const sanitizedPages: RulePage[] = [];
+    for (let i = 0; i < rawPages.length; i += 1) {
+      const p = rawPages[i];
+      if (!p || typeof p !== 'object') continue;
+      const obj = p as Record<string, unknown>;
+      const rawItems = Array.isArray(obj.items) ? obj.items : [];
+      const items: RuleEntry[] = [];
+      for (let j = 0; j < Math.min(rawItems.length, 30); j += 1) {
+        const rawIt = rawItems[j];
+        if (!rawIt || typeof rawIt !== 'object') continue;
+        const it = rawIt as Record<string, unknown>;
+        const heading = typeof it.heading === 'string' ? it.heading.trim().slice(0, 200) : '';
+        const text = typeof it.text === 'string' ? it.text.trim().slice(0, 3000) : '';
+        const highlightNote =
+          typeof it.highlightNote === 'string' && it.highlightNote.trim()
+            ? it.highlightNote.trim().slice(0, 1000)
+            : undefined;
+        const sectionTitle =
+          typeof it.sectionTitle === 'string' && it.sectionTitle.trim()
+            ? it.sectionTitle.trim().slice(0, 200)
+            : undefined;
+        const sectionNote =
+          typeof it.sectionNote === 'string' && it.sectionNote.trim()
+            ? it.sectionNote.trim().slice(0, 400)
+            : undefined;
+        if (!heading && !text) continue;
+        items.push({
+          heading,
+          text,
+          ...(highlightNote ? { highlightNote } : {}),
+          ...(it.isCalloutBox === true ? { isCalloutBox: true } : {}),
+          ...(sectionTitle ? { sectionTitle } : {}),
+          ...(sectionNote ? { sectionNote } : {}),
+        });
+      }
+      if (items.length === 0) continue;
+      sanitizedPages.push({
+        id:
+          typeof obj.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(obj.id.trim())
+            ? obj.id.trim()
+            : `rule-page-${i + 1}`,
+        index: i,
+        tabLabel:
+          typeof obj.tabLabel === 'string' && obj.tabLabel.trim()
+            ? obj.tabLabel.trim().slice(0, 40)
+            : `Trang ${i + 1}/${rawPages.length}`,
+        pagerLabel:
+          typeof obj.pagerLabel === 'string' && obj.pagerLabel.trim()
+            ? obj.pagerLabel.trim().slice(0, 120)
+            : `Trang ${i + 1} / ${rawPages.length}`,
+        title:
+          typeof obj.title === 'string' && obj.title.trim()
+            ? obj.title.trim().slice(0, 200)
+            : `Lưu ý trang ${i + 1}`,
+        subtitle: typeof obj.subtitle === 'string' ? obj.subtitle.trim().slice(0, 300) : '',
+        ...(obj.isAppendix === true ? { isAppendix: true } : {}),
+        items,
+      });
+    }
+
+    if (sanitizedPages.length === 0) {
+      res.status(400).json({ error: 'Cần ít nhất 1 trang lưu ý có nội dung.' });
+      return;
+    }
+
+    const state = readStoreState();
+    writeStoreState({
+      ...state,
+      ruleDeck: sanitizedPages,
+    });
+    res.json({ ruleDeck: sanitizedPages });
   });
 
   app.put('/api/admin/schedule', requireAdminAuth, (req: AuthedRequest, res) => {
