@@ -481,6 +481,12 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   assert.ok(BURI_APPS_SCRIPT_CODE.includes("'me' in owners and trashed = false"));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('SHEET_PERMISSION_DENIED'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('sheet_accessible: Boolean(ss)'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('function dinhDangLaiSheet()'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('BURI TABADI - ORDER'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('TỔNG SỐ MÓN ORDER'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('HOÀN TIỀN TỪ HÃNG / NGÂN HÀNG'));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('newRichTextValue'));
+  assert.ok(!BURI_APPS_SCRIPT_CODE.includes('.setFormula(\'=HYPERLINK('));
   assert.doesNotThrow(() => new Function(BURI_APPS_SCRIPT_CODE));
 
   const mockFetch = (async () =>

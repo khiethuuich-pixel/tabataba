@@ -502,8 +502,9 @@ function capQuyenDriveVaSheet() {
   getOrCreateDriveFolder(BILL_DRIVE_FOLDER_NAME);
   getOrCreateDriveFolder(VAULT_DRIVE_FOLDER_NAME);
   getOrCreateVaultTab(ss);
+  dinhDangLaiSheet();
   Logger.log(
-    'Đã cấp quyền thành công (' +
+    'Đã cấp quyền & định dạng chuẩn Sheet thành công (' +
       SCRIPT_VERSION +
       ') cho tài khoản: ' +
       (runningEmail || EXPECTED_OWNER_EMAIL) +
@@ -513,6 +514,27 @@ function capQuyenDriveVaSheet() {
       ss.getUrl() +
       ')'
   );
+}
+
+/**
+ * Chạy 1 lần để tự động định dạng toàn bộ các tab đơn hàng hiện có theo mẫu chuẩn Buri Tabadi:
+ * - Dòng 1: BURI TABADI - ORDER
+ * - Dòng 2: Order: <Tên đợt/hãng>
+ * - Dòng 3: Đủ 15 cột chi tiết từ web (cố định 3 dòng đầu)
+ * - Giữ nguyên toàn bộ đơn đã có + sửa lỗi #ERROR! ở cột Link Bill
+ * - Dòng TỔNG SỐ MÓN ORDER (=SUM) + mục HOÀN TIỀN TỪ HÃNG / NGÂN HÀNG ở bên dưới
+ */
+function dinhDangLaiSheet() {
+  var ss = getTargetSpreadsheet();
+  var sheets = ss.getSheets();
+  var formattedCount = 0;
+  for (var i = 0; i < sheets.length; i++) {
+    var sh = sheets[i];
+    if (sh.getName() === VAULT_TAB_NAME) continue;
+    ensureFormattedOrderTab(sh);
+    formattedCount++;
+  }
+  Logger.log('Đã định dạng chuẩn mẫu Buri Tabadi cho ' + formattedCount + ' tab đơn hàng.');
 }
 
 function jsonResponse(obj) {
@@ -549,24 +571,276 @@ function isValidVaultKey(providedKey) {
   return diff === 0;
 }
 
+var SUMMARY_ROW_LABEL = 'TỔNG SỐ MÓN ORDER';
+var REFUND_SECTION_LABEL = 'HOÀN TIỀN TỪ HÃNG / NGÂN HÀNG';
+var ORDER_COL_WIDTHS = [240, 220, 200, 82, 100, 120, 88, 96, 118, 88, 110, 80, 96, 165, 230];
+
+function isSummaryOrFooterRow(colAVal) {
+  var s = String(colAVal || '').trim().toUpperCase();
+  return s.indexOf('TỔNG SỐ MÓN ORDER') === 0 || s.indexOf('HOÀN TIỀN TỪ HÃNG') === 0;
+}
+
+function findOrderHeaderRow(sheet) {
+  var maxScan = Math.min(5, Math.max(1, sheet.getLastRow()));
+  var vals = sheet.getRange(1, 1, maxScan, 1).getValues();
+  for (var r = 0; r < vals.length; r++) {
+    var cell = String(vals[r][0] || '').trim().toLowerCase();
+    if (cell === 'tên khách') return r + 1;
+  }
+  return 3;
+}
+
+function findSummaryRow(sheet, headerRow) {
+  var lastRow = sheet.getLastRow();
+  var start = (headerRow || 3) + 1;
+  if (lastRow < start) return -1;
+  var colA = sheet.getRange(start, 1, lastRow - start + 1, 1).getValues();
+  for (var i = 0; i < colA.length; i++) {
+    var text = String(colA[i][0] || '').trim().toUpperCase();
+    if (text.indexOf('TỔNG SỐ MÓN ORDER') === 0) {
+      return start + i;
+    }
+  }
+  return -1;
+}
+
+function findRefundSectionRow(sheet, startRow) {
+  var lastRow = sheet.getLastRow();
+  var start = Math.max(1, startRow || 4);
+  if (lastRow < start) return -1;
+  var colA = sheet.getRange(start, 1, lastRow - start + 1, 1).getValues();
+  for (var i = 0; i < colA.length; i++) {
+    var text = String(colA[i][0] || '').trim().toUpperCase();
+    if (text.indexOf('HOÀN TIỀN TỪ HÃNG') === 0) {
+      return start + i;
+    }
+  }
+  return -1;
+}
+
+function setLocaleSafeBillLink(sheet, rowIndex, viewUrl, auditLabel) {
+  var cell = sheet.getRange(rowIndex, 15);
+  var safeUrl = String(viewUrl || '').replace(/"/g, '').trim();
+  var labelText = safeUrl ? 'Xem Bill ' + auditLabel : 'Đã duyệt: ' + auditLabel;
+  if (safeUrl && typeof SpreadsheetApp.newRichTextValue === 'function') {
+    var rich = SpreadsheetApp.newRichTextValue()
+      .setText(labelText)
+      .setLinkUrl(safeUrl)
+      .build();
+    cell.setRichTextValue(rich);
+  } else if (safeUrl) {
+    cell.setValue(labelText + ' (' + safeUrl + ')');
+  } else {
+    cell.setValue(labelText);
+  }
+  cell.setWrap(true).setVerticalAlignment('middle');
+}
+
+function repairBrokenHyperlinkCells(sheet, startRow, endRow) {
+  if (endRow < startRow) return;
+  var range = sheet.getRange(startRow, 15, endRow - startRow + 1, 1);
+  var formulas = range.getFormulas();
+  for (var i = 0; i < formulas.length; i++) {
+    var f = String(formulas[i][0] || '').trim();
+    if (!f || f.toUpperCase().indexOf('=HYPERLINK(') !== 0) continue;
+    var m = f.match(/=HYPERLINK\\(\\s*"([^"]+)"\\s*[,;]\\s*"([^"]*)"\\s*\\)/i);
+    if (m && m[1]) {
+      var label = m[2] ? m[2].replace(/^Xem Bill\\s*/i, '') : 'CK';
+      setLocaleSafeBillLink(sheet, startRow + i, m[1], label);
+    }
+  }
+}
+
+function styleOrderDataRows(sheet, startRow, numRows) {
+  if (numRows <= 0) return;
+  var colCount = HEADERS.length;
+  var fullRange = sheet.getRange(startRow, 1, numRows, colCount);
+  fullRange
+    .setFontFamily('Arial')
+    .setFontSize(10)
+    .setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, true, true, '#F0D5DF', SpreadsheetApp.BorderStyle.SOLID);
+
+  sheet.getRange(startRow, 1, numRows, 3).setWrap(true).setHorizontalAlignment('left');
+  sheet.getRange(startRow, 4, numRows, 1).setHorizontalAlignment('center');
+  sheet.getRange(startRow, 5, numRows, 2).setHorizontalAlignment('right');
+  sheet.getRange(startRow, 7, numRows, 7).setHorizontalAlignment('center');
+  sheet.getRange(startRow, 14, numRows, 1).setHorizontalAlignment('center');
+  sheet.getRange(startRow, 15, numRows, 1).setWrap(true).setHorizontalAlignment('left');
+}
+
+function styleSummaryAndRefundSection(sheet, summaryRow) {
+  var colCount = HEADERS.length;
+  var sumRange = sheet.getRange(summaryRow, 1, 1, colCount);
+  sumRange
+    .setBackground('#FFEFF4')
+    .setFontColor('#9E1F4E')
+    .setFontFamily('Arial')
+    .setFontSize(10)
+    .setFontWeight('bold')
+    .setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, false, false, '#D43F6B', SpreadsheetApp.BorderStyle.SOLID);
+
+  sheet.getRange(summaryRow, 1).setValue(SUMMARY_ROW_LABEL).setHorizontalAlignment('left');
+  var lastDataRow = Math.max(4, summaryRow - 1);
+  sheet
+    .getRange(summaryRow, 4)
+    .setFormula('=SUM(D4:D' + lastDataRow + ')')
+    .setHorizontalAlignment('center');
+  sheet.setRowHeight(summaryRow, 30);
+
+  var refundRow = findRefundSectionRow(sheet, summaryRow + 1);
+  if (refundRow === -1) {
+    refundRow = summaryRow + 2;
+    sheet.getRange(refundRow, 1).setValue(REFUND_SECTION_LABEL);
+  }
+  sheet
+    .getRange(refundRow, 1, 1, colCount)
+    .setBackground('#FFF0F5')
+    .setFontColor('#9E1F4E')
+    .setFontFamily('Arial')
+    .setFontSize(10)
+    .setFontWeight('bold')
+    .setVerticalAlignment('middle')
+    .setBorder(true, true, true, true, false, false, '#F5CBD8', SpreadsheetApp.BorderStyle.SOLID);
+  sheet.setRowHeight(refundRow, 28);
+}
+
+function ensureFormattedOrderTab(sheet) {
+  var colCount = HEADERS.length;
+  var tabName = sheet.getName();
+  var lastRow = sheet.getLastRow();
+
+  // Nếu là tab thủ công 12 cột sẵn có theo mẫu cũ (cột F là "Đã CK"), giữ nguyên cấu trúc 12 cột để không xáo trộn dữ liệu cũ
+  if (lastRow >= 3) {
+    var existingRow3F = String(sheet.getRange(3, 6).getValue() || '').trim().toLowerCase();
+    if (existingRow3F === 'đã ck') {
+      var existingSum = findSummaryRow(sheet, 3);
+      return existingSum !== -1 ? existingSum : lastRow + 1;
+    }
+  }
+
+  if (sheet.getMaxColumns() < colCount) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), colCount - sheet.getMaxColumns());
+  }
+
+  if (lastRow === 0) {
+    sheet.getRange(1, 1).setValue('BURI TABADI - ORDER');
+    sheet.getRange(2, 1).setValue('Order: ' + tabName);
+    sheet.getRange(3, 1, 1, colCount).setValues([HEADERS]);
+  } else {
+    var row1A = String(sheet.getRange(1, 1).getValue() || '').trim().toLowerCase();
+    if (row1A === 'tên khách') {
+      // Nâng cấp tab cũ (tiêu đề đang ở dòng 1) sang mẫu chuẩn giống file 2 (tiêu đề ở dòng 3) mà không mất dữ liệu
+      sheet.insertRowsBefore(1, 2);
+      sheet.getRange(1, 1).setValue('BURI TABADI - ORDER');
+      sheet.getRange(2, 1).setValue('Order: ' + tabName);
+    } else if (row1A.indexOf('buri tabadi') !== 0) {
+      sheet.getRange(1, 1).setValue('BURI TABADI - ORDER');
+      if (!String(sheet.getRange(2, 1).getValue() || '').trim()) {
+        sheet.getRange(2, 1).setValue('Order: ' + tabName);
+      }
+    }
+    sheet.getRange(3, 1, 1, colCount).setValues([HEADERS]);
+  }
+
+  // Định dạng Dòng 1: BURI TABADI - ORDER
+  try {
+    sheet.getRange(1, 1, 1, colCount).breakApart();
+  } catch (e1) {}
+  sheet
+    .getRange(1, 1, 1, colCount)
+    .merge()
+    .setValue('BURI TABADI - ORDER')
+    .setBackground('#F8CFD9')
+    .setFontColor('#9E1F4E')
+    .setFontFamily('Arial')
+    .setFontSize(14)
+    .setFontWeight('bold')
+    .setHorizontalAlignment('left')
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 36);
+
+  // Định dạng Dòng 2: Order: <Tên đợt/hãng>
+  try {
+    sheet.getRange(2, 1, 1, colCount).breakApart();
+  } catch (e2) {}
+  sheet
+    .getRange(2, 1, 1, colCount)
+    .merge()
+    .setValue('Order: ' + tabName)
+    .setBackground('#FFF0F5')
+    .setFontColor('#C82E61')
+    .setFontFamily('Arial')
+    .setFontSize(11)
+    .setFontWeight('bold')
+    .setHorizontalAlignment('left')
+    .setVerticalAlignment('middle');
+  sheet.setRowHeight(2, 26);
+
+  // Định dạng Dòng 3: Tiêu đề 15 cột (giữ đủ chi tiết từ web)
+  sheet
+    .getRange(3, 1, 1, colCount)
+    .setBackground('#D43F6B')
+    .setFontColor('#FFFFFF')
+    .setFontFamily('Arial')
+    .setFontSize(10)
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle')
+    .setWrap(true)
+    .setBorder(true, true, true, true, true, true, '#B52B55', SpreadsheetApp.BorderStyle.SOLID);
+  sheet.setRowHeight(3, 34);
+  sheet.setFrozenRows(3);
+
+  for (var c = 0; c < ORDER_COL_WIDTHS.length; c++) {
+    if (sheet.getColumnWidth(c + 1) < ORDER_COL_WIDTHS[c]) {
+      sheet.setColumnWidth(c + 1, ORDER_COL_WIDTHS[c]);
+    }
+  }
+
+  // Kiểm tra dòng TỔNG SỐ MÓN ORDER; nếu chưa có thì tạo sẵn khoảng trống mẫu + checkbox như file 2
+  var summaryRow = findSummaryRow(sheet, 3);
+  if (summaryRow === -1) {
+    var existingEnd = Math.max(3, sheet.getLastRow());
+    var templateEnd = Math.max(existingEnd + 15, 28);
+    if (templateEnd > existingEnd) {
+      var blankCount = templateEnd - existingEnd;
+      sheet.getRange(existingEnd + 1, 7, blankCount, 4).insertCheckboxes();
+      sheet.getRange(existingEnd + 1, 12, blankCount, 2).insertCheckboxes();
+    }
+    summaryRow = templateEnd + 1;
+  }
+
+  if (summaryRow > 4) {
+    styleOrderDataRows(sheet, 4, summaryRow - 4);
+    repairBrokenHyperlinkCells(sheet, 4, summaryRow - 1);
+  }
+  styleSummaryAndRefundSection(sheet, summaryRow);
+  return summaryRow;
+}
+
+function findNextOrderInsertRow(sheet, summaryRow) {
+  if (summaryRow <= 4) return 4;
+  var count = summaryRow - 4;
+  var vals = sheet.getRange(4, 1, count, 2).getValues();
+  var lastUsedOffset = -1;
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0] || '').trim() || String(vals[i][1] || '').trim()) {
+      lastUsedOffset = i;
+    }
+  }
+  return 4 + lastUsedOffset + 1;
+}
+
 function getOrCreateTab(ss, tabName) {
   var name = String(tabName || 'Ăn Khoai Môn').trim();
   if (name === VAULT_TAB_NAME) name = 'Ăn Khoai Môn';
   var sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
-    sheet.appendRow(HEADERS);
-    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
-  } else {
-    var imgHeaderCell = sheet.getRange(1, 14);
-    if (!String(imgHeaderCell.getValue() || '').trim()) {
-      imgHeaderCell.setValue('Hình Bill CK').setFontWeight('bold');
-    }
-    var linkHeaderCell = sheet.getRange(1, 15);
-    if (!String(linkHeaderCell.getValue() || '').trim()) {
-      linkHeaderCell.setValue('Link Bill & Đối chiếu').setFontWeight('bold');
-    }
   }
+  ensureFormattedOrderTab(sheet);
   return sheet;
 }
 
@@ -584,12 +858,18 @@ function getOrCreateVaultTab(ss) {
 function isDuplicateOrderCode(sheet, orderCode) {
   var code = String(orderCode || '').trim().toUpperCase();
   if (!code) return false;
-  var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return false;
-  var colValues = sheet.getRange(2, 15, lastRow - 1, 1).getValues();
-  for (var i = 0; i < colValues.length; i++) {
-    var cell = String(colValues[i][0] || '').toUpperCase();
-    if (cell.indexOf(code) !== -1) {
+  var headerRow = findOrderHeaderRow(sheet);
+  var summaryRow = findSummaryRow(sheet, headerRow);
+  var startRow = headerRow + 1;
+  var endRow = summaryRow > startRow ? summaryRow - 1 : sheet.getLastRow();
+  if (endRow < startRow) return false;
+  var numRows = endRow - startRow + 1;
+  var colA = sheet.getRange(startRow, 1, numRows, 1).getValues();
+  var colO = sheet.getRange(startRow, 15, numRows, 1).getValues();
+  for (var i = 0; i < numRows; i++) {
+    var aText = String(colA[i][0] || '').toUpperCase();
+    var oText = String(colO[i][0] || '').toUpperCase();
+    if (aText.indexOf(code) !== -1 || oText.indexOf(code) !== -1) {
       return true;
     }
   }
@@ -783,15 +1063,20 @@ function backfillHistoricalOrdersToVault(ss) {
   for (var s = 0; s < allSheets.length; s++) {
     var tab = allSheets[s];
     if (tab.getName() === VAULT_TAB_NAME) continue;
+    var headerRow = findOrderHeaderRow(tab);
+    var dataStartRow = headerRow + 1;
     var lastRow = tab.getLastRow();
-    if (lastRow < 2) continue;
+    if (lastRow < dataStartRow) continue;
     var maxCol = Math.min(15, Math.max(6, tab.getLastColumn()));
-    var vals = tab.getRange(2, 1, lastRow - 1, maxCol).getValues();
-    var formulas = maxCol >= 15 ? tab.getRange(2, 15, lastRow - 1, 1).getFormulas() : [];
+    var rowCount = lastRow - dataStartRow + 1;
+    var vals = tab.getRange(dataStartRow, 1, rowCount, maxCol).getValues();
+    var formulas = maxCol >= 15 ? tab.getRange(dataStartRow, 15, rowCount, 1).getFormulas() : [];
+    var richTexts = maxCol >= 15 ? tab.getRange(dataStartRow, 15, rowCount, 1).getRichTextValues() : [];
 
     var i = 0;
     while (i < vals.length) {
       var colA = String(vals[i][0] || '').trim();
+      if (isSummaryOrFooterRow(colA)) break;
       var colB = String(vals[i][1] || '').trim();
       if (!colA || !colB) {
         i++;
@@ -805,9 +1090,15 @@ function backfillHistoricalOrdersToVault(ss) {
       var amountVnd = Number(amountRaw) || 0;
       var colOVal = maxCol >= 15 ? String(vals[i][14] || '').trim() : '';
       var colOFormula = maxCol >= 15 && formulas[i] ? String(formulas[i][0] || '').trim() : '';
+      var colORichUrl =
+        maxCol >= 15 && richTexts[i] && richTexts[i][0] && typeof richTexts[i][0].getLinkUrl === 'function'
+          ? String(richTexts[i][0].getLinkUrl() || '').trim()
+          : '';
 
       while (i < vals.length) {
-        if (i > startIdx && String(vals[i][0] || '').trim()) break;
+        var rowACheck = String(vals[i][0] || '').trim();
+        if (isSummaryOrFooterRow(rowACheck)) break;
+        if (i > startIdx && rowACheck) break;
         var pName = String(vals[i][1] || '').trim();
         var pTex = String(vals[i][2] || '').trim();
         var pQty = Number(vals[i][3]) || 1;
@@ -820,13 +1111,13 @@ function backfillHistoricalOrdersToVault(ss) {
 
       var codeMatch = (colA + ' ' + colOVal).match(/BT\\d{4}-[A-Z0-9]{4,12}/i);
       var orderCode = codeMatch ? codeMatch[0].toUpperCase() : '';
-      var fallbackId = 'sheet_' + tab.getSheetId() + '_r' + (startIdx + 2);
+      var fallbackId = 'sheet_' + tab.getSheetId() + '_r' + (startIdx + dataStartRow);
       if ((orderCode && existingCodes[orderCode]) || existingCodes[fallbackId]) {
         continue;
       }
 
       var driveMatch = colOFormula.match(/https:\\/\\/drive\\.google\\.com\\/[^"\\s)]+/i);
-      var driveUrl = driveMatch ? driveMatch[0] : '';
+      var driveUrl = colORichUrl || (driveMatch ? driveMatch[0] : '');
       var driveFileId = extractDriveFileIdFromUrl(driveUrl);
       var thumbUrl = driveFileId ? 'https://drive.google.com/thumbnail?sz=w800&id=' + driveFileId : '';
 
@@ -1173,7 +1464,9 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
       }
     }
   }
-  if (!sheet || sheet.getLastRow() < 2) {
+  var headerRow = sheet ? findOrderHeaderRow(sheet) : 3;
+  var dataStartRow = headerRow + 1;
+  if (!sheet || sheet.getLastRow() < dataStartRow) {
     return jsonResponse({
       ok: true,
       version: SCRIPT_VERSION,
@@ -1185,13 +1478,14 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
 
   var lastRow = sheet.getLastRow();
   var maxCol = Math.min(13, Math.max(6, sheet.getLastColumn()));
-  var values = sheet.getRange(2, 1, lastRow - 1, maxCol).getValues();
+  var values = sheet.getRange(dataStartRow, 1, lastRow - dataStartRow + 1, maxCol).getValues();
   var orders = [];
   var current = null;
 
   for (var i = 0; i < values.length; i++) {
     var r = values[i];
     var colA = String(r[0] || '').trim();
+    if (isSummaryOrFooterRow(colA)) break;
     var productName = String(r[1] || '').trim().slice(0, 160);
     var textureNote = String(r[2] || '').trim().slice(0, 120);
     var qty = Math.max(1, Math.round(Number(r[3]) || 1));
@@ -1220,7 +1514,7 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
     if (colA) {
       var idInfo = maskCustomerForTracker(colA);
       current = {
-        id: 'trk_' + (i + 2) + '_' + (idInfo.phoneLast3 || 'x'),
+        id: 'trk_' + (i + dataStartRow) + '_' + (idInfo.phoneLast3 || 'x'),
         customerName: idInfo.customerName,
         phoneLast3: idInfo.phoneLast3,
         maskedCustomerLabel: idInfo.maskedCustomerLabel,
@@ -1328,7 +1622,7 @@ function doPost(e) {
       }
     }
 
-    var startRow = sheet.getLastRow() + 1;
+    var summaryRow = ensureFormattedOrderTab(sheet);
 
     var normalized = rows.map(function (r, idx) {
       var arr = Array.isArray(r) ? r.slice() : [];
@@ -1340,9 +1634,22 @@ function doPost(e) {
       return arr;
     });
 
+    var startRow = findNextOrderInsertRow(sheet, summaryRow);
+    var endNeeded = startRow + normalized.length - 1;
+    if (endNeeded >= summaryRow) {
+      var extraRows = endNeeded - summaryRow + 12;
+      sheet.insertRowsBefore(summaryRow, extraRows);
+      sheet.getRange(summaryRow, 7, extraRows, 4).insertCheckboxes();
+      sheet.getRange(summaryRow, 12, extraRows, 2).insertCheckboxes();
+      styleOrderDataRows(sheet, summaryRow, extraRows);
+      summaryRow += extraRows;
+      styleSummaryAndRefundSection(sheet, summaryRow);
+    }
+
     sheet.getRange(startRow, 1, normalized.length, 13).setValues(normalized);
     sheet.getRange(startRow, 7, normalized.length, 4).insertCheckboxes();
     sheet.getRange(startRow, 12, normalized.length, 2).insertCheckboxes();
+    styleOrderDataRows(sheet, startRow, normalized.length);
 
     var safeCodeLabel = String(data.order_code || 'CK').replace(/[^A-Za-z0-9_-]/g, '');
     var auditLabel =
@@ -1361,14 +1668,13 @@ function doPost(e) {
       auditLabel
     );
 
-    if (savedBill && savedBill.viewUrl) {
-      var safeViewUrl = savedBill.viewUrl.replace(/"/g, '');
-      sheet
-        .getRange(startRow, 15)
-        .setFormula('=HYPERLINK("' + safeViewUrl + '", "Xem Bill ' + auditLabel + '")');
-    } else {
-      sheet.getRange(startRow, 15).setValue('Đã duyệt: ' + auditLabel);
-    }
+    setLocaleSafeBillLink(
+      sheet,
+      startRow,
+      savedBill && savedBill.viewUrl ? savedBill.viewUrl : '',
+      auditLabel
+    );
+    styleSummaryAndRefundSection(sheet, summaryRow);
 
     // Tự động sao lưu vĩnh viễn vào tab riêng KhoAdmin (chỉ Admin xem được)
     appendVerifiedOrderToVault(ss, data, normalized, savedBill);

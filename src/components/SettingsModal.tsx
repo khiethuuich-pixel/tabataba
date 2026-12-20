@@ -1577,9 +1577,9 @@ export function SettingsModal({
                     <br />
                     2. Bấm <strong>Copy Apps Script v4</strong> (đã gắn sẵn khóa bảo mật Admin) rồi dán đè toàn bộ vào Apps Script.
                     <br />
-                    3. Bấm <strong>Lưu (Ctrl+S)</strong> → chọn hàm <strong>capQuyenDriveVaSheet</strong> → bấm <strong>Run</strong> 1 lần để xác nhận đúng mail <strong>hutiuxaobo@gmail.com</strong> và tạo thư mục Drive + tab <strong>KhoAdmin</strong>.
+                    3. Bấm <strong>Lưu (Ctrl+S)</strong> → chọn hàm <strong>capQuyenDriveVaSheet</strong> (hoặc <strong>dinhDangLaiSheet</strong>) → bấm <strong>Run</strong> 1 lần để tự động định dạng bảng giống mẫu Buri Tabadi (có tiêu đề, dòng Tổng số món, mục Hoàn tiền, sửa lỗi link Bill <code>#ERROR!</code>) và tạo thư mục Drive + tab <strong>KhoAdmin</strong>.
                     <br />
-                    4. Bấm <strong>Deploy → New deployment</strong> (chọn <strong>Web app</strong>, Execute as: <strong>Me (hutiuxaobo@gmail.com)</strong>, Who has access: <strong>Anyone</strong>) → bấm <strong>Deploy</strong>, rồi dán link <code>/exec</code> mới vào tab <strong>Sheet &amp; VietQR</strong> và bấm <strong>Lưu cài đặt</strong>.
+                    4. Bấm <strong>Deploy → Manage deployments → Edit</strong> (hoặc <strong>New deployment</strong> → Web app, Execute as: <strong>Me (hutiuxaobo@gmail.com)</strong>, Who has access: <strong>Anyone</strong>, Version: <strong>New version</strong>) → bấm <strong>Deploy</strong>.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
