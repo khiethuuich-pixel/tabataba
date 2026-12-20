@@ -30,7 +30,12 @@ const GUIDE_STEPS = [
     imageSrc: guideStepPayImg,
     imageAlt: 'Minh họa bước 2 quét mã QR thanh toán và tải ảnh bill chuyển khoản',
     points: [
-      'Quét mã VietQR trên màn hình (hoặc chuyển khoản đúng số tiền và nội dung mã đơn), sau đó chụp/lưu lại ảnh bill.',
+      <>
+        Quét mã VietQR trên màn hình (hoặc chuyển khoản đúng số tiền và nội dung mã đơn).{' '}
+        <strong className="font-bold text-[#C8235A]">
+          Sau khi chuyển khoản, chụp/lưu lại ảnh bill.
+        </strong>
+      </>,
       'Tải ảnh bill lên cổng xác thực và bấm “Gửi đơn hàng”. Đơn chỉ được ghi nhận sau khi xác thực đủ 100%.',
     ],
   },
@@ -89,7 +94,7 @@ export function OrderGuideModal({ open, customerName, onConfirm }: OrderGuideMod
                 id="order-guide-title"
                 className="font-display text-lg sm:text-xl font-extrabold text-[#9E1F4E] leading-tight"
               >
-                HƯỚNG DẪN ĐẶT HÀNG TỪNG BƯỚC
+                HƯỚNG DẪN CÁC BƯỚC ĐẶT HÀNG
               </h2>
             </div>
           </div>

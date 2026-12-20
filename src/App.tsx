@@ -141,7 +141,7 @@ function readInitialState(): PersistedState {
           ? parsed.products
           : AI_CHI_YU_YUAN_NIE_CATALOG,
       ruleDeck: BURI_RULE_DECK,
-      customer: { ...fallback.customer, ...(parsed.customer || {}), note: '' },
+      customer: { name: '', contact: '', note: '' },
       cart: parsed.cart && typeof parsed.cart === 'object' ? parsed.cart : {},
       readRuleIndices: [],
       orderHistory: Array.isArray(parsed.orderHistory) ? parsed.orderHistory : [],
@@ -453,7 +453,7 @@ export default function App() {
         settings,
         products,
         ruleDeck,
-        customer,
+        customer: { name: '', contact: '', note: '' },
         cart,
         readRuleIndices: [],
         orderHistory,
@@ -462,7 +462,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings, products, ruleDeck, customer, cart, orderHistory]);
+  }, [settings, products, ruleDeck, cart, orderHistory]);
 
   useEffect(() => {
     document.body.dataset.step = String(step);
