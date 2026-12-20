@@ -626,49 +626,6 @@ test('PUT /api/admin/settings enforces Admin auth, validates gasUrl/sheetId, and
     assert.equal(stateJson.shopSettings?.gasUrl, newGasUrl);
     assert.equal(stateJson.shopSettings?.sheetId, newSheetId);
     assert.equal(stateJson.shopSettings?.sheetTab, 'Ăn Khoai Môn');
-
-    // 5. Unauthenticated PUT /api/admin/rules must be blocked (401)
-    const unauthRulesRes = await fetch(`${baseUrl}/api/admin/rules`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ruleDeck: [] }),
-    });
-    assert.equal(unauthRulesRes.status, 401);
-
-    // 6. Authenticated PUT /api/admin/rules saves & broadcasts edited ruleDeck to GET /api/store/state
-    const rulesRes = await fetch(`${baseUrl}/api/admin/rules`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        ruleDeck: [
-          {
-            id: 'rule-page-1',
-            index: 0,
-            tabLabel: 'Trang 1/3',
-            pagerLabel: 'Trang 1 / 3 · Thanh toán',
-            title: 'Nội dung mới đã chỉnh sửa',
-            subtitle: 'Đồng bộ từ Admin sang Demo',
-            items: [
-              {
-                heading: '1. Lưu ý mới',
-                text: 'Đã đồng bộ chuẩn giữa trang chỉnh sửa và trang demo.',
-                highlightNote: 'Khung hồng mới có thể sửa trực tiếp.',
-              },
-            ],
-          },
-        ],
-      }),
-    });
-    assert.equal(rulesRes.status, 200);
-
-    const stateAfterRules = (await (await fetch(`${baseUrl}/api/store/state`)).json()) as {
-      ruleDeck: Array<{ title: string; items: Array<{ highlightNote?: string }> }> | null;
-    };
-    assert.equal(stateAfterRules.ruleDeck?.[0]?.title, 'Nội dung mới đã chỉnh sửa');
-    assert.equal(
-      stateAfterRules.ruleDeck?.[0]?.items?.[0]?.highlightNote,
-      'Khung hồng mới có thể sửa trực tiếp.'
-    );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;

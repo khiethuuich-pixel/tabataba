@@ -22,7 +22,6 @@ import {
   logoutAdminSession,
   publishActiveCatalogViaApi,
   saveBrandViaApi,
-  saveRuleDeckViaApi,
   saveScheduleViaApi,
   saveShopSettingsViaApi,
   updateAdminVaultItemViaApi,
@@ -262,20 +261,13 @@ export default function App() {
       void fetchStoreState().then((state) => {
         if (!active || !state) return;
         if (state.shopSettings) {
-          setSettings((prev) => {
-            const merged = { ...prev, ...state.shopSettings };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-        if (state.ruleDeck && state.ruleDeck.length > 0) {
-          setRuleDeck((prev) =>
-            JSON.stringify(prev) === JSON.stringify(state.ruleDeck) ? prev : state.ruleDeck!
-          );
+          setSettings((prev) => ({
+            ...prev,
+            ...state.shopSettings,
+          }));
         }
         if (state.schedule) {
-          setStoreSchedule((prev) =>
-            JSON.stringify(prev) === JSON.stringify(state.schedule) ? prev : state.schedule!
-          );
+          setStoreSchedule(state.schedule);
           if (state.schedule.batchLabel) {
             setSettings((prev) =>
               prev.batchLabel === state.schedule?.batchLabel
@@ -286,22 +278,12 @@ export default function App() {
         }
         if (state.activeCatalog && state.activeCatalog.products.length > 0) {
           setActiveBrandId(state.activeCatalog.brandId);
-          setProducts((prev) =>
-            JSON.stringify(prev) === JSON.stringify(state.activeCatalog!.products)
-              ? prev
-              : state.activeCatalog!.products
-          );
-          setSettings((prev) => {
-            const nextTab = state.activeCatalog!.sheetTab || state.activeCatalog!.brandName;
-            if (prev.batchLabel === state.activeCatalog!.brandName && prev.sheetTab === nextTab) {
-              return prev;
-            }
-            return {
-              ...prev,
-              batchLabel: state.activeCatalog!.brandName,
-              sheetTab: nextTab,
-            };
-          });
+          setProducts(state.activeCatalog.products);
+          setSettings((prev) => ({
+            ...prev,
+            batchLabel: state.activeCatalog!.brandName,
+            sheetTab: state.activeCatalog!.sheetTab || state.activeCatalog!.brandName,
+          }));
         }
       });
     };
@@ -1212,20 +1194,6 @@ export default function App() {
             return;
           }
           setRuleDeck(next);
-          if (adminToken) {
-            void saveRuleDeckViaApi(adminToken, next)
-              .then((saved) => {
-                setRuleDeck(saved);
-                showToast('Đã lưu nội dung 3 trang lưu ý & đồng bộ sang mọi thiết bị!');
-              })
-              .catch((err) => {
-                showToast(
-                  err instanceof Error
-                    ? err.message
-                    : 'Đã lưu cục bộ (chưa đồng bộ được máy chủ).'
-                );
-              });
-          }
         }}
         onReplaceCatalog={(items, newBatchLabel) => {
           if (!isAdmin) {
