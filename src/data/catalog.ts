@@ -31,6 +31,7 @@ export const LEGACY_RETIRED_GAS_URLS = new Set<string>([
   'https://script.google.com/macros/s/AKfycbzKFzznHXqXKrfaEI8k9HeaYr8vuBYpkgTo-QsuGry5WNj6DHLgpo0zHgI_n1oY3UGI/exec',
   'https://script.google.com/macros/s/AKfycbyd2Mmf3wOyRAMW2OGYTFCWwBm-by8Eq1sKd6QMIo_12p6vIdsrNdEY5RCLDwmE3yKvWQ/exec',
   'https://script.google.com/macros/s/AKfycbyVbNrQrzG2eZNj-bAq22U2ZNVpTwW0a57PlwkuuwoqdfMCOtcCoDlizRtUDoATxk9sEg/exec',
+  'https://script.google.com/macros/s/AKfycbyvmUI2tuC0WsgDOVbMZsjP3JNaOLm-GupQuTeAanMh7ziLSv4gKu1q9EHyClyy8Pw8Vg/exec',
 ]);
 
 export const LEGACY_RETIRED_SHEET_IDS = new Set<string>([
@@ -43,7 +44,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   sheetId: '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY',
   sheetTab: 'Ăn Khoai Môn',
   gasUrl:
-    'https://script.google.com/macros/s/AKfycbyvmUI2tuC0WsgDOVbMZsjP3JNaOLm-GupQuTeAanMh7ziLSv4gKu1q9EHyClyy8Pw8Vg/exec',
+    'https://script.google.com/macros/s/AKfycby0U1_Fkg6sn7R92S_ETFR7z2ClnC8Fq45g1R5o3wveHqi0UAuQrY7xF815iAcaWb_FAg/exec',
   bankId: 'VCB',
   bankAccount: '9898902025',
   bankHolder: 'NGUYEN MY DUYEN',
