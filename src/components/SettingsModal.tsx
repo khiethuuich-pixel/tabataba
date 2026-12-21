@@ -44,6 +44,7 @@ import type {
   SubmittedOrder,
 } from '../types/order';
 import { GoogleSheetArchivePanel } from './GoogleSheetArchivePanel';
+import { buildGoogleSheetEditUrl, extractGoogleSheetId } from '../utils/googleSheetUrl';
 import {
   calculateCloseAtFromDuration,
   DEFAULT_CLOSED_MESSAGE,
@@ -173,6 +174,7 @@ export function SettingsModal({
     supported: boolean;
     message: string;
   } | null>(null);
+  const [detectedSheetName, setDetectedSheetName] = useState<string>('');
   const [personalizedAppsScript, setPersonalizedAppsScript] = useState<string>(BURI_APPS_SCRIPT_CODE);
 
   const wasOpenRef = useRef(false);
@@ -305,14 +307,19 @@ export function SettingsModal({
   };
   void onSignInAdmin;
 
-  const sheetOpenUrl = draft.sheetId
-    ? `https://docs.google.com/spreadsheets/d/${draft.sheetId.trim()}/edit`
-    : '';
+  const sheetOpenUrl = buildGoogleSheetEditUrl(draft.sheetId);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin) return;
-    onSaveSettings(draft);
+    const normalizedSheetId = extractGoogleSheetId(draft.sheetId) || draft.sheetId.trim();
+    const nextDraft: ShopSettings = {
+      ...draft,
+      gasUrl: draft.gasUrl.trim(),
+      sheetId: normalizedSheetId,
+    };
+    setDraft(nextDraft);
+    onSaveSettings(nextDraft);
     onNotify('Đã lưu cấu hình Buri Tabadi & Google Sheet.');
     onClose();
   };
@@ -334,8 +341,9 @@ export function SettingsModal({
         return;
       }
 
-      if (draft.sheetId.trim()) {
-        const csvUrl = `https://docs.google.com/spreadsheets/d/${draft.sheetId.trim()}/gviz/tq?tqx=out:csv&sheet=SanPham`;
+      const cleanSheetId = extractGoogleSheetId(draft.sheetId);
+      if (cleanSheetId) {
+        const csvUrl = `https://docs.google.com/spreadsheets/d/${cleanSheetId}/gviz/tq?tqx=out:csv&sheet=SanPham`;
         const res = await fetch(csvUrl);
         if (!res.ok) throw new Error('Không thể đọc tab SanPham');
         const csvText = await res.text();
@@ -411,21 +419,41 @@ export function SettingsModal({
         billImageSupported?: boolean;
         vaultSupported?: boolean;
         trackerSupported?: boolean;
+        sheetLayoutV2?: boolean;
         ownerEmailMatched?: boolean;
         sheetAccessible?: boolean;
         spreadsheetId?: string;
+        spreadsheetName?: string;
         message?: string;
       } | null;
+      const isFullySupported =
+        data?.billImageSupported === true &&
+        data?.vaultSupported === true &&
+        data?.trackerSupported === true &&
+        data?.sheetLayoutV2 !== false &&
+        data?.ownerEmailMatched !== false &&
+        data?.sheetAccessible !== false;
+      if (data?.spreadsheetName) {
+        setDetectedSheetName(data.spreadsheetName);
+      }
       if (data?.spreadsheetId) {
-        setDraft((prev) => ({ ...prev, sheetId: data.spreadsheetId || prev.sheetId }));
+        const cleanDetectedId = extractGoogleSheetId(data.spreadsheetId) || data.spreadsheetId.trim();
+        const nextSyncedSettings: ShopSettings = {
+          ...draft,
+          gasUrl: isFullySupported ? targetUrl : draft.gasUrl,
+          sheetId: cleanDetectedId || draft.sheetId,
+        };
+        setDraft(nextSyncedSettings);
+        if (
+          isAdmin &&
+          (nextSyncedSettings.sheetId !== settings.sheetId ||
+            (isFullySupported && nextSyncedSettings.gasUrl !== settings.gasUrl))
+        ) {
+          onSaveSettings(nextSyncedSettings);
+        }
       }
       setGasCheckResult({
-        supported:
-          data?.billImageSupported === true &&
-          data?.vaultSupported === true &&
-          data?.trackerSupported === true &&
-          data?.ownerEmailMatched !== false &&
-          data?.sheetAccessible !== false,
+        supported: isFullySupported,
         message:
           data?.message || 'Không thể đọc trạng thái Apps Script lúc này. Vui lòng thử lại.',
       });
@@ -965,8 +993,9 @@ export function SettingsModal({
               expanded={sheetArchiveExpanded}
               onToggleExpanded={() => setSheetArchiveExpanded((prev) => !prev)}
               onUpdateSheetLink={(nextSheetId) => {
-                const nextSettings = { ...settings, sheetId: nextSheetId };
-                setDraft((prev) => ({ ...prev, sheetId: nextSheetId }));
+                const cleanId = extractGoogleSheetId(nextSheetId) || nextSheetId.trim();
+                const nextSettings = { ...draft, sheetId: cleanId };
+                setDraft(nextSettings);
                 onSaveSettings(nextSettings);
               }}
               onNotify={onNotify}
@@ -986,7 +1015,7 @@ export function SettingsModal({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-xs font-bold text-[#D43F6B] hover:underline"
                     >
-                      <span>Mở Buri Tabadi - Order</span>
+                      <span>Mở {detectedSheetName || 'Buri Tabadi - Order'}</span>
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                     </a>
                   )}
@@ -1061,14 +1090,18 @@ export function SettingsModal({
 
                 <div>
                   <label htmlFor="cfg-sheet-id" className="block text-xs font-bold text-[#5C3B31] mb-1">
-                    Google Sheet ID (tự cập nhật khi bấm Kiểm tra bản Script)
+                    Google Sheet ID (tự cập nhật &amp; đồng bộ Kho lưu trữ khi bấm Kiểm tra bản Script)
                   </label>
                   <input
                     id="cfg-sheet-id"
                     type="text"
                     value={draft.sheetId}
-                    onChange={(e) => setDraft({ ...draft, sheetId: e.target.value.trim() })}
-                    placeholder="VD: 135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY"
+                    onChange={(e) => {
+                      const rawVal = e.target.value;
+                      const extracted = extractGoogleSheetId(rawVal);
+                      setDraft({ ...draft, sheetId: extracted || rawVal.trim() });
+                    }}
+                    placeholder="Dán Sheet ID hoặc nguyên link https://docs.google.com/spreadsheets/d/.../edit"
                     className="w-full px-3 py-2 text-xs font-mono bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                   />
                 </div>

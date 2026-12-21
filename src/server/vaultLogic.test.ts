@@ -474,6 +474,7 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   let mockOwnerEmail = 'khiethuuich@gmail.com';
   let mockSheetAccessible = true;
   let mockSheetError = '';
+  let mockSheetLayout: string | undefined = undefined;
 
   // Verify hardened Apps Script contains trashed/owner guards, PropertiesService caching, and parses cleanly
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('isTrashed()'));
@@ -487,6 +488,8 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('HOÀN TIỀN TỪ HÃNG / NGÂN HÀNG'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('newRichTextValue'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('function rescueStrandedOrdersBelowFooter('));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('function ensureAutoRescueTrigger('));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('function tuDongDonDonTroi()'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('function buildBillDriveIndex()'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('backfillHistoricalOrdersToVault(ss, true)'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes("sheet_layout: 'v2_formatted'"));
@@ -507,6 +510,7 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
         bill_image_supported: true,
         vault_supported: true,
         tracker_supported: true,
+        ...(mockSheetLayout ? { sheet_layout: mockSheetLayout } : {}),
       }),
       { status: 200, headers: { 'content-type': 'application/json' } }
     )) as typeof fetch;
@@ -547,9 +551,22 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
     assert.ok(deniedJson.message.includes('capQuyenDriveVaSheet'));
     assert.ok(deniedJson.message.includes('Execute as: Me'));
 
-    // Right email and accessible Sheet
+    // Right email and accessible Sheet, but OLD deployment without sheet_layout: 'v2_formatted'
     mockSheetAccessible = true;
     mockSheetError = '';
+    mockSheetLayout = undefined;
+    const outdatedRes = await fetch(`${baseUrl}/api/orders/check-gas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gasUrl: validGasUrl }),
+    });
+    assert.equal(outdatedRes.status, 200);
+    const outdatedJson = (await outdatedRes.json()) as { sheetLayoutV2: boolean; message: string };
+    assert.equal(outdatedJson.sheetLayoutV2, false);
+    assert.ok(outdatedJson.message.includes('New version'));
+
+    // Right email, accessible Sheet, AND updated v2_formatted deployment
+    mockSheetLayout = 'v2_formatted';
     const okRes = await fetch(`${baseUrl}/api/orders/check-gas`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -562,6 +579,7 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
       billImageSupported: boolean;
       vaultSupported: boolean;
       trackerSupported: boolean;
+      sheetLayoutV2: boolean;
       message: string;
     };
     assert.equal(okJson.ownerEmailMatched, true);
@@ -569,6 +587,7 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
     assert.equal(okJson.billImageSupported, true);
     assert.equal(okJson.vaultSupported, true);
     assert.equal(okJson.trackerSupported, true);
+    assert.equal(okJson.sheetLayoutV2, true);
     assert.ok(okJson.message.includes('hutiuxaobo@gmail.com'));
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -730,6 +749,63 @@ test('createApiApp persists session secret across restarts so gasVaultKey stays 
     assert.equal(key1, key2);
   } finally {
     if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('GET /api/store/state auto-upgrades retired sheetId and PUT /api/admin/settings accepts full Google Sheet URL', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-sheetid-sync-'));
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+
+  const app = createApiApp({ rootDir: tmpDir });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    const claimRes = await fetch(`${baseUrl}/api/admin/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'sheetadmin', password: 'SheetPassword123!' }),
+    });
+    assert.equal(claimRes.status, 201);
+    const { token } = (await claimRes.json()) as { token: string };
+
+    // Saving a retired sheetId still gets upgraded to current default in /api/store/state
+    const saveLegacyRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        sheetId: '1FIZ5VAM2yFn0ZMCId_hguACY0_KDIWwUrKQxkGjrlZ0',
+      }),
+    });
+    assert.equal(saveLegacyRes.status, 200);
+
+    const upgradedStateRes = await fetch(`${baseUrl}/api/store/state`);
+    assert.equal(upgradedStateRes.status, 200);
+    const upgradedState = (await upgradedStateRes.json()) as {
+      shopSettings: { sheetId: string } | null;
+    };
+    assert.equal(upgradedState.shopSettings?.sheetId, '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY');
+
+    // Saving a full Google Sheet URL extracts and stores the clean Sheet ID
+    const saveFullUrlRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        sheetId: 'https://docs.google.com/spreadsheets/d/135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY/edit#gid=0',
+      }),
+    });
+    assert.equal(saveFullUrlRes.status, 200);
+    const savedPayload = (await saveFullUrlRes.json()) as { shopSettings: { sheetId: string } };
+    assert.equal(savedPayload.shopSettings.sheetId, '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
     if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
     if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
     fs.rmSync(tmpDir, { recursive: true, force: true });

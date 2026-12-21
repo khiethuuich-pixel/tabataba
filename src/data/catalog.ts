@@ -30,6 +30,7 @@ export const VIETNAM_BANKS: VietnamBankOption[] = [
 export const LEGACY_RETIRED_GAS_URLS = new Set<string>([
   'https://script.google.com/macros/s/AKfycbzKFzznHXqXKrfaEI8k9HeaYr8vuBYpkgTo-QsuGry5WNj6DHLgpo0zHgI_n1oY3UGI/exec',
   'https://script.google.com/macros/s/AKfycbyd2Mmf3wOyRAMW2OGYTFCWwBm-by8Eq1sKd6QMIo_12p6vIdsrNdEY5RCLDwmE3yKvWQ/exec',
+  'https://script.google.com/macros/s/AKfycbyVbNrQrzG2eZNj-bAq22U2ZNVpTwW0a57PlwkuuwoqdfMCOtcCoDlizRtUDoATxk9sEg/exec',
 ]);
 
 export const LEGACY_RETIRED_SHEET_IDS = new Set<string>([
@@ -42,7 +43,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   sheetId: '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY',
   sheetTab: 'Ăn Khoai Môn',
   gasUrl:
-    'https://script.google.com/macros/s/AKfycbyVbNrQrzG2eZNj-bAq22U2ZNVpTwW0a57PlwkuuwoqdfMCOtcCoDlizRtUDoATxk9sEg/exec',
+    'https://script.google.com/macros/s/AKfycbyvmUI2tuC0WsgDOVbMZsjP3JNaOLm-GupQuTeAanMh7ziLSv4gKu1q9EHyClyy8Pw8Vg/exec',
   bankId: 'VCB',
   bankAccount: '9898902025',
   bankHolder: 'NGUYEN MY DUYEN',
@@ -535,7 +536,51 @@ function dinhDangLaiSheet() {
     formattedCount++;
   }
   backfillHistoricalOrdersToVault(ss, true);
-  Logger.log('Đã định dạng chuẩn mẫu Buri Tabadi và đồng bộ toàn bộ đơn cũ + ảnh bill cho ' + formattedCount + ' tab đơn hàng.');
+  ensureAutoRescueTrigger(ss);
+  Logger.log('Đã định dạng chuẩn mẫu Buri Tabadi, bật tự động chống trôi đơn và đồng bộ toàn bộ đơn cũ + ảnh bill cho ' + formattedCount + ' tab đơn hàng.');
+}
+
+function ensureAutoRescueTrigger(ss) {
+  try {
+    var triggers = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < triggers.length; i++) {
+      if (triggers[i].getHandlerFunction() === 'tuDongDonDonTroi') {
+        return true;
+      }
+    }
+    ScriptApp.newTrigger('tuDongDonDonTroi').forSpreadsheet(ss).onChange().create();
+    return true;
+  } catch (trigErr) {
+    return false;
+  }
+}
+
+function tuDongDonDonTroi() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(3000)) return;
+  try {
+    var ss = getTargetSpreadsheet();
+    var sheets = ss.getSheets();
+    for (var i = 0; i < sheets.length; i++) {
+      var sh = sheets[i];
+      if (sh.getName() === VAULT_TAB_NAME) continue;
+      var headerRow = findOrderHeaderRow(sh);
+      var summaryRow = findSummaryRow(sh, headerRow);
+      var beforeLastRow = sh.getLastRow();
+      if (summaryRow >= 4 && beforeLastRow > summaryRow) {
+        var newSum = rescueStrandedOrdersBelowFooter(sh, summaryRow);
+        if (newSum !== summaryRow || sh.getLastRow() !== beforeLastRow) {
+          styleOrderDataRows(sh, 4, newSum - 4);
+          repairBrokenHyperlinkCells(sh, 4, newSum - 1);
+          styleSummaryAndRefundSection(sh, newSum);
+        }
+      }
+    }
+  } catch (autoErr) {
+    // Bỏ qua lỗi tạm thời trong trigger nền
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function jsonResponse(obj) {
@@ -1954,6 +1999,7 @@ function doPost(e) {
       version: SCRIPT_VERSION,
       vault_supported: true,
       tracker_supported: true,
+      sheet_layout: 'v2_formatted',
       order_code: data.order_code || '',
       rows_written: normalized.length,
       image_embedded: imageEmbedded,

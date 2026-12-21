@@ -39,7 +39,12 @@ import {
   parseSheetRowsToTrackedOrders,
   sanitizeTrackedOrdersFromApi,
 } from './orderTracking.ts';
-import { BURI_APPS_SCRIPT_CODE, DEFAULT_SHOP_SETTINGS, LEGACY_RETIRED_GAS_URLS } from '../data/catalog.ts';
+import {
+  BURI_APPS_SCRIPT_CODE,
+  DEFAULT_SHOP_SETTINGS,
+  LEGACY_RETIRED_GAS_URLS,
+  LEGACY_RETIRED_SHEET_IDS,
+} from '../data/catalog.ts';
 import type {
   AdminVaultItem,
   RuleEntry,
@@ -168,9 +173,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const sessionSecret = resolveSessionSecret(dataDir);
   const gasVaultKey = deriveGasVaultKey(sessionSecret);
   const fetchImpl = options.gasFetch || fetch;
+  const rawFallbackGas = parseAllowedGasUrl(
+    options.defaultGasUrl || normalizeEnvValue(process.env.GOOGLE_APPS_SCRIPT_URL)
+  );
   const fallbackGasUrl =
-    parseAllowedGasUrl(options.defaultGasUrl || normalizeEnvValue(process.env.GOOGLE_APPS_SCRIPT_URL)) ||
-    DEFAULT_SHOP_SETTINGS.gasUrl;
+    rawFallbackGas && !LEGACY_RETIRED_GAS_URLS.has(rawFallbackGas)
+      ? rawFallbackGas
+      : DEFAULT_SHOP_SETTINGS.gasUrl;
   const revokedTokens = new Set<string>();
   const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
@@ -183,7 +192,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   }
 
   function resolveEffectiveGasUrl(rawGasUrl: unknown): string | null {
-    const savedGasUrl = parseAllowedGasUrl(readStoreState().shopSettings?.gasUrl);
+    const savedGasRaw = parseAllowedGasUrl(readStoreState().shopSettings?.gasUrl);
+    const savedGasUrl = savedGasRaw && !LEGACY_RETIRED_GAS_URLS.has(savedGasRaw) ? savedGasRaw : null;
     const requestedRaw = parseAllowedGasUrl(rawGasUrl);
     const requested = requestedRaw && !LEGACY_RETIRED_GAS_URLS.has(requestedRaw) ? requestedRaw : null;
     if (savedGasUrl && (!requested || requested === DEFAULT_SHOP_SETTINGS.gasUrl)) {
@@ -467,11 +477,29 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   // ==================== PUBLIC STOREFRONT STATE (ZERO PII) ====================
   app.get('/api/store/state', (_req, res) => {
     const state = readStoreState();
+    let safeShopSettings = state.shopSettings;
+    if (safeShopSettings) {
+      const nextGasUrl =
+        safeShopSettings.gasUrl && LEGACY_RETIRED_GAS_URLS.has(safeShopSettings.gasUrl.trim())
+          ? DEFAULT_SHOP_SETTINGS.gasUrl
+          : safeShopSettings.gasUrl;
+      const nextSheetId =
+        safeShopSettings.sheetId && LEGACY_RETIRED_SHEET_IDS.has(safeShopSettings.sheetId.trim())
+          ? DEFAULT_SHOP_SETTINGS.sheetId
+          : safeShopSettings.sheetId;
+      if (nextGasUrl !== safeShopSettings.gasUrl || nextSheetId !== safeShopSettings.sheetId) {
+        safeShopSettings = {
+          ...safeShopSettings,
+          ...(nextGasUrl ? { gasUrl: nextGasUrl } : {}),
+          ...(nextSheetId ? { sheetId: nextSheetId } : {}),
+        };
+      }
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       schedule: state.schedule,
       activeCatalog: state.activeCatalog,
-      shopSettings: state.shopSettings,
+      shopSettings: safeShopSettings,
       ruleDeck: state.ruleDeck,
     });
   });
@@ -813,6 +841,28 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         return;
       }
 
+      const sheetLayoutV2 = json.sheet_layout === 'v2_formatted';
+
+      if (billImageSupported && vaultSupported && trackerSupported && !sheetLayoutV2) {
+        res.json({
+          ok: true,
+          billImageSupported: true,
+          vaultSupported: true,
+          trackerSupported: true,
+          sheetLayoutV2: false,
+          ownerEmail,
+          expectedOwnerEmail,
+          ownerEmailMatched: true,
+          sheetAccessible: true,
+          spreadsheetId,
+          spreadsheetName,
+          version,
+          message:
+            'Link Web App này VẪN ĐANG CHẠY PHIÊN BẢN CŨ (chưa bật chống trôi đơn xuống dưới dòng HOÀN TIỀN)! Hãy vào Apps Script → Deploy → Manage deployments → bấm cây bút Edit đúng link này → đổi ô Version thành "New version" → bấm Deploy (hoặc nếu bạn đã tạo link /exec mới thì dán link mới vào ô trên rồi bấm Lưu).',
+        });
+        return;
+      }
+
       if (billImageSupported && vaultSupported && trackerSupported) {
         const accountNote = ownerEmail
           ? ` (Google Drive & Sheet của ${ownerEmail}${spreadsheetName ? ` · File "${spreadsheetName}"` : ''})`
@@ -822,6 +872,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           billImageSupported: true,
           vaultSupported: true,
           trackerSupported: true,
+          sheetLayoutV2: true,
           ownerEmail,
           expectedOwnerEmail,
           ownerEmailMatched: true,
@@ -829,7 +880,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           spreadsheetId,
           spreadsheetName,
           version,
-          message: `Đã kết nối chuẩn bản v4${accountNote}! Ảnh bill tự hiện ở cột N + Kho Admin đồng bộ vĩnh viễn + Tab 5 Theo dõi đơn cập nhật trực tiếp từ Google Sheet.`,
+          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.`,
         });
         return;
       }
@@ -886,9 +937,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     const sheetTab =
       !rawTab || rawTab.toLowerCase() === 'khoadmin' ? DEFAULT_SHOP_SETTINGS.sheetTab : rawTab;
     const allowedGasUrl = resolveEffectiveGasUrl(req.query.gasUrl);
-    const savedSheetId = parseAllowedGoogleSheetId(readStoreState().shopSettings?.sheetId);
+    const savedSheetIdRaw = parseAllowedGoogleSheetId(readStoreState().shopSettings?.sheetId);
+    const savedSheetId =
+      savedSheetIdRaw && !LEGACY_RETIRED_SHEET_IDS.has(savedSheetIdRaw) ? savedSheetIdRaw : null;
+    const requestedSheetIdRaw = parseAllowedGoogleSheetId(req.query.sheetId);
+    const requestedSheetId =
+      requestedSheetIdRaw && !LEGACY_RETIRED_SHEET_IDS.has(requestedSheetIdRaw)
+        ? requestedSheetIdRaw
+        : null;
     const allowedSheetId =
-      parseAllowedGoogleSheetId(req.query.sheetId) ||
+      requestedSheetId ||
       savedSheetId ||
       parseAllowedGoogleSheetId(DEFAULT_SHOP_SETTINGS.sheetId);
 
