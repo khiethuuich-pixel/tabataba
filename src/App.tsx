@@ -1182,6 +1182,12 @@ export default function App() {
         onLoginAdminWithPassword={handleLoginAdminWithPassword}
         onSignInAdmin={handleSignInAdmin}
         onSignOutAdmin={handleSignOutAdmin}
+        onSessionExpired={() => {
+          setAdminToken(null);
+          setAdminUsername(null);
+          setAdminPreviewBypass(false);
+          showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần nha.');
+        }}
         onSaveStoreSchedule={handleSaveStoreSchedule}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={(next) => {

@@ -11,9 +11,11 @@ import {
   buildVaultItemFromVerifiedOrder,
   deriveGasVaultKey,
   extractGoogleDriveFileId,
+  isPersonalizedAppsScriptReady,
   parseAllowedGasUrl,
   renderAdminAppsScript,
   resolveConfinedFilePath,
+  resolveGasVaultKey,
   sanitizeOptionalHttpsUrl,
   sanitizeVaultCreateInput,
   sanitizeVaultPatchInput,
@@ -991,6 +993,68 @@ test('Brand library API stores strictly in hutiuxaobo@gmail.com Google Drive and
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
     if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('resolveGasVaultKey honors valid GAS_VAULT_KEY override and isPersonalizedAppsScriptReady rejects placeholder', () => {
+  const secret = Buffer.from('session-secret-bytes-for-test');
+  const derived = deriveGasVaultKey(secret);
+  const explicit = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6abcd';
+
+  assert.equal(resolveGasVaultKey(secret, explicit.toUpperCase()), explicit);
+  assert.equal(resolveGasVaultKey(secret, 'too-short'), derived);
+  assert.equal(resolveGasVaultKey(secret, ''), derived);
+
+  assert.equal(isPersonalizedAppsScriptReady(''), false);
+  assert.equal(isPersonalizedAppsScriptReady("var ADMIN_VAULT_KEY = '__ADMIN_VAULT_KEY__';"), false);
+  assert.equal(
+    isPersonalizedAppsScriptReady(`var ADMIN_VAULT_KEY = '${explicit}';\nfunction doPost() {}`),
+    true
+  );
+});
+
+test('GET /api/admin/gas-script enforces admin auth and returns vaultKeyLine matching explicit GAS_VAULT_KEY', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-gas-key-env-'));
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  const prevVaultKey = process.env.GAS_VAULT_KEY;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+  const pinnedKey = 'deadbeef00112233445566778899aabbccddeeff';
+  process.env.GAS_VAULT_KEY = pinnedKey;
+
+  const app = createApiApp({ rootDir: tmpDir });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    const unauthRes = await fetch(`${baseUrl}/api/admin/gas-script`);
+    assert.equal(unauthRes.status, 401);
+
+    const claimRes = await fetch(`${baseUrl}/api/admin/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'keyadmin', password: 'KeyPassword123!' }),
+    });
+    assert.equal(claimRes.status, 201);
+    const { token } = (await claimRes.json()) as { token: string };
+
+    const scriptRes = await fetch(`${baseUrl}/api/admin/gas-script`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(scriptRes.status, 200);
+    const body = (await scriptRes.json()) as { script: string; vaultKeyLine: string };
+    assert.equal(body.vaultKeyLine, `var ADMIN_VAULT_KEY = '${pinnedKey}';`);
+    assert.equal(isPersonalizedAppsScriptReady(body.script), true);
+    assert.ok(body.script.includes(body.vaultKeyLine));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    if (prevVaultKey !== undefined) process.env.GAS_VAULT_KEY = prevVaultKey;
+    else delete process.env.GAS_VAULT_KEY;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

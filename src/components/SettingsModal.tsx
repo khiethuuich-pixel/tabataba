@@ -27,10 +27,13 @@ import {
   X,
 } from 'lucide-react';
 import type { AdminAuthMode, BrandLibraryStorageMode } from '../api/adminApi';
-import { fetchAdminGasScriptViaApi } from '../api/adminApi';
+import {
+  fetchAdminGasScriptViaApi,
+  fetchBrandLibraryViaApi,
+  isAdminUnauthorizedError,
+} from '../api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
-  BURI_APPS_SCRIPT_CODE,
   BURI_RULE_DECK,
   VIETNAM_BANKS,
 } from '../data/catalog';
@@ -87,6 +90,7 @@ interface SettingsModalProps {
   onLoginAdminWithPassword: (username: string, password: string) => Promise<void>;
   onSignInAdmin: () => Promise<void>;
   onSignOutAdmin: () => Promise<void>;
+  onSessionExpired?: () => void;
   onSaveStoreSchedule: (next: StoreSchedule) => Promise<boolean>;
   onClose: () => void;
   onSaveSettings: (next: ShopSettings) => void;
@@ -142,6 +146,7 @@ export function SettingsModal({
   onLoginAdminWithPassword,
   onSignInAdmin,
   onSignOutAdmin,
+  onSessionExpired,
   onSaveStoreSchedule,
   onClose,
   onSaveSettings,
@@ -185,7 +190,12 @@ export function SettingsModal({
     message: string;
   } | null>(null);
   const [detectedSheetName, setDetectedSheetName] = useState<string>('');
-  const [personalizedAppsScript, setPersonalizedAppsScript] = useState<string>(BURI_APPS_SCRIPT_CODE);
+  const [personalizedAppsScript, setPersonalizedAppsScript] = useState<string>('');
+  const [vaultKeyLine, setVaultKeyLine] = useState<string>('');
+  const [scriptLoading, setScriptLoading] = useState<boolean>(false);
+  const [scriptLoadError, setScriptLoadError] = useState<string>('');
+  const [copiedVaultKey, setCopiedVaultKey] = useState<boolean>(false);
+  const [scriptReloadNonce, setScriptReloadNonce] = useState<number>(0);
 
   const wasOpenRef = useRef(false);
 
@@ -213,21 +223,52 @@ export function SettingsModal({
 
   useEffect(() => {
     if (!open || !isAdmin || !adminToken) {
-      setPersonalizedAppsScript(BURI_APPS_SCRIPT_CODE);
+      setPersonalizedAppsScript('');
+      setVaultKeyLine('');
+      setScriptLoading(false);
+      setScriptLoadError(
+        open && isAdmin && !adminToken
+          ? 'Hãy đăng nhập bằng ID & Mật khẩu Admin để lấy khóa bảo mật Google Drive.'
+          : ''
+      );
       return;
     }
     let active = true;
-    void fetchAdminGasScriptViaApi(adminToken).then((scriptText) => {
-      if (active && scriptText) {
-        setPersonalizedAppsScript(scriptText);
-      }
-    });
+    setScriptLoading(true);
+    setScriptLoadError('');
+    void fetchAdminGasScriptViaApi(adminToken)
+      .then((res) => {
+        if (!active) return;
+        setPersonalizedAppsScript(res.script);
+        setVaultKeyLine(res.vaultKeyLine);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setPersonalizedAppsScript('');
+        setVaultKeyLine('');
+        if (isAdminUnauthorizedError(err)) {
+          onSessionExpired?.();
+          return;
+        }
+        setScriptLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải Mã Apps Script kèm khóa bảo mật Admin lúc này.'
+        );
+      })
+      .finally(() => {
+        if (active) setScriptLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [open, isAdmin, adminToken]);
+  }, [open, isAdmin, adminToken, scriptReloadNonce, onSessionExpired]);
 
   if (!open) return null;
+
+  const isScriptReady = Boolean(
+    personalizedAppsScript && !personalizedAppsScript.includes('__ADMIN_VAULT_KEY__')
+  );
 
   const previewCloseAtMs = calculateCloseAtFromDuration(
     Date.now(),
@@ -399,13 +440,32 @@ export function SettingsModal({
   };
 
   const handleCopyScript = async () => {
+    if (!isScriptReady) {
+      onNotify('Chưa tải xong khóa bảo mật Admin. Hãy bấm "Tải lại mã có khóa" hoặc đăng nhập lại trước khi copy.');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(personalizedAppsScript);
       setCopiedScript(true);
-      onNotify('Đã copy toàn bộ mã Google Apps Script v4 (kèm khóa bảo mật Kho Admin).');
+      onNotify('Đã copy toàn bộ mã Google Apps Script v4 (đã gắn sẵn khóa bảo mật Google Drive).');
       setTimeout(() => setCopiedScript(false), 2000);
     } catch {
       onNotify('Không thể copy tự động, hãy chọn và copy đoạn mã.');
+    }
+  };
+
+  const handleCopyVaultKeyLine = async () => {
+    if (!isScriptReady || !vaultKeyLine) {
+      onNotify('Chưa tải xong khóa bảo mật Admin. Hãy bấm "Tải lại mã có khóa" trước nhé.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(vaultKeyLine);
+      setCopiedVaultKey(true);
+      onNotify('Đã copy dòng ADMIN_VAULT_KEY! Bạn chỉ cần dán thay dòng 12 trong Apps Script rồi bấm Deploy phiên bản mới.');
+      setTimeout(() => setCopiedVaultKey(false), 2500);
+    } catch {
+      onNotify('Không thể copy tự động, hãy bấm "Copy Apps Script v4".');
     }
   };
 
@@ -462,6 +522,34 @@ export function SettingsModal({
           onSaveSettings(nextSyncedSettings);
         }
       }
+
+      if (isFullySupported && isAdmin && adminToken) {
+        try {
+          const driveCheck = await fetchBrandLibraryViaApi(adminToken, targetUrl);
+          if (driveCheck.storageMode === 'key_mismatch') {
+            setGasCheckResult({
+              supported: false,
+              message:
+                'Apps Script đã kết nối Sheet, nhưng khóa ADMIN_VAULT_KEY bên trong Apps Script chưa khớp máy chủ (thường do lần trước copy lúc phiên đăng nhập bị hết hạn). Hãy bấm "Copy dòng khóa ADMIN_VAULT_KEY" ở tab Mã Apps Script → dán thay dòng ADMIN_VAULT_KEY trong Apps Script → Deploy → Manage deployments → Edit → New version → Deploy.',
+            });
+            return;
+          }
+          if (driveCheck.storageMode === 'google_drive') {
+            void onRefreshBrandLibrary();
+            setGasCheckResult({
+              supported: true,
+              message: `${data?.message || 'Apps Script v4 sẵn sàng.'} · Khóa Google Drive đã khớp 100%!`,
+            });
+            return;
+          }
+        } catch (driveErr) {
+          if (isAdminUnauthorizedError(driveErr)) {
+            onSessionExpired?.();
+            return;
+          }
+        }
+      }
+
       setGasCheckResult({
         supported: isFullySupported,
         message:
@@ -1689,7 +1777,7 @@ export function SettingsModal({
                     4. Bấm <strong>Deploy → Manage deployments → Edit</strong> (hoặc <strong>New deployment</strong> → Web app, Execute as: <strong>Me (hutiuxaobo@gmail.com)</strong>, Who has access: <strong>Anyone</strong>, Version: <strong>New version</strong>) → bấm <strong>Deploy</strong>.
                   </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     disabled={gasCheckBusy}
@@ -1699,10 +1787,32 @@ export function SettingsModal({
                     <RefreshCw className={`w-3.5 h-3.5 ${gasCheckBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
                     <span>{gasCheckBusy ? 'Đang kiểm tra...' : 'Kiểm tra bản Script'}</span>
                   </button>
+                  {isScriptReady && vaultKeyLine && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyVaultKeyLine()}
+                      data-testid="copy-vault-key-line-btn"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#145C39] bg-[#EEF9F3] hover:bg-[#DFF3E8] border border-[#BFE6D0] rounded-xl cursor-pointer"
+                    >
+                      {copiedVaultKey ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#145C39]" aria-hidden="true" />
+                          <span>Đã copy dòng khóa</span>
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copy dòng khóa ADMIN_VAULT_KEY</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={handleCopyScript}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#3B2118] hover:bg-[#523024] rounded-xl cursor-pointer"
+                    disabled={!isScriptReady || scriptLoading}
+                    onClick={() => void handleCopyScript()}
+                    data-testid="copy-apps-script-btn"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#3B2118] hover:bg-[#523024] disabled:opacity-50 rounded-xl cursor-pointer"
                   >
                     {copiedScript ? (
                       <>
@@ -1712,12 +1822,41 @@ export function SettingsModal({
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Copy Apps Script v4</span>
+                        <span>{scriptLoading ? 'Đang tạo khóa...' : 'Copy Apps Script v4'}</span>
                       </>
                     )}
                   </button>
                 </div>
               </div>
+
+              {isScriptReady ? (
+                <p
+                  data-testid="apps-script-key-ready"
+                  className="text-xs font-semibold rounded-xl px-3.5 py-2.5 border bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]"
+                >
+                  Đã gắn sẵn khóa bảo mật Google Drive hợp lệ của máy chủ. Nếu bạn đã dán bản v4 rồi mà bị báo &ldquo;Khóa bảo mật Google Drive không khớp&rdquo;, chỉ cần bấm <strong>Copy dòng khóa ADMIN_VAULT_KEY</strong> → dán thay dòng <code>var ADMIN_VAULT_KEY = ...;</code> ở đầu Apps Script → bấm <strong>Lưu → Deploy → Manage deployments → Edit → New version → Deploy</strong>.
+                </p>
+              ) : (
+                <div
+                  data-testid="apps-script-key-missing"
+                  className="flex flex-wrap items-center justify-between gap-2.5 text-xs font-semibold rounded-xl px-3.5 py-2.5 border bg-[#FFF0F5] border-[#F5B5C9] text-[#A62B50]"
+                >
+                  <span>
+                    {scriptLoading
+                      ? 'Đang tải Mã Apps Script kèm khóa bảo mật Admin từ máy chủ...'
+                      : scriptLoadError || 'Chưa tải được khóa bảo mật Admin — không copy bản trống để tránh lỗi lệch khóa Google Drive.'}
+                  </span>
+                  {!scriptLoading && (
+                    <button
+                      type="button"
+                      onClick={() => setScriptReloadNonce((n) => n + 1)}
+                      className="px-3 py-1.5 text-xs font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] rounded-lg cursor-pointer"
+                    >
+                      Tải lại mã có khóa
+                    </button>
+                  )}
+                </div>
+              )}
 
               {gasCheckResult && (
                 <p
@@ -1732,7 +1871,13 @@ export function SettingsModal({
               )}
 
               <pre className="p-4 rounded-2xl bg-[#3B2118] text-[#FFEFF4] text-[11px] font-mono leading-relaxed overflow-x-auto max-h-80">
-                <code>{personalizedAppsScript}</code>
+                <code>
+                  {isScriptReady
+                    ? personalizedAppsScript
+                    : scriptLoading
+                      ? '// Đang tải Mã Apps Script v4 kèm khóa bảo mật Admin từ máy chủ...'
+                      : '// Chưa lấy được khóa bảo mật Admin. Hãy đăng nhập lại Admin hoặc bấm "Tải lại mã có khóa".'}
+                </code>
               </pre>
             </div>
           )}

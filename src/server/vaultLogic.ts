@@ -293,11 +293,27 @@ export function deriveGasVaultKey(sessionSecret: Buffer): string {
     .slice(0, 40);
 }
 
+export function resolveGasVaultKey(sessionSecret: Buffer, explicitKey?: string): string {
+  const trimmed = (explicitKey || '').trim();
+  if (/^[a-f0-9]{32,64}$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  return deriveGasVaultKey(sessionSecret);
+}
+
 export function renderAdminAppsScript(template: string, vaultKey: string): string {
   if (!/^[a-f0-9]{32,64}$/.test(vaultKey)) {
     throw new Error('Invalid vault key format');
   }
   return template.replace(/__ADMIN_VAULT_KEY__/g, vaultKey);
+}
+
+export function isPersonalizedAppsScriptReady(script: string): boolean {
+  const trimmed = (script || '').trim();
+  if (!trimmed || trimmed.includes('__ADMIN_VAULT_KEY__')) {
+    return false;
+  }
+  return /ADMIN_VAULT_KEY\s*=\s*'[a-f0-9]{32,64}'/i.test(trimmed);
 }
 
 export function parseAllowedGasUrl(rawUrl: unknown, fallbackUrl = ''): string | null {

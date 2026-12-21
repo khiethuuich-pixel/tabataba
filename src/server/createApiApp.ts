@@ -24,10 +24,10 @@ import {
 } from './paymentProof.ts';
 import {
   buildVaultItemFromVerifiedOrder,
-  deriveGasVaultKey,
   parseAllowedGasUrl,
   renderAdminAppsScript,
   resolveConfinedFilePath,
+  resolveGasVaultKey,
   sanitizeCloudVaultItem,
   sanitizeCloudVaultItems,
   sanitizeVaultCreateInput,
@@ -170,7 +170,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const vaultFile = path.resolve(dataDir, 'admin-vault.json');
   const vaultImagesDir = path.resolve(dataDir, 'vault-images');
   const sessionSecret = resolveSessionSecret(dataDir);
-  const gasVaultKey = deriveGasVaultKey(sessionSecret);
+  const gasVaultKey = resolveGasVaultKey(sessionSecret, normalizeEnvValue(process.env.GAS_VAULT_KEY));
   const fetchImpl = options.gasFetch || fetch;
   const rawFallbackGas = parseAllowedGasUrl(
     options.defaultGasUrl || normalizeEnvValue(process.env.GOOGLE_APPS_SCRIPT_URL)
@@ -1765,6 +1765,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     res.json({
       version: 'v4-hutiuxaobo-drive-sheet',
       ownerEmail: 'hutiuxaobo@gmail.com',
+      vaultKeyLine: `var ADMIN_VAULT_KEY = '${gasVaultKey}';`,
       script: renderAdminAppsScript(BURI_APPS_SCRIPT_CODE, gasVaultKey),
     });
   });

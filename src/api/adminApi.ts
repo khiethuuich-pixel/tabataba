@@ -371,18 +371,33 @@ function withGasUrlQuery(path: string, gasUrl?: string): string {
   return `${path}${sep}gasUrl=${encodeURIComponent(trimmed)}`;
 }
 
-export async function fetchAdminGasScriptViaApi(token: string): Promise<string | null> {
-  try {
-    const res = await fetch('/api/admin/gas-script', {
-      cache: 'no-store',
-      headers: authHeaders(token),
-    });
-    if (!res.ok) return null;
-    const data = await parseJsonSafe(res);
-    return typeof data.script === 'string' && data.script.trim() ? data.script : null;
-  } catch {
-    return null;
+export interface AdminGasScriptResponse {
+  script: string;
+  vaultKeyLine: string;
+}
+
+export async function fetchAdminGasScriptViaApi(token: string): Promise<AdminGasScriptResponse> {
+  const res = await fetch('/api/admin/gas-script', {
+    cache: 'no-store',
+    headers: authHeaders(token),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || typeof data.script !== 'string' || !data.script.trim()) {
+    throw new AdminApiError(
+      String(data.error || 'Không thể tải Mã Apps Script kèm khóa bảo mật Admin từ máy chủ.'),
+      res.status
+    );
   }
+  const script = data.script;
+  if (script.includes('__ADMIN_VAULT_KEY__')) {
+    throw new AdminApiError('Mã Apps Script từ máy chủ chưa gắn khóa bảo mật hợp lệ.', 500);
+  }
+  const matchedLine = script.match(/var\s+ADMIN_VAULT_KEY\s*=\s*'[a-f0-9]{32,64}';/i)?.[0] || '';
+  const vaultKeyLine =
+    typeof data.vaultKeyLine === 'string' && data.vaultKeyLine.trim()
+      ? data.vaultKeyLine.trim()
+      : matchedLine;
+  return { script, vaultKeyLine };
 }
 
 export async function fetchAdminVaultViaApi(
