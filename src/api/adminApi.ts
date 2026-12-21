@@ -161,42 +161,105 @@ export async function saveScheduleViaApi(
   return data.schedule as StoreSchedule;
 }
 
-export async function fetchBrandLibraryViaApi(token: string): Promise<SavedBrandCatalog[]> {
-  const res = await fetch('/api/admin/library', {
+export type BrandLibraryStorageMode =
+  | 'idle'
+  | 'google_drive'
+  | 'needs_script_update'
+  | 'key_mismatch'
+  | 'drive_error';
+
+export interface BrandLibrarySyncResponse {
+  brands: SavedBrandCatalog[];
+  storageMode: BrandLibraryStorageMode;
+  folderName: string;
+  folderUrl: string;
+  cloudMessage: string;
+}
+
+function parseBrandLibraryMode(raw: unknown): BrandLibraryStorageMode {
+  if (
+    raw === 'google_drive' ||
+    raw === 'needs_script_update' ||
+    raw === 'key_mismatch' ||
+    raw === 'drive_error'
+  ) {
+    return raw;
+  }
+  return 'drive_error';
+}
+
+export async function fetchBrandLibraryViaApi(
+  token: string,
+  gasUrl?: string
+): Promise<BrandLibrarySyncResponse> {
+  const res = await fetch(withGasUrlQuery('/api/admin/library', gasUrl), {
     cache: 'no-store',
     headers: authHeaders(token),
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.brands)) {
-    throw new Error(String(data.error || 'Không thể tải thư viện hãng.'));
+    throw new Error(String(data.error || 'Không thể tải thư viện hãng từ Google Drive.'));
   }
-  return data.brands as SavedBrandCatalog[];
+  return {
+    brands: data.brands as SavedBrandCatalog[],
+    storageMode: parseBrandLibraryMode(data.storageMode),
+    folderName: typeof data.folderName === 'string' ? data.folderName : 'Buri Tabadi - Thu Vien Hang',
+    folderUrl: typeof data.folderUrl === 'string' ? data.folderUrl : '',
+    cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : '',
+  };
 }
 
 export async function saveBrandViaApi(
   token: string,
-  brand: SavedBrandCatalog
-): Promise<SavedBrandCatalog[]> {
+  brand: SavedBrandCatalog,
+  gasUrl?: string
+): Promise<BrandLibrarySyncResponse> {
   const res = await fetch('/api/admin/library', {
     method: 'POST',
     headers: authHeaders(token),
-    body: JSON.stringify(brand),
+    body: JSON.stringify({
+      ...brand,
+      ...(gasUrl?.trim() ? { gasUrl: gasUrl.trim() } : {}),
+    }),
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.brands)) {
-    throw new Error(String(data.error || 'Không thể lưu hãng vào thư viện.'));
+    const err = new Error(
+      String(data.error || 'Không thể lưu hãng lên Google Drive của hutiuxaobo@gmail.com.')
+    ) as Error & { storageMode?: BrandLibraryStorageMode };
+    if (data.storageMode) {
+      err.storageMode = parseBrandLibraryMode(data.storageMode);
+    }
+    throw err;
   }
-  return data.brands as SavedBrandCatalog[];
+  return {
+    brands: data.brands as SavedBrandCatalog[],
+    storageMode: parseBrandLibraryMode(data.storageMode),
+    folderName: typeof data.folderName === 'string' ? data.folderName : 'Buri Tabadi - Thu Vien Hang',
+    folderUrl: typeof data.folderUrl === 'string' ? data.folderUrl : '',
+    cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : '',
+  };
 }
 
 export async function publishActiveCatalogViaApi(
   token: string,
-  brand: SavedBrandCatalog
-): Promise<{ activeCatalog: SavedBrandCatalog; brands: SavedBrandCatalog[] }> {
+  brand: SavedBrandCatalog,
+  gasUrl?: string
+): Promise<{
+  activeCatalog: SavedBrandCatalog;
+  brands: SavedBrandCatalog[];
+  storageMode: BrandLibraryStorageMode;
+  folderName: string;
+  folderUrl: string;
+  cloudMessage: string;
+}> {
   const res = await fetch('/api/admin/active-catalog', {
     method: 'POST',
     headers: authHeaders(token),
-    body: JSON.stringify(brand),
+    body: JSON.stringify({
+      ...brand,
+      ...(gasUrl?.trim() ? { gasUrl: gasUrl.trim() } : {}),
+    }),
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.activeCatalog || !Array.isArray(data.brands)) {
@@ -205,22 +268,42 @@ export async function publishActiveCatalogViaApi(
   return {
     activeCatalog: data.activeCatalog as SavedBrandCatalog,
     brands: data.brands as SavedBrandCatalog[],
+    storageMode: parseBrandLibraryMode(data.storageMode),
+    folderName: typeof data.folderName === 'string' ? data.folderName : 'Buri Tabadi - Thu Vien Hang',
+    folderUrl: typeof data.folderUrl === 'string' ? data.folderUrl : '',
+    cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : '',
   };
 }
 
 export async function deleteBrandViaApi(
   token: string,
-  brandId: string
-): Promise<SavedBrandCatalog[]> {
-  const res = await fetch(`/api/admin/library/${encodeURIComponent(brandId)}`, {
-    method: 'DELETE',
-    headers: authHeaders(token),
-  });
+  brandId: string,
+  gasUrl?: string
+): Promise<BrandLibrarySyncResponse> {
+  const res = await fetch(
+    withGasUrlQuery(`/api/admin/library/${encodeURIComponent(brandId)}`, gasUrl),
+    {
+      method: 'DELETE',
+      headers: authHeaders(token),
+    }
+  );
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.brands)) {
-    throw new Error(String(data.error || 'Không thể xóa hãng khỏi thư viện.'));
+    const err = new Error(
+      String(data.error || 'Không thể xóa hãng khỏi Google Drive của hutiuxaobo@gmail.com.')
+    ) as Error & { storageMode?: BrandLibraryStorageMode };
+    if (data.storageMode) {
+      err.storageMode = parseBrandLibraryMode(data.storageMode);
+    }
+    throw err;
   }
-  return data.brands as SavedBrandCatalog[];
+  return {
+    brands: data.brands as SavedBrandCatalog[],
+    storageMode: parseBrandLibraryMode(data.storageMode),
+    folderName: typeof data.folderName === 'string' ? data.folderName : 'Buri Tabadi - Thu Vien Hang',
+    folderUrl: typeof data.folderUrl === 'string' ? data.folderUrl : '',
+    cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : '',
+  };
 }
 
 export type VaultStorageMode = 'google_cloud' | 'local_fallback' | 'key_mismatch';

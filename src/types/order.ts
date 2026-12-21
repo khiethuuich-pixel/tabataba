@@ -77,6 +77,7 @@ export interface SavedBrandCatalog {
   products: ProductItem[];
   updatedAtMs?: number;
   isBuiltIn?: boolean;
+  driveFileUrl?: string;
 }
 
 export interface ProductItem {

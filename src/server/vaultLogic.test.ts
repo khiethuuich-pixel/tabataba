@@ -812,6 +812,189 @@ test('GET /api/store/state auto-upgrades retired sheetId and PUT /api/admin/sett
   }
 });
 
+test('Brand library API stores strictly in hutiuxaobo@gmail.com Google Drive and never persists brandLibrary on the web server', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-drive-brand-lib-'));
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+
+  const driveFiles = new Map<string, Record<string, unknown>>();
+  let simulateLegacyGas = false;
+  let capturedVaultKey = '';
+
+  const mockGasFetch: typeof fetch = async (_url, init) => {
+    const body = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+    const action = String(body.action || '');
+    capturedVaultKey = String(body.vault_key || '');
+
+    if (simulateLegacyGas) {
+      return new Response(
+        JSON.stringify({ ok: false, message: 'Từ chối ghi đơn: chưa xác nhận ảnh bill.' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (action === 'brand_library_list') {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: 'v4-hutiuxaobo-drive-sheet',
+          brand_library_supported: true,
+          owner_email: 'hutiuxaobo@gmail.com',
+          folder_name: 'Buri Tabadi - Thu Vien Hang',
+          folder_url: 'https://drive.google.com/drive/folders/folder123',
+          brands: Array.from(driveFiles.values()),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (action === 'brand_library_save') {
+      const brand = (body.brand || {}) as Record<string, unknown>;
+      const brandId = String(brand.brandId || '');
+      const saved = {
+        ...brand,
+        updatedAtMs: Date.now(),
+        driveFileUrl: `https://drive.google.com/file/d/file_${brandId}/view`,
+      };
+      driveFiles.set(brandId, saved);
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: 'v4-hutiuxaobo-drive-sheet',
+          brand_library_supported: true,
+          owner_email: 'hutiuxaobo@gmail.com',
+          folder_name: 'Buri Tabadi - Thu Vien Hang',
+          folder_url: 'https://drive.google.com/drive/folders/folder123',
+          brand: saved,
+          brands: Array.from(driveFiles.values()),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (action === 'brand_library_delete') {
+      driveFiles.delete(String(body.brandId || ''));
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: 'v4-hutiuxaobo-drive-sheet',
+          brand_library_supported: true,
+          owner_email: 'hutiuxaobo@gmail.com',
+          folder_name: 'Buri Tabadi - Thu Vien Hang',
+          folder_url: 'https://drive.google.com/drive/folders/folder123',
+          brands: Array.from(driveFiles.values()),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return new Response(JSON.stringify({ ok: false }), { status: 400 });
+  };
+
+  const app = createApiApp({ rootDir: tmpDir, gasFetch: mockGasFetch });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    // 1. Unauthenticated callers are blocked
+    const unauthRes = await fetch(`${baseUrl}/api/admin/library`);
+    assert.equal(unauthRes.status, 401);
+
+    const claimRes = await fetch(`${baseUrl}/api/admin/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'driveadmin', password: 'DrivePassword123!' }),
+    });
+    assert.equal(claimRes.status, 201);
+    const { token } = (await claimRes.json()) as { token: string };
+
+    // 2. Save brand -> stored in Google Drive (with vault_key), NEVER in store-state.json
+    const saveRes = await fetch(`${baseUrl}/api/admin/library`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        brandId: 'brand_pangyaya_2',
+        brandName: 'Pangyaya đợt 2',
+        sheetTab: 'Pangyaya đợt 2',
+        products: [
+          {
+            id: 'p1',
+            code: 'PYY-01',
+            name: 'Khoai lang cắn dở',
+            group: 'Pangyaya đợt 2',
+            weight: 180,
+            price: 157000,
+          },
+        ],
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+    const saveJson = (await saveRes.json()) as {
+      storageMode: string;
+      folderName: string;
+      folderUrl: string;
+      brands: Array<{ brandId: string; driveFileUrl?: string }>;
+    };
+    assert.equal(saveJson.storageMode, 'google_drive');
+    assert.equal(saveJson.folderName, 'Buri Tabadi - Thu Vien Hang');
+    assert.equal(saveJson.folderUrl, 'https://drive.google.com/drive/folders/folder123');
+    assert.equal(saveJson.brands.length, 1);
+    assert.equal(saveJson.brands[0].brandId, 'brand_pangyaya_2');
+    assert.equal(saveJson.brands[0].driveFileUrl, 'https://drive.google.com/file/d/file_brand_pangyaya_2/view');
+    assert.ok(capturedVaultKey.length >= 32);
+
+    // Verify store-state.json does NOT exist or has NO brandLibrary key on web disk
+    const storeStatePath = path.join(tmpDir, 'data', 'store-state.json');
+    assert.equal(fs.existsSync(storeStatePath), false);
+
+    // 3. List returns brands directly from Google Drive
+    const listRes = await fetch(`${baseUrl}/api/admin/library`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listJson = (await listRes.json()) as {
+      storageMode: string;
+      brands: Array<{ brandId: string }>;
+    };
+    assert.equal(listJson.storageMode, 'google_drive');
+    assert.equal(listJson.brands.length, 1);
+
+    // 4. Delete removes from Google Drive
+    const delRes = await fetch(`${baseUrl}/api/admin/library/brand_pangyaya_2`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(delRes.status, 200);
+    const delJson = (await delRes.json()) as { brands: unknown[] };
+    assert.equal(delJson.brands.length, 0);
+
+    // 5. When GAS is not yet upgraded, POST /api/admin/library refuses to save on web and returns needs_script_update
+    simulateLegacyGas = true;
+    const legacySaveRes = await fetch(`${baseUrl}/api/admin/library`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        brandId: 'brand_legacy_test',
+        brandName: 'Test Legacy',
+        sheetTab: 'Test Legacy',
+        products: [{ id: 'p1', code: 'T-01', name: 'Test', group: 'Test', weight: 100, price: 50000 }],
+      }),
+    });
+    assert.equal(legacySaveRes.status, 502);
+    const legacyJson = (await legacySaveRes.json()) as { storageMode: string; error: string };
+    assert.equal(legacyJson.storageMode, 'needs_script_update');
+    assert.equal(fs.existsSync(storeStatePath), false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 
 
 

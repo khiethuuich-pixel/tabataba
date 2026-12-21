@@ -284,6 +284,7 @@ var TARGET_SHEET_ID = ''; // Tùy chọn: điền ID Google Sheet của hutiuxao
 var ADMIN_VAULT_KEY = '__ADMIN_VAULT_KEY__';
 var BILL_DRIVE_FOLDER_NAME = 'Buri Tabadi - Bill Chuyen Khoan';
 var VAULT_DRIVE_FOLDER_NAME = 'Buri Tabadi - Kho Admin';
+var BRAND_LIBRARY_DRIVE_FOLDER_NAME = 'Buri Tabadi - Thu Vien Hang';
 var VAULT_TAB_NAME = 'KhoAdmin';
 
 var HEADERS = [
@@ -502,6 +503,7 @@ function capQuyenDriveVaSheet() {
   var ss = getTargetSpreadsheet();
   getOrCreateDriveFolder(BILL_DRIVE_FOLDER_NAME);
   getOrCreateDriveFolder(VAULT_DRIVE_FOLDER_NAME);
+  getOrCreateDriveFolder(BRAND_LIBRARY_DRIVE_FOLDER_NAME);
   getOrCreateVaultTab(ss);
   dinhDangLaiSheet();
   Logger.log(
@@ -1725,6 +1727,163 @@ function handleAdminVaultAction(action, data) {
   return jsonResponse({ ok: false, message: 'Hành động Kho Admin không hợp lệ.' });
 }
 
+function sanitizeBrandIdForDrive(rawId) {
+  var id = String(rawId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return '';
+  return id;
+}
+
+function readAllBrandLibraryFromDrive(folder) {
+  var brands = [];
+  var files = folder.getFiles();
+  while (files.hasNext()) {
+    var f = files.next();
+    if (f.isTrashed()) continue;
+    if (!isFileOwnedByExpectedUser(f)) continue;
+    var fname = String(f.getName() || '');
+    if (!/\\.json$/i.test(fname)) continue;
+    try {
+      var text = f.getBlob().getDataAsString('UTF-8');
+      var parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== 'object') continue;
+      var bid = sanitizeBrandIdForDrive(parsed.brandId || fname.replace(/\\.json$/i, ''));
+      if (!bid) continue;
+      var prods = Array.isArray(parsed.products) ? parsed.products.slice(0, 250) : [];
+      if (prods.length === 0) continue;
+      var bName = String(parsed.brandName || bid).trim().slice(0, 120);
+      var sTab = String(parsed.sheetTab || bName).trim().slice(0, 120);
+      var updatedAtMs = Number(parsed.updatedAtMs) || (f.getLastUpdated ? f.getLastUpdated().getTime() : Date.now());
+      brands.push({
+        brandId: bid,
+        brandName: bName,
+        sheetTab: sTab,
+        itemCount: prods.length,
+        products: prods,
+        updatedAtMs: updatedAtMs,
+        isBuiltIn: false,
+        driveFileUrl: f.getUrl()
+      });
+    } catch (parseErr) {
+      // Bỏ qua tệp JSON lỗi định dạng
+    }
+  }
+  brands.sort(function (a, b) {
+    return (Number(b.updatedAtMs) || 0) - (Number(a.updatedAtMs) || 0);
+  });
+  return brands;
+}
+
+function findBrandDriveFile(folder, brandId) {
+  var targetName = brandId + '.json';
+  var files = folder.getFilesByName(targetName);
+  while (files.hasNext()) {
+    var f = files.next();
+    if (!f.isTrashed() && isFileOwnedByExpectedUser(f)) {
+      return f;
+    }
+  }
+  return null;
+}
+
+function handleBrandLibraryAction(action, data) {
+  if (!isValidVaultKey(data.vault_key)) {
+    return jsonResponse({
+      ok: false,
+      code: 'UNAUTHORIZED_VAULT_KEY',
+      message: 'Khóa bảo mật Google Drive không khớp. Hãy copy lại Mã Apps Script v4 trong tab Admin và bấm Deploy phiên bản mới.'
+    });
+  }
+
+  var runningEmail = getRunningOwnerEmail();
+  if (runningEmail && !isExpectedOwnerEmail(runningEmail)) {
+    return jsonResponse({
+      ok: false,
+      code: 'OWNER_MISMATCH',
+      message: 'Apps Script đang chạy bằng ' + runningEmail + ', chưa phải ' + EXPECTED_OWNER_EMAIL + '.'
+    });
+  }
+
+  var folder = getOrCreateDriveFolder(BRAND_LIBRARY_DRIVE_FOLDER_NAME);
+  var folderUrl = folder.getUrl();
+
+  if (action === 'brand_library_list') {
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      brand_library_supported: true,
+      owner_email: runningEmail || EXPECTED_OWNER_EMAIL,
+      folder_name: BRAND_LIBRARY_DRIVE_FOLDER_NAME,
+      folder_url: folderUrl,
+      brands: readAllBrandLibraryFromDrive(folder)
+    });
+  }
+
+  if (action === 'brand_library_save') {
+    var brand = data.brand || {};
+    var brandId = sanitizeBrandIdForDrive(brand.brandId);
+    if (!brandId) {
+      return jsonResponse({ ok: false, brand_library_supported: true, message: 'Mã hãng không hợp lệ.' });
+    }
+    var products = Array.isArray(brand.products) ? brand.products.slice(0, 250) : [];
+    if (products.length === 0) {
+      return jsonResponse({ ok: false, brand_library_supported: true, message: 'Hãng cần có ít nhất 1 sản phẩm.' });
+    }
+    var brandName = String(brand.brandName || '').trim().slice(0, 120) || brandId;
+    var sheetTab = String(brand.sheetTab || brandName).trim().slice(0, 120);
+    var record = {
+      brandId: brandId,
+      brandName: brandName,
+      sheetTab: sheetTab,
+      itemCount: products.length,
+      products: products,
+      updatedAtMs: Date.now(),
+      isBuiltIn: false
+    };
+    var jsonContent = JSON.stringify(record, null, 2);
+    var existing = findBrandDriveFile(folder, brandId);
+    var savedFile = null;
+    if (existing) {
+      existing.setContent(jsonContent);
+      savedFile = existing;
+    } else {
+      savedFile = folder.createFile(brandId + '.json', jsonContent, MimeType.PLAIN_TEXT);
+    }
+    record.driveFileUrl = savedFile ? savedFile.getUrl() : '';
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      brand_library_supported: true,
+      owner_email: runningEmail || EXPECTED_OWNER_EMAIL,
+      folder_name: BRAND_LIBRARY_DRIVE_FOLDER_NAME,
+      folder_url: folderUrl,
+      brand: record,
+      brands: readAllBrandLibraryFromDrive(folder)
+    });
+  }
+
+  if (action === 'brand_library_delete') {
+    var delId = sanitizeBrandIdForDrive(data.brandId);
+    if (!delId) {
+      return jsonResponse({ ok: false, brand_library_supported: true, message: 'Mã hãng cần xóa không hợp lệ.' });
+    }
+    var targetFile = findBrandDriveFile(folder, delId);
+    if (targetFile) {
+      targetFile.setTrashed(true);
+    }
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      brand_library_supported: true,
+      owner_email: runningEmail || EXPECTED_OWNER_EMAIL,
+      folder_name: BRAND_LIBRARY_DRIVE_FOLDER_NAME,
+      folder_url: folderUrl,
+      brands: readAllBrandLibraryFromDrive(folder)
+    });
+  }
+
+  return jsonResponse({ ok: false, brand_library_supported: true, message: 'Hành động Thư viện hãng không hợp lệ.' });
+}
+
 function maskCustomerForTracker(rawColA) {
   var raw = String(rawColA || '').trim();
   if (!raw) return { customerName: 'Khách hàng', phoneLast3: '', maskedCustomerLabel: 'Khách hàng' };
@@ -1891,6 +2050,10 @@ function doPost(e) {
 
     if (action.indexOf('vault_') === 0) {
       return handleAdminVaultAction(action, data);
+    }
+
+    if (action.indexOf('brand_library_') === 0) {
+      return handleBrandLibraryAction(action, data);
     }
 
     // Chỉ chấp nhận đơn đã được xác thực bill chuyển khoản đủ 100%
@@ -2064,8 +2227,10 @@ function doGet(e) {
     bill_image_supported: true,
     vault_supported: true,
     tracker_supported: true,
+    brand_library_supported: true,
+    brand_library_drive_folder: BRAND_LIBRARY_DRIVE_FOLDER_NAME,
     sheet_layout: 'v2_formatted',
-    status: 'Buri Tabadi Order, Bill Image, Tracker & Private Admin Vault v4 ready (' + EXPECTED_OWNER_EMAIL + ')'
+    status: 'Buri Tabadi Order, Bill Image, Tracker, Drive Brand Library & Admin Vault v4 ready (' + EXPECTED_OWNER_EMAIL + ')'
   });
 }
 `;

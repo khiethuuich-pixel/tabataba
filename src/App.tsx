@@ -24,6 +24,7 @@ import {
   saveScheduleViaApi,
   saveShopSettingsViaApi,
   type AdminAuthMode,
+  type BrandLibraryStorageMode,
 } from './api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
@@ -35,15 +36,12 @@ import {
   LEGACY_RETIRED_SHEET_IDS,
 } from './data/catalog';
 import {
-  deleteBrandFromLibraryFirestore,
   publishActiveCatalogFirestore,
-  saveBrandToLibraryFirestore,
   saveStoreScheduleToFirestore,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeActiveCatalog,
   subscribeAuth,
-  subscribeCatalogLibrary,
   subscribeStoreSchedule,
   verifyAdminUser,
 } from './firebase';
@@ -191,10 +189,23 @@ export default function App() {
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [adminPreviewBypass, setAdminPreviewBypass] = useState(false);
 
-  // Saved Brand Library + Active Catalog Sync
+  // Saved Brand Library (strictly stored in hutiuxaobo@gmail.com Google Drive, never on web)
   const [remoteBrandLibrary, setRemoteBrandLibrary] = useState<SavedBrandCatalog[]>([]);
   const [activeBrandId, setActiveBrandId] = useState<string>('brand_an_khoai_mon');
   const [savingLibrary, setSavingLibrary] = useState(false);
+  const [brandLibrarySync, setBrandLibrarySync] = useState<{
+    storageMode: BrandLibraryStorageMode;
+    folderName: string;
+    folderUrl: string;
+    cloudMessage: string;
+    loading: boolean;
+  }>({
+    storageMode: 'idle',
+    folderName: 'Buri Tabadi - Thu Vien Hang',
+    folderUrl: '',
+    cloudMessage: '',
+    loading: false,
+  });
 
   const brandLibrary = useMemo(
     () => mergeBrandLibrary(BUILT_IN_BRAND_LIBRARY, remoteBrandLibrary),
@@ -335,34 +346,51 @@ export default function App() {
     if (!isAdmin) {
       setRemoteBrandLibrary([]);
       setAdminPreviewBypass(false);
+      setBrandLibrarySync({
+        storageMode: 'idle',
+        folderName: 'Buri Tabadi - Thu Vien Hang',
+        folderUrl: '',
+        cloudMessage: '',
+        loading: false,
+      });
+      return;
+    }
+
+    if (!adminToken) {
       return;
     }
 
     let cancelled = false;
-    if (adminToken) {
-      void fetchBrandLibraryViaApi(adminToken)
-        .then((brands) => {
-          if (!cancelled) setRemoteBrandLibrary(brands);
-        })
-        .catch(() => {
-          // Keep existing library if transient error
+    setBrandLibrarySync((prev) => ({ ...prev, loading: true }));
+    void fetchBrandLibraryViaApi(adminToken, settings.gasUrl)
+      .then((res) => {
+        if (cancelled) return;
+        setRemoteBrandLibrary(res.brands);
+        setBrandLibrarySync({
+          storageMode: res.storageMode,
+          folderName: res.folderName,
+          folderUrl: res.folderUrl,
+          cloudMessage: res.cloudMessage,
+          loading: false,
         });
-    }
-
-    if (isGoogleAdmin) {
-      const unsubLibrary = subscribeCatalogLibrary((brands) => {
-        if (!cancelled) setRemoteBrandLibrary(brands);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBrandLibrarySync((prev) => ({
+          ...prev,
+          storageMode: 'drive_error',
+          cloudMessage:
+            err instanceof Error
+              ? err.message
+              : 'Không thể đọc Thư viện hãng từ Google Drive của hutiuxaobo@gmail.com.',
+          loading: false,
+        }));
       });
-      return () => {
-        cancelled = true;
-        unsubLibrary();
-      };
-    }
 
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, adminToken, isGoogleAdmin]);
+  }, [isAdmin, adminToken, settings.gasUrl]);
 
   useEffect(() => {
     if (storeSchedule.mode !== 'timed' || storeSchedule.closeAtMs <= 0) {
@@ -613,10 +641,22 @@ export default function App() {
       products: items,
     };
     if (adminToken && items.length > 0) {
-      void publishActiveCatalogViaApi(adminToken, brandPayload)
-        .then(({ brands }) => setRemoteBrandLibrary(brands))
+      void publishActiveCatalogViaApi(adminToken, brandPayload, settings.gasUrl).catch(() => {
+        // Active catalog update failed transiently
+      });
+      void saveBrandViaApi(adminToken, brandPayload, settings.gasUrl)
+        .then((res) => {
+          setRemoteBrandLibrary(res.brands);
+          setBrandLibrarySync({
+            storageMode: res.storageMode,
+            folderName: res.folderName,
+            folderUrl: res.folderUrl,
+            cloudMessage: res.cloudMessage,
+            loading: false,
+          });
+        })
         .catch(() => {
-          // Local catalog still updated
+          // If GAS Drive script isn't updated yet, Drive warning banner will guide Admin
         });
     }
     if (isGoogleAdmin && items.length > 0) {
@@ -626,9 +666,43 @@ export default function App() {
     }
   };
 
+  const handleRefreshBrandLibrary = async (): Promise<void> => {
+    if (!adminToken) {
+      showToast('Hãy đăng nhập Admin (ID & Mật khẩu) để đồng bộ Thư viện hãng từ Google Drive.');
+      return;
+    }
+    setBrandLibrarySync((prev) => ({ ...prev, loading: true }));
+    try {
+      const res = await fetchBrandLibraryViaApi(adminToken, settings.gasUrl);
+      setRemoteBrandLibrary(res.brands);
+      setBrandLibrarySync({
+        storageMode: res.storageMode,
+        folderName: res.folderName,
+        folderUrl: res.folderUrl,
+        cloudMessage: res.cloudMessage,
+        loading: false,
+      });
+      if (res.storageMode === 'google_drive') {
+        showToast(`Đã tải ${res.brands.length} hãng từ Google Drive (hutiuxaobo@gmail.com).`);
+      } else if (res.cloudMessage) {
+        showToast(res.cloudMessage);
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Không thể tải Thư viện hãng từ Google Drive lúc này.';
+      setBrandLibrarySync((prev) => ({
+        ...prev,
+        storageMode: 'drive_error',
+        cloudMessage: msg,
+        loading: false,
+      }));
+      showToast(msg);
+    }
+  };
+
   const handleSaveCurrentBrandToLibrary = async (brandNameInput?: string, sheetTabInput?: string): Promise<boolean> => {
-    if (!isAdmin) {
-      showToast('Bạn cần đăng nhập Admin để lưu hãng vào thư viện.');
+    if (!isAdmin || !adminToken) {
+      showToast('Bạn cần đăng nhập Admin (ID & Mật khẩu) để lưu hãng vào Google Drive của hutiuxaobo@gmail.com.');
       return false;
     }
     const brandName = (brandNameInput || settings.batchLabel || 'Đợt mới').trim();
@@ -643,17 +717,31 @@ export default function App() {
     };
     setSavingLibrary(true);
     try {
-      if (adminToken) {
-        const updated = await saveBrandViaApi(adminToken, payload);
-        setRemoteBrandLibrary(updated);
-      }
-      if (isGoogleAdmin) {
-        await saveBrandToLibraryFirestore(payload);
-      }
-      showToast(`Đã lưu hãng "${brandName}" (${products.length} mẫu) vào thư viện!`);
+      const res = await saveBrandViaApi(adminToken, payload, settings.gasUrl);
+      setRemoteBrandLibrary(res.brands);
+      setBrandLibrarySync({
+        storageMode: res.storageMode,
+        folderName: res.folderName,
+        folderUrl: res.folderUrl,
+        cloudMessage: res.cloudMessage,
+        loading: false,
+      });
+      showToast(
+        `Đã lưu hãng "${brandName}" (${products.length} mẫu) vào Google Drive của hutiuxaobo@gmail.com (${res.folderName})!`
+      );
       return true;
-    } catch {
-      showToast('Không thể lưu hãng vào thư viện lúc này. Kiểm tra lại kết nối nha.');
+    } catch (err) {
+      const typedErr = err as Error & { storageMode?: BrandLibraryStorageMode };
+      const msg =
+        typedErr?.message ||
+        'Không thể lưu hãng lên Google Drive của hutiuxaobo@gmail.com lúc này.';
+      setBrandLibrarySync((prev) => ({
+        ...prev,
+        storageMode: typedErr?.storageMode || 'drive_error',
+        cloudMessage: msg,
+        loading: false,
+      }));
+      showToast(msg);
       return false;
     } finally {
       setSavingLibrary(false);
@@ -679,8 +767,17 @@ export default function App() {
     setSavingLibrary(true);
     try {
       if (adminToken) {
-        const { brands } = await publishActiveCatalogViaApi(adminToken, brand);
-        setRemoteBrandLibrary(brands);
+        const res = await publishActiveCatalogViaApi(adminToken, brand, settings.gasUrl);
+        if (res.storageMode === 'google_drive') {
+          setRemoteBrandLibrary(res.brands);
+          setBrandLibrarySync({
+            storageMode: res.storageMode,
+            folderName: res.folderName,
+            folderUrl: res.folderUrl,
+            cloudMessage: res.cloudMessage,
+            loading: false,
+          });
+        }
       }
       if (isGoogleAdmin) {
         await publishActiveCatalogFirestore(brand);
@@ -696,23 +793,35 @@ export default function App() {
   };
 
   const handleDeleteBrandFromLibrary = async (brand: SavedBrandCatalog): Promise<boolean> => {
-    if (!isAdmin) {
-      showToast('Bạn cần đăng nhập Admin để xóa hãng khỏi thư viện.');
+    if (!isAdmin || !adminToken) {
+      showToast('Bạn cần đăng nhập Admin (ID & Mật khẩu) để xóa hãng khỏi Google Drive.');
       return false;
     }
     setSavingLibrary(true);
     try {
-      if (adminToken) {
-        const updated = await deleteBrandViaApi(adminToken, brand.brandId);
-        setRemoteBrandLibrary(updated);
-      }
-      if (isGoogleAdmin) {
-        await deleteBrandFromLibraryFirestore(brand.brandId);
-      }
-      showToast(`Đã xóa "${brand.brandName}" khỏi thư viện.`);
+      const res = await deleteBrandViaApi(adminToken, brand.brandId, settings.gasUrl);
+      setRemoteBrandLibrary(res.brands);
+      setBrandLibrarySync({
+        storageMode: res.storageMode,
+        folderName: res.folderName,
+        folderUrl: res.folderUrl,
+        cloudMessage: res.cloudMessage,
+        loading: false,
+      });
+      showToast(`Đã xóa "${brand.brandName}" khỏi Google Drive của hutiuxaobo@gmail.com.`);
       return true;
-    } catch {
-      showToast('Không thể xóa hãng lúc này. Bạn thử lại nha.');
+    } catch (err) {
+      const typedErr = err as Error & { storageMode?: BrandLibraryStorageMode };
+      const msg =
+        typedErr?.message ||
+        'Không thể xóa hãng khỏi Google Drive của hutiuxaobo@gmail.com lúc này.';
+      setBrandLibrarySync((prev) => ({
+        ...prev,
+        storageMode: typedErr?.storageMode || 'drive_error',
+        cloudMessage: msg,
+        loading: false,
+      }));
+      showToast(msg);
       return false;
     } finally {
       setSavingLibrary(false);
@@ -1022,6 +1131,8 @@ export default function App() {
         brandLibrary={brandLibrary}
         activeBrandId={activeBrandId}
         savingLibrary={savingLibrary}
+        brandLibrarySync={brandLibrarySync}
+        onRefreshBrandLibrary={handleRefreshBrandLibrary}
         onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}
         onActivateBrandFromLibrary={handleActivateBrandFromLibrary}
         onDeleteBrandFromLibrary={handleDeleteBrandFromLibrary}

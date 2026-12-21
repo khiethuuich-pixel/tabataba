@@ -68,7 +68,6 @@ interface StoredAdminCredential {
 interface StoredServerState {
   schedule: StoreSchedule | null;
   activeCatalog: SavedBrandCatalog | null;
-  brandLibrary: SavedBrandCatalog[];
   shopSettings: Partial<ShopSettings> | null;
   ruleDeck: RulePage[] | null;
 }
@@ -279,6 +278,188 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
   }
 
+  function sanitizeGoogleDriveUrl(raw: unknown): string {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) return '';
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') return '';
+      if (parsed.hostname.toLowerCase() !== 'drive.google.com') return '';
+      return parsed.toString();
+    } catch {
+      return '';
+    }
+  }
+
+  function sanitizeDriveBrandList(rawBrands: unknown): SavedBrandCatalog[] {
+    if (!Array.isArray(rawBrands)) return [];
+    const cleaned: SavedBrandCatalog[] = [];
+    for (const entry of rawBrands.slice(0, 80)) {
+      const check = sanitizeBrandInput(entry);
+      if (!check.ok) continue;
+      const rawObj = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
+      const updatedAtMs = Number(rawObj.updatedAtMs);
+      const driveFileUrl = sanitizeGoogleDriveUrl(rawObj.driveFileUrl);
+      cleaned.push({
+        ...check.brand,
+        updatedAtMs: Number.isFinite(updatedAtMs) && updatedAtMs > 0 ? updatedAtMs : check.brand.updatedAtMs,
+        isBuiltIn: false,
+        ...(driveFileUrl ? { driveFileUrl } : {}),
+      });
+    }
+    return cleaned.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+  }
+
+  interface GasBrandLibraryCallResult {
+    ok: boolean;
+    storageMode: 'google_drive' | 'needs_script_update' | 'key_mismatch' | 'drive_error';
+    brands: SavedBrandCatalog[];
+    brand?: SavedBrandCatalog;
+    folderName: string;
+    folderUrl: string;
+    message: string;
+  }
+
+  async function callGasBrandLibrary(
+    rawGasUrl: unknown,
+    action: 'brand_library_list' | 'brand_library_save' | 'brand_library_delete',
+    payload: Record<string, unknown> = {}
+  ): Promise<GasBrandLibraryCallResult> {
+    const defaultFolderName = 'Buri Tabadi - Thu Vien Hang';
+    const allowedUrl = resolveEffectiveGasUrl(rawGasUrl);
+    if (!allowedUrl) {
+      return {
+        ok: false,
+        storageMode: 'drive_error',
+        brands: [],
+        folderName: defaultFolderName,
+        folderUrl: '',
+        message: 'Chưa cấu hình link Google Apps Script hợp lệ để lưu vào Google Drive của hutiuxaobo@gmail.com.',
+      };
+    }
+
+    try {
+      const response = await fetchImpl(allowedUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action,
+          vault_key: gasVaultKey,
+          ...payload,
+        }),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok || !parsed) {
+        return {
+          ok: false,
+          storageMode: 'drive_error',
+          brands: [],
+          folderName: defaultFolderName,
+          folderUrl: '',
+          message: 'Google Apps Script chưa phản hồi JSON hợp lệ khi kết nối Google Drive của hutiuxaobo@gmail.com.',
+        };
+      }
+
+      if (parsed.code === 'UNAUTHORIZED_VAULT_KEY') {
+        return {
+          ok: false,
+          storageMode: 'key_mismatch',
+          brands: [],
+          folderName: defaultFolderName,
+          folderUrl: '',
+          message: String(
+            parsed.message ||
+              'Khóa bảo mật Google Drive trong Apps Script chưa khớp. Hãy copy lại Mã Apps Script v4 trong tab Admin và bấm Deploy phiên bản mới (New version).'
+          ),
+        };
+      }
+
+      if (parsed.code === 'OWNER_MISMATCH') {
+        return {
+          ok: false,
+          storageMode: 'drive_error',
+          brands: [],
+          folderName: defaultFolderName,
+          folderUrl: '',
+          message: String(
+            parsed.message || 'Apps Script chưa chạy bằng tài khoản Google hutiuxaobo@gmail.com.'
+          ),
+        };
+      }
+
+      if (parsed.brand_library_supported !== true) {
+        return {
+          ok: false,
+          storageMode: 'needs_script_update',
+          brands: [],
+          folderName: defaultFolderName,
+          folderUrl: '',
+          message:
+            'Bản Google Apps Script đang chạy chưa bật lưu Thư viện hãng lên Google Drive của hutiuxaobo@gmail.com. Hãy mở tab "Mã Apps Script", copy dán đè vào Apps Script → bấm Run hàm capQuyenDriveVaSheet → Deploy → Manage deployments → Edit → chọn New version → Deploy.',
+        };
+      }
+
+      const folderName =
+        typeof parsed.folder_name === 'string' && parsed.folder_name.trim()
+          ? parsed.folder_name.trim()
+          : defaultFolderName;
+      const folderUrl = sanitizeGoogleDriveUrl(parsed.folder_url);
+
+      if (parsed.ok === false) {
+        return {
+          ok: false,
+          storageMode: 'drive_error',
+          brands: [],
+          folderName,
+          folderUrl,
+          message: String(parsed.message || 'Không thể đồng bộ Thư viện hãng với Google Drive lúc này.'),
+        };
+      }
+
+      const brands = sanitizeDriveBrandList(parsed.brands);
+      const singleCheck = parsed.brand ? sanitizeBrandInput(parsed.brand) : null;
+      const singleDriveUrl =
+        parsed.brand && typeof parsed.brand === 'object'
+          ? sanitizeGoogleDriveUrl((parsed.brand as Record<string, unknown>).driveFileUrl)
+          : '';
+      const brand =
+        singleCheck && singleCheck.ok
+          ? {
+              ...singleCheck.brand,
+              isBuiltIn: false,
+              ...(singleDriveUrl ? { driveFileUrl: singleDriveUrl } : {}),
+            }
+          : undefined;
+
+      return {
+        ok: true,
+        storageMode: 'google_drive',
+        brands,
+        brand,
+        folderName,
+        folderUrl,
+        message: `Đang lưu trực tiếp trên Google Drive của hutiuxaobo@gmail.com (thư mục "${folderName}"), không lưu trên web.`,
+      };
+    } catch {
+      return {
+        ok: false,
+        storageMode: 'drive_error',
+        brands: [],
+        folderName: defaultFolderName,
+        folderUrl: '',
+        message: 'Không thể kết nối tới Google Drive của hutiuxaobo@gmail.com qua Apps Script lúc này.',
+      };
+    }
+  }
+
   function mergeVaultLists(cloudItems: AdminVaultItem[], localItems: AdminVaultItem[]): AdminVaultItem[] {
     const byId = new Map<string, AdminVaultItem>();
     for (const item of localItems) {
@@ -415,20 +596,19 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   function readStoreState(): StoredServerState {
     try {
       if (!fs.existsSync(storeStateFile)) {
-        return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null, ruleDeck: null };
+        return { schedule: null, activeCatalog: null, shopSettings: null, ruleDeck: null };
       }
       const parsed = JSON.parse(fs.readFileSync(storeStateFile, 'utf8')) as Partial<StoredServerState>;
       return {
         schedule: parsed.schedule || null,
         activeCatalog: parsed.activeCatalog || null,
-        brandLibrary: Array.isArray(parsed.brandLibrary) ? parsed.brandLibrary : [],
         shopSettings:
           parsed.shopSettings && typeof parsed.shopSettings === 'object' ? parsed.shopSettings : null,
         ruleDeck:
           Array.isArray(parsed.ruleDeck) && parsed.ruleDeck.length > 0 ? parsed.ruleDeck : null,
       };
     } catch {
-      return { schedule: null, activeCatalog: null, brandLibrary: [], shopSettings: null, ruleDeck: null };
+      return { schedule: null, activeCatalog: null, shopSettings: null, ruleDeck: null };
     }
   }
 
@@ -842,6 +1022,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       }
 
       const sheetLayoutV2 = json.sheet_layout === 'v2_formatted';
+      const brandLibrarySupported = json.brand_library_supported === true;
+      const brandLibraryDriveFolder =
+        typeof json.brand_library_drive_folder === 'string' ? json.brand_library_drive_folder.trim() : '';
 
       if (billImageSupported && vaultSupported && trackerSupported && !sheetLayoutV2) {
         res.json({
@@ -849,6 +1032,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           billImageSupported: true,
           vaultSupported: true,
           trackerSupported: true,
+          brandLibrarySupported,
           sheetLayoutV2: false,
           ownerEmail,
           expectedOwnerEmail,
@@ -867,11 +1051,15 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         const accountNote = ownerEmail
           ? ` (Google Drive & Sheet của ${ownerEmail}${spreadsheetName ? ` · File "${spreadsheetName}"` : ''})`
           : ` (tài khoản mục tiêu: ${expectedOwnerEmail})`;
+        const driveLibNote = brandLibrarySupported
+          ? ` + Thư viện hãng lưu trực tiếp trên Google Drive (${brandLibraryDriveFolder || 'Buri Tabadi - Thu Vien Hang'}).`
+          : ' (Lưu ý: muốn bật lưu Thư viện hãng trực tiếp lên Google Drive, hãy copy lại Mã Apps Script v4 mới nhất và bấm Deploy -> New version).';
         res.json({
           ok: true,
           billImageSupported: true,
           vaultSupported: true,
           trackerSupported: true,
+          brandLibrarySupported,
           sheetLayoutV2: true,
           ownerEmail,
           expectedOwnerEmail,
@@ -880,7 +1068,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           spreadsheetId,
           spreadsheetName,
           version,
-          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.`,
+          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.${driveLibNote}`,
         });
         return;
       }
@@ -1472,58 +1660,103 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     res.json({ schedule: result.schedule });
   });
 
-  app.get('/api/admin/library', requireAdminAuth, (_req, res) => {
-    const state = readStoreState();
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ brands: state.brandLibrary });
-  });
-
-  app.post('/api/admin/library', requireAdminAuth, (req, res) => {
-    const result = sanitizeBrandInput(req.body);
-    if (!result.ok) {
-      res.status(400).json({ error: result.error });
-      return;
-    }
-    const state = readStoreState();
-    const filtered = state.brandLibrary.filter((b) => b.brandId !== result.brand.brandId);
-    const nextLibrary = [result.brand, ...filtered].slice(0, 50);
-    writeStoreState({
-      ...state,
-      brandLibrary: nextLibrary,
+  app.get('/api/admin/library', requireAdminAuth, async (req, res) => {
+    const requestedGasUrl = typeof req.query.gasUrl === 'string' ? req.query.gasUrl : '';
+    const driveRes = await callGasBrandLibrary(requestedGasUrl, 'brand_library_list', {});
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+      brands: driveRes.ok ? driveRes.brands : [],
+      storageMode: driveRes.storageMode,
+      folderName: driveRes.folderName,
+      folderUrl: driveRes.folderUrl,
+      cloudMessage: driveRes.message,
     });
-    res.json({ brand: result.brand, brands: nextLibrary });
   });
 
-  app.post('/api/admin/active-catalog', requireAdminAuth, (req, res) => {
+  app.post('/api/admin/library', requireAdminAuth, async (req, res) => {
+    const result = sanitizeBrandInput(req.body);
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    const requestedGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl : '';
+    const driveRes = await callGasBrandLibrary(requestedGasUrl, 'brand_library_save', {
+      brand: result.brand,
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!driveRes.ok) {
+      const status = driveRes.storageMode === 'key_mismatch' ? 409 : 502;
+      res.status(status).json({
+        error: driveRes.message,
+        storageMode: driveRes.storageMode,
+        folderName: driveRes.folderName,
+        folderUrl: driveRes.folderUrl,
+      });
+      return;
+    }
+    res.json({
+      brand: driveRes.brand || result.brand,
+      brands: driveRes.brands,
+      storageMode: driveRes.storageMode,
+      folderName: driveRes.folderName,
+      folderUrl: driveRes.folderUrl,
+      cloudMessage: driveRes.message,
+    });
+  });
+
+  app.post('/api/admin/active-catalog', requireAdminAuth, async (req, res) => {
     const result = sanitizeBrandInput(req.body);
     if (!result.ok) {
       res.status(400).json({ error: result.error });
       return;
     }
     const state = readStoreState();
-    const filtered = state.brandLibrary.filter((b) => b.brandId !== result.brand.brandId);
-    const nextLibrary = [result.brand, ...filtered].slice(0, 50);
+    // Chỉ lưu catalog đang mở bán cho trang khách; Thư viện hãng lưu riêng trên Google Drive của hutiuxaobo@gmail.com
     writeStoreState({
       ...state,
       activeCatalog: result.brand,
-      brandLibrary: nextLibrary,
     });
-    res.json({ activeCatalog: result.brand, brands: nextLibrary });
+    const requestedGasUrl = typeof req.body?.gasUrl === 'string' ? req.body.gasUrl : '';
+    const driveRes = await callGasBrandLibrary(requestedGasUrl, 'brand_library_list', {});
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({
+      activeCatalog: result.brand,
+      brands: driveRes.ok ? driveRes.brands : [],
+      storageMode: driveRes.storageMode,
+      folderName: driveRes.folderName,
+      folderUrl: driveRes.folderUrl,
+      cloudMessage: driveRes.message,
+    });
   });
 
-  app.delete('/api/admin/library/:brandId', requireAdminAuth, (req, res) => {
+  app.delete('/api/admin/library/:brandId', requireAdminAuth, async (req, res) => {
     const brandId = String(req.params.brandId || '').trim();
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(brandId)) {
       res.status(400).json({ error: 'Mã hãng không hợp lệ.' });
       return;
     }
-    const state = readStoreState();
-    const nextLibrary = state.brandLibrary.filter((b) => b.brandId !== brandId);
-    writeStoreState({
-      ...state,
-      brandLibrary: nextLibrary,
+    const requestedGasUrl = typeof req.query.gasUrl === 'string' ? req.query.gasUrl : '';
+    const driveRes = await callGasBrandLibrary(requestedGasUrl, 'brand_library_delete', {
+      brandId,
     });
-    res.json({ brands: nextLibrary });
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!driveRes.ok) {
+      const status = driveRes.storageMode === 'key_mismatch' ? 409 : 502;
+      res.status(status).json({
+        error: driveRes.message,
+        storageMode: driveRes.storageMode,
+        folderName: driveRes.folderName,
+        folderUrl: driveRes.folderUrl,
+      });
+      return;
+    }
+    res.json({
+      brands: driveRes.brands,
+      storageMode: driveRes.storageMode,
+      folderName: driveRes.folderName,
+      folderUrl: driveRes.folderUrl,
+      cloudMessage: driveRes.message,
+    });
   });
 
   // ==================== PERSONALIZED ADMIN APPS SCRIPT v4 ====================
