@@ -198,6 +198,8 @@ export function SettingsModal({
   const [scriptReloadNonce, setScriptReloadNonce] = useState<number>(0);
 
   const wasOpenRef = useRef(false);
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  onSessionExpiredRef.current = onSessionExpired;
 
   useEffect(() => {
     if (!open) {
@@ -247,7 +249,7 @@ export function SettingsModal({
         setPersonalizedAppsScript('');
         setVaultKeyLine('');
         if (isAdminUnauthorizedError(err)) {
-          onSessionExpired?.();
+          onSessionExpiredRef.current?.();
           return;
         }
         setScriptLoadError(
@@ -262,7 +264,7 @@ export function SettingsModal({
     return () => {
       active = false;
     };
-  }, [open, isAdmin, adminToken, scriptReloadNonce, onSessionExpired]);
+  }, [open, isAdmin, adminToken, scriptReloadNonce]);
 
   if (!open) return null;
 
@@ -820,7 +822,10 @@ export function SettingsModal({
                         autoCorrect="off"
                         spellCheck={false}
                         value={loginUsername}
-                        onChange={(e) => setLoginUsername(e.target.value)}
+                        onChange={(e) => {
+                          setLoginUsername(e.target.value);
+                          if (loginError) setLoginError('');
+                        }}
                         placeholder="Nhập ID Admin"
                         className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                       />
@@ -839,7 +844,10 @@ export function SettingsModal({
                           autoCorrect="off"
                           spellCheck={false}
                           value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
+                          onChange={(e) => {
+                            setLoginPassword(e.target.value);
+                            if (loginError) setLoginError('');
+                          }}
                           placeholder="Nhập mật khẩu Admin"
                           className="w-full pl-3.5 pr-12 py-3 sm:py-2.5 text-base sm:text-sm bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                         />

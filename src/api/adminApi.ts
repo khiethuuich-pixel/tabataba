@@ -94,16 +94,24 @@ export async function claimAdminAccount(
   username: string,
   password: string
 ): Promise<{ token: string; username: string }> {
-  const res = await fetch('/api/admin/claim', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/admin/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch {
+    throw new Error('Không thể kết nối máy chủ để đăng nhập Admin. Hãy tải lại trang rồi thử lại.');
+  }
   if (res.status === 409) {
-    return loginAdminWithPassword(username, password);
+    return loginAdminWithPassword(username, password, false);
   }
   const data = await parseJsonSafe(res);
   if (!res.ok || typeof data.token !== 'string' || typeof data.username !== 'string') {
+    if (res.status >= 500) {
+      throw new Error(`Máy chủ đang lỗi (${res.status}) khi tạo tài khoản Admin. Vui lòng thử lại sau vài giây.`);
+    }
     throw new Error(String(data.error || 'Không thể tạo tài khoản Admin lúc này.'));
   }
   return { token: data.token, username: data.username };
@@ -111,15 +119,27 @@ export async function claimAdminAccount(
 
 export async function loginAdminWithPassword(
   username: string,
-  password: string
+  password: string,
+  allowClaimFallback = true
 ): Promise<{ token: string; username: string }> {
-  const res = await fetch('/api/admin/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  });
+  let res: Response;
+  try {
+    res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+  } catch {
+    throw new Error('Không thể kết nối máy chủ để đăng nhập Admin. Hãy tải lại trang rồi thử lại.');
+  }
   const data = await parseJsonSafe(res);
+  if (allowClaimFallback && res.status === 409 && data.code === 'NEEDS_CLAIM') {
+    return claimAdminAccount(username, password);
+  }
   if (!res.ok || typeof data.token !== 'string' || typeof data.username !== 'string') {
+    if (res.status >= 500) {
+      throw new Error(`Máy chủ đang lỗi (${res.status}) khi đăng nhập Admin. Vui lòng thử lại sau vài giây.`);
+    }
     throw new Error(String(data.error || 'Sai ID hoặc mật khẩu Admin.'));
   }
   return { token: data.token, username: data.username };

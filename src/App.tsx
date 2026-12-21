@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { Clock, EyeOff } from 'lucide-react';
 import { CatalogStep } from './components/CatalogStep';
@@ -221,14 +221,30 @@ export default function App() {
   // Allow ?autostart=1 to keep open for automated verification, otherwise strictly enforce schedule
   const effectiveStoreClosed = !isAutostart && !scheduleStatus.isOpen && !(isAdmin && adminPreviewBypass);
 
+  const adminTokenRef = useRef<string | null>(adminToken);
+  adminTokenRef.current = adminToken;
+
+  const handleAdminSessionExpired = useCallback(() => {
+    setAdminToken(null);
+    setAdminUsername(null);
+    setAdminPreviewBypass(false);
+    setToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần nha.');
+  }, []);
+
   // Sync Admin ID+Password auth status from server on mount and whenever Admin modal opens
   useEffect(() => {
     let active = true;
-    void fetchAdminStatus(adminToken).then((status) => {
+    const tokenAtCheck = adminTokenRef.current;
+    void fetchAdminStatus(tokenAtCheck).then((status) => {
       if (!active) return;
       setAdminAuthMode(status ? status.mode : 'claimed');
       setAuthReady(true);
-      if (adminToken && status && !status.authenticated) {
+      if (
+        tokenAtCheck &&
+        tokenAtCheck === adminTokenRef.current &&
+        status &&
+        !status.authenticated
+      ) {
         setAdminToken(null);
         setAdminUsername(null);
         setAdminPreviewBypass(false);
@@ -238,7 +254,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [settingsOpen, adminToken]);
+  }, [settingsOpen]);
 
   // Poll public server store state (schedule + active catalog) for live multi-device sync
   useEffect(() => {
@@ -1182,12 +1198,7 @@ export default function App() {
         onLoginAdminWithPassword={handleLoginAdminWithPassword}
         onSignInAdmin={handleSignInAdmin}
         onSignOutAdmin={handleSignOutAdmin}
-        onSessionExpired={() => {
-          setAdminToken(null);
-          setAdminUsername(null);
-          setAdminPreviewBypass(false);
-          showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần nha.');
-        }}
+        onSessionExpired={handleAdminSessionExpired}
         onSaveStoreSchedule={handleSaveStoreSchedule}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={(next) => {
