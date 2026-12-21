@@ -16,6 +16,7 @@ import {
   fetchAdminStatus,
   fetchBrandLibraryViaApi,
   fetchStoreState,
+  isAdminUnauthorizedError,
   loginAdminWithPassword,
   logoutAdminSession,
   publishActiveCatalogViaApi,
@@ -227,6 +228,12 @@ export default function App() {
       if (!active) return;
       setAdminAuthMode(status ? status.mode : 'claimed');
       setAuthReady(true);
+      if (adminToken && status && !status.authenticated) {
+        setAdminToken(null);
+        setAdminUsername(null);
+        setAdminPreviewBypass(false);
+        setToast('Phiên đăng nhập Admin vừa hết hạn (máy chủ vừa cập nhật). Bạn đăng nhập lại 1 lần nha.');
+      }
     });
     return () => {
       active = false;
@@ -376,6 +383,13 @@ export default function App() {
       })
       .catch((err) => {
         if (cancelled) return;
+        if (isAdminUnauthorizedError(err)) {
+          setAdminToken(null);
+          setAdminUsername(null);
+          setAdminPreviewBypass(false);
+          setToast('Phiên đăng nhập Admin vừa hết hạn (máy chủ vừa cập nhật). Bạn đăng nhập lại 1 lần nha.');
+          return;
+        }
         setBrandLibrarySync((prev) => ({
           ...prev,
           storageMode: 'drive_error',
@@ -688,6 +702,13 @@ export default function App() {
         showToast(res.cloudMessage);
       }
     } catch (err) {
+      if (isAdminUnauthorizedError(err)) {
+        setAdminToken(null);
+        setAdminUsername(null);
+        setAdminPreviewBypass(false);
+        showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần để tiếp tục nhé.');
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : 'Không thể tải Thư viện hãng từ Google Drive lúc này.';
       setBrandLibrarySync((prev) => ({
@@ -731,6 +752,13 @@ export default function App() {
       );
       return true;
     } catch (err) {
+      if (isAdminUnauthorizedError(err)) {
+        setAdminToken(null);
+        setAdminUsername(null);
+        setAdminPreviewBypass(false);
+        showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần rồi bấm Lưu lại nhé.');
+        return false;
+      }
       const typedErr = err as Error & { storageMode?: BrandLibraryStorageMode };
       const msg =
         typedErr?.message ||
@@ -784,7 +812,14 @@ export default function App() {
       }
       showToast(`Đã mở bán hãng "${brand.brandName}" (${brand.products.length} mẫu) cho toàn bộ khách!`);
       return true;
-    } catch {
+    } catch (err) {
+      if (isAdminUnauthorizedError(err)) {
+        setAdminToken(null);
+        setAdminUsername(null);
+        setAdminPreviewBypass(false);
+        showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần rồi thử lại nhé.');
+        return false;
+      }
       showToast('Không thể đồng bộ hãng lúc này. Bạn thử lại nha.');
       return false;
     } finally {
@@ -811,6 +846,13 @@ export default function App() {
       showToast(`Đã xóa "${brand.brandName}" khỏi Google Drive của hutiuxaobo@gmail.com.`);
       return true;
     } catch (err) {
+      if (isAdminUnauthorizedError(err)) {
+        setAdminToken(null);
+        setAdminUsername(null);
+        setAdminPreviewBypass(false);
+        showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần rồi thử lại nhé.');
+        return false;
+      }
       const typedErr = err as Error & { storageMode?: BrandLibraryStorageMode };
       const msg =
         typedErr?.message ||
@@ -1155,6 +1197,13 @@ export default function App() {
                 showToast('Đã lưu cài đặt Sheet & đồng bộ sang mọi thiết bị!');
               })
               .catch((err) => {
+                if (isAdminUnauthorizedError(err)) {
+                  setAdminToken(null);
+                  setAdminUsername(null);
+                  setAdminPreviewBypass(false);
+                  showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần rồi bấm Lưu nhé.');
+                  return;
+                }
                 showToast(err instanceof Error ? err.message : 'Đã lưu cục bộ (chưa đồng bộ được máy chủ).');
               });
           }
@@ -1172,6 +1221,13 @@ export default function App() {
                 showToast('Đã lưu nội dung lưu ý & đồng bộ sang mọi thiết bị!');
               })
               .catch((err) => {
+                if (isAdminUnauthorizedError(err)) {
+                  setAdminToken(null);
+                  setAdminUsername(null);
+                  setAdminPreviewBypass(false);
+                  showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần rồi bấm Lưu nhé.');
+                  return;
+                }
                 showToast(
                   err instanceof Error
                     ? err.message

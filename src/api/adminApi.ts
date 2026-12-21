@@ -23,6 +23,27 @@ function authHeaders(token: string | null): Record<string, string> {
   return headers;
 }
 
+export class AdminApiError extends Error {
+  status: number;
+  storageMode?: BrandLibraryStorageMode;
+
+  constructor(message: string, status: number, storageMode?: BrandLibraryStorageMode) {
+    super(message);
+    this.name = 'AdminApiError';
+    this.status = status;
+    this.storageMode = storageMode;
+  }
+}
+
+export function isAdminUnauthorizedError(err: unknown): boolean {
+  if (err instanceof AdminApiError) return err.status === 401;
+  if (err && typeof err === 'object' && 'status' in err && (err as { status?: unknown }).status === 401) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : '';
+  return msg.includes('hết hạn hoặc không hợp lệ');
+}
+
 async function parseJsonSafe(res: Response): Promise<Record<string, unknown>> {
   try {
     return (await res.json()) as Record<string, unknown>;
@@ -127,7 +148,10 @@ export async function saveShopSettingsViaApi(
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.shopSettings) {
-    throw new Error(String(data.error || 'Không thể lưu cài đặt kết nối lên máy chủ.'));
+    throw new AdminApiError(
+      String(data.error || 'Không thể lưu cài đặt kết nối lên máy chủ.'),
+      res.status
+    );
   }
   return data.shopSettings as Partial<ShopSettings>;
 }
@@ -140,7 +164,10 @@ export async function saveRuleDeckViaApi(token: string, ruleDeck: RulePage[]): P
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.ruleDeck)) {
-    throw new Error(String(data.error || 'Không thể lưu nội dung lưu ý lên máy chủ.'));
+    throw new AdminApiError(
+      String(data.error || 'Không thể lưu nội dung lưu ý lên máy chủ.'),
+      res.status
+    );
   }
   return data.ruleDeck as RulePage[];
 }
@@ -156,7 +183,7 @@ export async function saveScheduleViaApi(
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.schedule) {
-    throw new Error(String(data.error || 'Không thể lưu lịch mở web.'));
+    throw new AdminApiError(String(data.error || 'Không thể lưu lịch mở web.'), res.status);
   }
   return data.schedule as StoreSchedule;
 }
@@ -198,7 +225,10 @@ export async function fetchBrandLibraryViaApi(
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.brands)) {
-    throw new Error(String(data.error || 'Không thể tải thư viện hãng từ Google Drive.'));
+    throw new AdminApiError(
+      String(data.error || 'Không thể tải thư viện hãng từ Google Drive.'),
+      res.status
+    );
   }
   return {
     brands: data.brands as SavedBrandCatalog[],
@@ -224,13 +254,11 @@ export async function saveBrandViaApi(
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.brands)) {
-    const err = new Error(
-      String(data.error || 'Không thể lưu hãng lên Google Drive của hutiuxaobo@gmail.com.')
-    ) as Error & { storageMode?: BrandLibraryStorageMode };
-    if (data.storageMode) {
-      err.storageMode = parseBrandLibraryMode(data.storageMode);
-    }
-    throw err;
+    throw new AdminApiError(
+      String(data.error || 'Không thể lưu hãng lên Google Drive của hutiuxaobo@gmail.com.'),
+      res.status,
+      data.storageMode ? parseBrandLibraryMode(data.storageMode) : undefined
+    );
   }
   return {
     brands: data.brands as SavedBrandCatalog[],
@@ -263,7 +291,10 @@ export async function publishActiveCatalogViaApi(
   });
   const data = await parseJsonSafe(res);
   if (!res.ok || !data.activeCatalog || !Array.isArray(data.brands)) {
-    throw new Error(String(data.error || 'Không thể mở bán hãng này lúc này.'));
+    throw new AdminApiError(
+      String(data.error || 'Không thể mở bán hãng này lúc này.'),
+      res.status
+    );
   }
   return {
     activeCatalog: data.activeCatalog as SavedBrandCatalog,
@@ -289,13 +320,11 @@ export async function deleteBrandViaApi(
   );
   const data = await parseJsonSafe(res);
   if (!res.ok || !Array.isArray(data.brands)) {
-    const err = new Error(
-      String(data.error || 'Không thể xóa hãng khỏi Google Drive của hutiuxaobo@gmail.com.')
-    ) as Error & { storageMode?: BrandLibraryStorageMode };
-    if (data.storageMode) {
-      err.storageMode = parseBrandLibraryMode(data.storageMode);
-    }
-    throw err;
+    throw new AdminApiError(
+      String(data.error || 'Không thể xóa hãng khỏi Google Drive của hutiuxaobo@gmail.com.'),
+      res.status,
+      data.storageMode ? parseBrandLibraryMode(data.storageMode) : undefined
+    );
   }
   return {
     brands: data.brands as SavedBrandCatalog[],
