@@ -1,27 +1,46 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_CHI_YU_YUAN_NIE_CATALOG, BURI_RULE_DECK, DEFAULT_SHOP_SETTINGS } from '../data/catalog';
 import {
+  AI_CHI_YU_YUAN_NIE_CATALOG,
+  BUILT_IN_BRAND_LIBRARY,
+  BURI_RULE_DECK,
+  DEFAULT_SHOP_SETTINGS,
+  DODO_CATALOG,
+  DO_BOP_CUA_BAN_Q_CATALOG,
+  STOREFRONT_BRAND_PAGES,
+  TOYCLUB_0707_CATALOG,
+} from '../data/catalog';
+import {
+  buildStorefrontBrandPages,
   buildVietQrEmvPayload,
   buildVietQrUrl,
   calculateCartSummary,
   calculateCloseAtFromDuration,
   canNavigateToRulePage,
   canUnlockAgreement,
+  collectAllStorefrontProducts,
   countCoreRulesRead,
   createOrderCode,
+  evaluateBrandAvailability,
   evaluatePaymentGate,
   evaluateStoreSchedule,
   filterAndSortProducts,
+  filterVisibleStorefrontBrandPages,
   formatCountdownVi,
   formatOrderRowsForSheet,
+  formatProductWeightLabel,
   getAllRulePartIds,
   groupRuleParts,
+  hasActiveBrandTimers,
   isRulePageFullyRead,
   mergeBrandLibrary,
+  normalizeBrandControls,
   paginateItems,
   parseCatalogImport,
   resolveTrackedProductImage,
+  resolveVisibleBatchLabel,
   slugifyBrandId,
   validateCustomerInfo,
 } from './orderLogic';
@@ -374,5 +393,157 @@ test('groupRuleParts and isRulePageFullyRead require ticking every part on each 
     true
   );
 });
+
+test('3 new brand catalogs (0707TOYCLUB, Do bop cua ban Q, DODO) ship all 111 products with verified local JPEG assets', () => {
+  assert.equal(TOYCLUB_0707_CATALOG.length, 6);
+  assert.equal(DO_BOP_CUA_BAN_Q_CATALOG.length, 14);
+  assert.equal(DODO_CATALOG.length, 91);
+  assert.equal(STOREFRONT_BRAND_PAGES.length, 4);
+  assert.equal(BUILT_IN_BRAND_LIBRARY.length, 4);
+
+  const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
+  assert.equal(allProducts.length, 6 + 14 + 91 + 58);
+
+  // Spot-check verbatim PDF prices, weights, and variant labels
+  const t02 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T02');
+  assert.equal(t02?.name, 'Thỏ siêu mini');
+  assert.equal(t02?.price, 36000);
+  assert.equal(formatProductWeightLabel(t02!), 'Dưới 10g');
+
+  const t01 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T01');
+  assert.equal(formatProductWeightLabel(t01!), '');
+
+  const q01 = DO_BOP_CUA_BAN_Q_CATALOG.find((p) => p.id === 'Q01');
+  assert.equal(q01?.packagingNote, 'Mùa đông sắc màu');
+  assert.equal(q01?.price, 114000);
+  assert.equal(formatProductWeightLabel(q01!), '');
+
+  const d01 = DODO_CATALOG.find((p) => p.id === 'D01');
+  const d91 = DODO_CATALOG.find((p) => p.id === 'D91');
+  assert.equal(d01?.name, 'Mèo Dodo mái ngố');
+  assert.equal(d01?.price, 115000);
+  assert.equal(formatProductWeightLabel(d01!), '180g ±10g');
+  assert.equal(d91?.name, 'Khăn giấy bỏ túi trắng');
+  assert.equal(d91?.price, 151000);
+
+  // Verify every single extracted image asset exists in public/assets/products/
+  for (const product of [...TOYCLUB_0707_CATALOG, ...DO_BOP_CUA_BAN_Q_CATALOG, ...DODO_CATALOG]) {
+    assert.ok(product.imageUrl?.startsWith('./assets/products/'), `Missing imageUrl for ${product.id}`);
+    const diskPath = path.resolve('public', product.imageUrl!.replace(/^\.\//, ''));
+    assert.equal(fs.existsSync(diskPath), true, `Missing product image on disk: ${diskPath}`);
+  }
+});
+
+test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly across all 4 brand pages', () => {
+  const pages = buildStorefrontBrandPages(
+    STOREFRONT_BRAND_PAGES,
+    'brand_an_khoai_mon',
+    AI_CHI_YU_YUAN_NIE_CATALOG,
+    'Ăn Khoai Môn',
+    'Ăn Khoai Môn'
+  );
+  assert.equal(pages.length, 4);
+
+  const allProducts = collectAllStorefrontProducts(pages);
+  const summary = calculateCartSummary(allProducts, { T01: 1, Q05: 2, D01: 1 }, 25000);
+  assert.equal(summary.totalQty, 4);
+  assert.equal(summary.subtotalVnd, 170000 + 100000 * 2 + 115000);
+  assert.equal(summary.totalWeightGram, 180); // T01 (0g) + Q05 (0g) + D01 (180g)
+
+  const rows = formatOrderRowsForSheet({
+    orderCode: 'BT2112-ABCD',
+    customer: { name: 'Lan', contact: '0901234567', note: '' },
+    summary,
+  });
+  assert.equal(rows.length, 3);
+  assert.equal(rows[1][1], 'Q05 - Soda dâu (Bản phủ trong)');
+  assert.ok(String(rows[2][2]).includes('DODO'));
+
+  // Tracked image lookup resolves T/Q/D codes directly
+  assert.equal(
+    resolveTrackedProductImage('T01 - Mèo hồng', '0707TOYCLUB', allProducts, BUILT_IN_BRAND_LIBRARY),
+    './assets/products/t01.jpg'
+  );
+  assert.equal(
+    resolveTrackedProductImage('Q05 - Soda dâu (Bản phủ trong)', 'Đồ bóp của bạn Q', allProducts, BUILT_IN_BRAND_LIBRARY),
+    './assets/products/q05.jpg'
+  );
+  assert.equal(
+    resolveTrackedProductImage('D91 - Khăn giấy bỏ túi trắng', 'DODO', allProducts, BUILT_IN_BRAND_LIBRARY),
+    './assets/products/d91.jpg'
+  );
+});
+
+test('brandControls hide An Khoai Mon by default, keep 3 new brands visible, and update visible batch label', () => {
+  const normalized = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
+  assert.equal(normalized.brand_an_khoai_mon?.enabled, false);
+  assert.equal(normalized.brand_0707toyclub?.enabled, true);
+  assert.equal(normalized.brand_do_bop_cua_ban_q?.enabled, true);
+  assert.equal(normalized.brand_dodo?.enabled, true);
+
+  const visiblePages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, normalized);
+  assert.deepEqual(
+    visiblePages.map((p) => p.brandId),
+    ['brand_0707toyclub', 'brand_do_bop_cua_ban_q', 'brand_dodo']
+  );
+
+  // Batch label replaces hidden "Ăn Khoai Môn" with the currently visible brands
+  assert.equal(
+    resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, normalized),
+    '0707TOYCLUB · Đồ bóp của bạn Q · DODO'
+  );
+
+  // Turning An Khoai Mon back ON immediately restores it as the 4th brand page
+  const restoredControls = {
+    ...normalized,
+    brand_an_khoai_mon: { enabled: true },
+  };
+  const restoredPages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, restoredControls);
+  assert.equal(restoredPages.length, 4);
+  assert.equal(
+    resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, restoredControls),
+    'Ăn Khoai Môn'
+  );
+});
+
+test('evaluateBrandAvailability accurately handles hidden, always open, scheduled upcoming, timed open, and expired brands', () => {
+  const now = 1766000000000;
+  const inOneHour = now + 3_600_000;
+  const inThreeHours = now + 3 * 3_600_000;
+  const oneHourAgo = now - 3_600_000;
+
+  const hidden = evaluateBrandAvailability({ enabled: false, openAtMs: oneHourAgo, closeAtMs: inThreeHours }, now);
+  assert.equal(hidden.visible, false);
+  assert.equal(hidden.isOpen, false);
+  assert.equal(hidden.reason, 'hidden');
+
+  const alwaysOpen = evaluateBrandAvailability({ enabled: true }, now);
+  assert.equal(alwaysOpen.visible, true);
+  assert.equal(alwaysOpen.isOpen, true);
+  assert.equal(alwaysOpen.reason, 'open_always');
+
+  const upcoming = evaluateBrandAvailability({ enabled: true, openAtMs: inOneHour, closeAtMs: inThreeHours }, now);
+  assert.equal(upcoming.visible, true);
+  assert.equal(upcoming.isOpen, false);
+  assert.equal(upcoming.reason, 'scheduled_upcoming');
+  assert.equal(upcoming.remainingMs, 3_600_000);
+
+  const timedOpen = evaluateBrandAvailability({ enabled: true, openAtMs: oneHourAgo, closeAtMs: inOneHour }, now);
+  assert.equal(timedOpen.visible, true);
+  assert.equal(timedOpen.isOpen, true);
+  assert.equal(timedOpen.reason, 'timed_open');
+  assert.equal(timedOpen.remainingMs, 3_600_000);
+
+  const expired = evaluateBrandAvailability({ enabled: true, closeAtMs: now }, now);
+  assert.equal(expired.visible, true);
+  assert.equal(expired.isOpen, false);
+  assert.equal(expired.reason, 'expired');
+  assert.equal(expired.remainingMs, 0);
+
+  assert.equal(hasActiveBrandTimers({ brand_dodo: { enabled: true } }), false);
+  assert.equal(hasActiveBrandTimers({ brand_dodo: { enabled: true, closeAtMs: inOneHour } }), true);
+  assert.equal(hasActiveBrandTimers({ brand_dodo: { enabled: false, closeAtMs: inOneHour } }), false);
+});
+
 
 

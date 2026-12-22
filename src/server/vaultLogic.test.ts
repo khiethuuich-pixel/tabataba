@@ -1059,6 +1059,76 @@ test('GET /api/admin/gas-script enforces admin auth and returns vaultKeyLine mat
   }
 });
 
+test('PUT /api/admin/settings validates per-brand brandControls open/close window and syncs to GET /api/store/state', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-brand-controls-'));
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+
+  const app = createApiApp({ rootDir: tmpDir });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    const claimRes = await fetch(`${baseUrl}/api/admin/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'brandadmin', password: 'BrandPassword123!' }),
+    });
+    assert.equal(claimRes.status, 201);
+    const { token } = (await claimRes.json()) as { token: string };
+
+    const openAtMs = Date.now() + 3_600_000;
+    const closeAtMs = openAtMs + 7_200_000;
+
+    // 1. Reject closeAtMs <= openAtMs
+    const invalidRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        brandControls: {
+          brand_0707toyclub: { enabled: true, openAtMs: closeAtMs, closeAtMs: openAtMs },
+        },
+      }),
+    });
+    assert.equal(invalidRes.status, 400);
+
+    // 2. Save valid brandControls and verify public GET /api/store/state reflects them
+    const validRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        brandControls: {
+          brand_an_khoai_mon: { enabled: false },
+          brand_0707toyclub: { enabled: true, openAtMs, closeAtMs },
+          brand_dodo: { enabled: true, closeAtMs },
+        },
+      }),
+    });
+    assert.equal(validRes.status, 200);
+
+    const stateRes = await fetch(`${baseUrl}/api/store/state`);
+    assert.equal(stateRes.status, 200);
+    const state = (await stateRes.json()) as {
+      shopSettings: {
+        brandControls?: Record<string, { enabled: boolean; openAtMs?: number; closeAtMs?: number }>;
+      } | null;
+    };
+    assert.equal(state.shopSettings?.brandControls?.brand_an_khoai_mon?.enabled, false);
+    assert.equal(state.shopSettings?.brandControls?.brand_0707toyclub?.enabled, true);
+    assert.equal(state.shopSettings?.brandControls?.brand_0707toyclub?.openAtMs, openAtMs);
+    assert.equal(state.shopSettings?.brandControls?.brand_0707toyclub?.closeAtMs, closeAtMs);
+    assert.equal(state.shopSettings?.brandControls?.brand_dodo?.closeAtMs, closeAtMs);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 
 
 

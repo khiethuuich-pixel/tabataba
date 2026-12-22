@@ -1,5 +1,7 @@
 import { GROUP_META_MAP, VIETNAM_BANKS } from '../data/catalog';
 import type {
+  BrandAvailabilityConfig,
+  BrandAvailabilityStatus,
   CartLineItem,
   CartSummary,
   CustomerInfo,
@@ -11,6 +13,7 @@ import type {
   SavedBrandCatalog,
   ShopSettings,
   SortOption,
+  StorefrontBrandPage,
   StoreSchedule,
   StoreScheduleStatus,
   SubmittedOrder,
@@ -100,6 +103,188 @@ export function formatWeight(grams: number): string {
     return `${safe}g (${(safe / 1000).toFixed(2)} kg)`;
   }
   return `${safe}g`;
+}
+
+export function formatProductWeightLabel(product: Pick<ProductItem, 'weight' | 'weightLabel'>): string {
+  if (product.weightLabel && product.weightLabel.trim()) {
+    return product.weightLabel.trim();
+  }
+  const safe = Number.isFinite(product.weight) ? Math.max(0, Math.round(product.weight)) : 0;
+  return safe > 0 ? `${safe}g` : '';
+}
+
+export function buildStorefrontBrandPages(
+  builtInPages: StorefrontBrandPage[],
+  activeBrandId: string,
+  activeProducts: ProductItem[],
+  activeBrandName: string,
+  activeSheetTab: string
+): StorefrontBrandPage[] {
+  const pages = [...builtInPages];
+  if (activeProducts.length === 0) return pages;
+
+  const builtInIds = new Set(builtInPages.map((p) => p.brandId));
+  if (!builtInIds.has(activeBrandId)) {
+    pages.unshift({
+      brandId: activeBrandId || slugifyBrandId(activeBrandName || 'Đợt hiện tại'),
+      brandName: activeBrandName || 'Đợt hiện tại',
+      sheetTab: activeSheetTab || activeBrandName || 'Đợt hiện tại',
+      subtitle: 'Danh mục hãng đang mở bán.',
+      products: activeProducts,
+    });
+  }
+  return pages;
+}
+
+export function normalizeBrandControls(
+  saved?: Record<string, BrandAvailabilityConfig> | null,
+  defaults?: Record<string, BrandAvailabilityConfig> | null
+): Record<string, BrandAvailabilityConfig> {
+  const merged: Record<string, BrandAvailabilityConfig> = {};
+  const applySource = (src?: Record<string, BrandAvailabilityConfig> | null) => {
+    if (!src || typeof src !== 'object') return;
+    for (const [brandId, raw] of Object.entries(src)) {
+      if (!brandId || !raw || typeof raw !== 'object') continue;
+      const openAtMs =
+        Number.isFinite(Number(raw.openAtMs)) && Number(raw.openAtMs) > 0
+          ? Math.round(Number(raw.openAtMs))
+          : 0;
+      const closeAtMs =
+        Number.isFinite(Number(raw.closeAtMs)) && Number(raw.closeAtMs) > 0
+          ? Math.round(Number(raw.closeAtMs))
+          : 0;
+      merged[brandId] = {
+        enabled: raw.enabled !== false,
+        ...(openAtMs > 0 ? { openAtMs } : {}),
+        ...(closeAtMs > 0 ? { closeAtMs } : {}),
+      };
+    }
+  };
+  applySource(defaults);
+  applySource(saved);
+  return merged;
+}
+
+export function evaluateBrandAvailability(
+  config: BrandAvailabilityConfig | undefined,
+  nowMs: number = Date.now()
+): BrandAvailabilityStatus {
+  const enabled = config ? config.enabled !== false : true;
+  const openAtMs =
+    config && Number.isFinite(Number(config.openAtMs)) && Number(config.openAtMs) > 0
+      ? Math.round(Number(config.openAtMs))
+      : 0;
+  const closeAtMs =
+    config && Number.isFinite(Number(config.closeAtMs)) && Number(config.closeAtMs) > 0
+      ? Math.round(Number(config.closeAtMs))
+      : 0;
+
+  if (!enabled) {
+    return {
+      visible: false,
+      isOpen: false,
+      reason: 'hidden',
+      remainingMs: 0,
+      openAtMs,
+      closeAtMs,
+    };
+  }
+
+  if (openAtMs > 0 && nowMs < openAtMs) {
+    return {
+      visible: true,
+      isOpen: false,
+      reason: 'scheduled_upcoming',
+      remainingMs: openAtMs - nowMs,
+      openAtMs,
+      closeAtMs,
+    };
+  }
+
+  if (closeAtMs > 0 && nowMs >= closeAtMs) {
+    return {
+      visible: true,
+      isOpen: false,
+      reason: 'expired',
+      remainingMs: 0,
+      openAtMs,
+      closeAtMs,
+    };
+  }
+
+  if (closeAtMs > 0 && nowMs < closeAtMs) {
+    return {
+      visible: true,
+      isOpen: true,
+      reason: 'timed_open',
+      remainingMs: closeAtMs - nowMs,
+      openAtMs,
+      closeAtMs,
+    };
+  }
+
+  return {
+    visible: true,
+    isOpen: true,
+    reason: 'open_always',
+    remainingMs: 0,
+    openAtMs,
+    closeAtMs,
+  };
+}
+
+export function hasActiveBrandTimers(
+  brandControls?: Record<string, BrandAvailabilityConfig> | null
+): boolean {
+  if (!brandControls) return false;
+  return Object.values(brandControls).some(
+    (cfg) =>
+      cfg &&
+      cfg.enabled !== false &&
+      ((Number(cfg.openAtMs) || 0) > 0 || (Number(cfg.closeAtMs) || 0) > 0)
+  );
+}
+
+export function filterVisibleStorefrontBrandPages(
+  allPages: StorefrontBrandPage[],
+  brandControls?: Record<string, BrandAvailabilityConfig> | null
+): StorefrontBrandPage[] {
+  if (!brandControls) return allPages;
+  return allPages.filter((page) => {
+    const cfg = brandControls[page.brandId];
+    return cfg ? cfg.enabled !== false : true;
+  });
+}
+
+export function resolveVisibleBatchLabel(
+  settingsBatchLabel: string,
+  allPages: StorefrontBrandPage[],
+  brandControls?: Record<string, BrandAvailabilityConfig> | null
+): string {
+  const trimmed = String(settingsBatchLabel || '').trim();
+  const visiblePages = filterVisibleStorefrontBrandPages(allPages, brandControls);
+  if (visiblePages.length === 0) return trimmed || 'Buri Tabadi';
+
+  const matchedPage = allPages.find(
+    (p) => p.brandName.trim().toLowerCase() === trimmed.toLowerCase()
+  );
+  if (matchedPage && brandControls?.[matchedPage.brandId]?.enabled === false) {
+    return visiblePages.map((p) => p.brandName).join(' · ');
+  }
+  return trimmed || visiblePages.map((p) => p.brandName).join(' · ');
+}
+
+export function collectAllStorefrontProducts(pages: StorefrontBrandPage[]): ProductItem[] {
+  const seen = new Set<string>();
+  const all: ProductItem[] = [];
+  for (const page of pages) {
+    for (const product of page.products) {
+      if (seen.has(product.id)) continue;
+      seen.add(product.id);
+      all.push(product);
+    }
+  }
+  return all;
 }
 
 const ORDER_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 unambiguous chars (no 0/O/1/I/L)
@@ -300,7 +485,8 @@ export function filterAndSortProducts(
     if (options.onlySelected && !(options.cart[item.id] > 0)) return false;
     if (q) {
       const texture = getProductTexture(item).toLowerCase();
-      const haystack = `${item.code} ${item.name} ${item.group} ${texture} ${item.weight}g`.toLowerCase();
+      const weightText = formatProductWeightLabel(item).toLowerCase();
+      const haystack = `${item.code} ${item.name} ${item.brandName || ''} ${item.group} ${item.packagingNote || ''} ${texture} ${weightText}`.toLowerCase();
       if (!haystack.includes(q)) return false;
     }
     return true;
@@ -569,21 +755,38 @@ export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGat
 export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' | 'customer' | 'summary'>): (string | number | boolean)[][] {
   const customerLabel = `${order.customer.name.trim()} (${order.customer.contact.trim()}) [${order.orderCode}]`;
 
-  return order.summary.items.map((line, idx) => [
-    idx === 0 ? customerLabel : '',
-    `${line.product.code} - ${line.product.name}`,
-    `${line.product.group} · ${getProductTexture(line.product)}`,
-    line.qty,
-    line.product.price.toLocaleString('vi-VN'),
-    idx === 0 ? order.summary.subtotalVnd.toLocaleString('vi-VN') : '', // F: Tổng tiền/khách
-    true, // G: Đã CK — always true because strict gate enforces 100% payment first
-    false, // H: Đã đặt hàng
-    false, // I: Hãng đã chuyển phát
-    false, // J: Đã về kho
-    idx === 0 ? order.summary.totalQty : '', // K: Tổng số món/khách
-    false, // L: Đã huỷ
-    false, // M: Đã hoàn tiền
-  ]);
+  return order.summary.items.map((line, idx) => {
+    const product = line.product;
+    const variantSuffix =
+      product.brandName && product.packagingNote ? ` (${product.packagingNote})` : '';
+    const textureText = getProductTexture(product);
+    const noteParts: string[] = [];
+    if (product.brandName && product.brandName !== product.group) {
+      noteParts.push(product.brandName);
+    }
+    if (product.group) {
+      noteParts.push(product.group);
+    }
+    if (textureText && textureText !== product.group) {
+      noteParts.push(textureText);
+    }
+
+    return [
+      idx === 0 ? customerLabel : '',
+      `${product.code} - ${product.name}${variantSuffix}`,
+      noteParts.join(' · '),
+      line.qty,
+      product.price.toLocaleString('vi-VN'),
+      idx === 0 ? order.summary.subtotalVnd.toLocaleString('vi-VN') : '', // F: Tổng tiền/khách
+      true, // G: Đã CK — always true because strict gate enforces 100% payment first
+      false, // H: Đã đặt hàng
+      false, // I: Hãng đã chuyển phát
+      false, // J: Đã về kho
+      idx === 0 ? order.summary.totalQty : '', // K: Tổng số món/khách
+      false, // L: Đã huỷ
+      false, // M: Đã hoàn tiền
+    ];
+  });
 }
 
 export function slugifyBrandId(brandName: string): string {
@@ -709,6 +912,15 @@ function normalizeMatchKey(text: string): string {
     .trim();
 }
 
+function extractPrefixedProductCode(text: string): string | null {
+  const normalized = normalizeMatchKey(text);
+  const match = normalized.match(/\b([tqd])\s*0*(\d{1,3})\b/);
+  if (!match) return null;
+  const num = Number(match[2]);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return `${match[1]}${String(num).padStart(2, '0')}`;
+}
+
 function extractProductCodeNumber(text: string): number | null {
   const normalized = normalizeMatchKey(text);
   const match = normalized.match(/\b(?:mau|m)\s*0*(\d{1,3})\b/);
@@ -751,11 +963,23 @@ export function resolveTrackedProductImage(
   if (pool.length === 0) return '';
 
   const normRowName = normalizeMatchKey(rawName);
-  const strippedRowName = normRowName.replace(/^(?:mau|m)\s*0*\d{1,3}\s*/, '').trim();
+  const strippedRowName = normRowName.replace(/^(?:mau|m|t|q|d)\s*0*\d{1,3}\s*/, '').trim();
   const normTexture = normalizeMatchKey(rawTexture);
+  const prefixedCode = extractPrefixedProductCode(rawName);
   const rowCodeNum = extractProductCodeNumber(rawName);
 
-  // 1. Code match (e.g. "MẪU 04 - Bánh gạo nhỏ" -> code number 4 -> M04)
+  // 1a. Exact prefixed code match (e.g. "T01 - Mèo hồng", "Q05 - Soda dâu", "D23 - Mochi sữa")
+  if (prefixedCode) {
+    const exactMatch = pool.find((p) => {
+      const pCode = extractPrefixedProductCode(p.code) ?? extractPrefixedProductCode(p.id);
+      return pCode === prefixedCode;
+    });
+    if (exactMatch?.imageUrl) {
+      return exactMatch.imageUrl;
+    }
+  }
+
+  // 1b. Numeric MẪU code match (e.g. "MẪU 04 - Bánh gạo nhỏ" -> code number 4 -> M04)
   if (rowCodeNum !== null) {
     const codeMatches = pool.filter((p) => {
       const pCodeNum = extractProductCodeNumber(p.code) ?? extractProductCodeNumber(p.id);

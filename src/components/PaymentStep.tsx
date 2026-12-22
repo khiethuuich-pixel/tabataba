@@ -26,6 +26,7 @@ import {
   buildVietQrEmvPayload,
   evaluatePaymentGate,
   formatOrderRowsForSheet,
+  formatProductWeightLabel,
   formatVnd,
   formatWeight,
 } from '../utils/orderLogic';
@@ -521,24 +522,32 @@ export function PaymentStep({
           {/* Itemized Receipt */}
           <div>
             <h2 className="text-sm font-bold text-[#3B2118] mb-3">
-              Chi tiết đơn hàng ({submittedOrder.summary.totalQty} món · {formatWeight(submittedOrder.summary.totalWeightGram)})
+              Chi tiết đơn hàng ({submittedOrder.summary.totalQty} món
+              {submittedOrder.summary.totalWeightGram > 0
+                ? ` · ${formatWeight(submittedOrder.summary.totalWeightGram)}`
+                : ''})
             </h2>
             <div className="divide-y divide-[#FCE6EE] border-t border-b border-dashed border-[#F5CBD8]">
-              {submittedOrder.summary.items.map((line) => (
-                <div key={line.product.id} className="py-3 flex items-center justify-between gap-3 text-sm">
-                  <div className="min-w-0">
-                    <p className="font-bold text-[#3B2118] truncate">
-                      {line.product.code} — {line.product.name}
-                    </p>
-                    <p className="text-xs text-[#7A554A]">
-                      {line.product.group} · {line.product.weight}g × {line.qty}
-                    </p>
+              {submittedOrder.summary.items.map((line) => {
+                const weightLabel = formatProductWeightLabel(line.product);
+                return (
+                  <div key={line.product.id} className="py-3 flex items-center justify-between gap-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[#3B2118] truncate">
+                        {line.product.code} — {line.product.name}
+                        {line.product.packagingNote ? ` (${line.product.packagingNote})` : ''}
+                      </p>
+                      <p className="text-xs text-[#7A554A]">
+                        {line.product.brandName || line.product.group}
+                        {weightLabel ? ` · ${weightLabel}` : ''} × {line.qty}
+                      </p>
+                    </div>
+                    <span className="font-mono tabular-nums font-bold text-[#3B2118] shrink-0">
+                      {formatVnd(line.lineTotal)}
+                    </span>
                   </div>
-                  <span className="font-mono tabular-nums font-bold text-[#3B2118] shrink-0">
-                    {formatVnd(line.lineTotal)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div className="pt-4 flex items-center justify-between text-sm">
               <span className="text-[#5C3B31] font-semibold">Tổng tiền order (chưa gồm phí cân & ship)</span>
@@ -664,9 +673,12 @@ export function PaymentStep({
                 <div key={line.product.id} className="py-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-mono text-[#825B50]">
-                      {line.product.code} · {line.product.group}
+                      {line.product.code} · {line.product.brandName || line.product.group}
                     </p>
-                    <p className="text-sm font-bold text-[#3B2118]">{line.product.name}</p>
+                    <p className="text-sm font-bold text-[#3B2118]">
+                      {line.product.name}
+                      {line.product.packagingNote ? ` (${line.product.packagingNote})` : ''}
+                    </p>
                     <p className="text-xs text-[#7A554A] tabular-nums">
                       {formatVnd(line.product.price)} × {line.qty}
                     </p>

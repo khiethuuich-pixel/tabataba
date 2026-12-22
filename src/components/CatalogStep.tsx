@@ -3,16 +3,30 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Clock,
+  Info,
+  Lock,
   Minus,
   Plus,
+  Search,
   ShoppingBag,
   Trash2,
   X,
 } from 'lucide-react';
 import { GROUP_META_MAP } from '../data/catalog';
-import type { CartSummary, ProductItem, SortOption } from '../types/order';
+import type {
+  BrandAvailabilityConfig,
+  CartSummary,
+  ProductItem,
+  SortOption,
+  StorefrontBrandPage,
+} from '../types/order';
 import {
+  evaluateBrandAvailability,
   filterAndSortProducts,
+  formatCloseTimeVi,
+  formatCountdownVi,
+  formatProductWeightLabel,
   formatVnd,
   getProductGroups,
   getProductTexture,
@@ -24,6 +38,12 @@ interface CatalogStepProps {
   weightFeePerKg: number;
   pageSize: number;
   products: ProductItem[];
+  brandPages?: StorefrontBrandPage[];
+  brandControls?: Record<string, BrandAvailabilityConfig>;
+  nowMs?: number;
+  activeBrandPageId?: string;
+  allProducts?: ProductItem[];
+  onSelectBrandPage?: (brandId: string) => void;
   cart: Record<string, number>;
   cartSummary: CartSummary;
   onUpdateQty: (productId: string, nextQty: number) => void;
@@ -34,9 +54,15 @@ interface CatalogStepProps {
 
 export function CatalogStep({
   batchLabel,
-  weightFeePerKg,
+  weightFeePerKg: _weightFeePerKg,
   pageSize,
   products,
+  brandPages,
+  brandControls,
+  nowMs = Date.now(),
+  activeBrandPageId,
+  allProducts,
+  onSelectBrandPage,
   cart,
   cartSummary,
   onUpdateQty,
@@ -45,6 +71,7 @@ export function CatalogStep({
   onBackToRules,
 }: CatalogStepProps) {
   const [selectedGroup, setSelectedGroup] = useState<string>('Tất cả');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [onlySelected, setOnlySelected] = useState(false);
   const [page, setPage] = useState(1);
@@ -52,23 +79,100 @@ export function CatalogStep({
   const [previewProduct, setPreviewProduct] = useState<ProductItem | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  const groups = getProductGroups(products);
+  const hasExplicitBrandPages = Array.isArray(brandPages);
+  const resolvedBrandPages: StorefrontBrandPage[] = hasExplicitBrandPages
+    ? brandPages
+    : [
+        {
+          brandId: 'default',
+          brandName: batchLabel,
+          sheetTab: batchLabel,
+          subtitle: '',
+          products,
+        },
+      ];
+
+  if (resolvedBrandPages.length === 0) {
+    return (
+      <main className="w-full max-w-3xl mx-auto px-3 sm:px-6 py-12 text-center">
+        <div className="bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-8 sm:p-10 space-y-3">
+          <p className="font-display text-2xl font-bold text-[#9E1F4E]">
+            Hiện chưa có hãng nào đang mở bán
+          </p>
+          <p className="text-sm text-[#7A554A] leading-relaxed">
+            Buri Tabadi đang cập nhật danh mục các hãng mở đợt mới. Các cục dàng quay lại sau ít phút nha!
+          </p>
+          <button
+            type="button"
+            onClick={onBackToRules}
+            className="mt-2 inline-flex items-center justify-center px-5 py-2.5 text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] border border-[#F5C5D4] hover:bg-[#FFE0EA] rounded-2xl transition-colors cursor-pointer"
+          >
+            Xem lại lưu ý đặt mua
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const activeBrandIndex = Math.max(
+    0,
+    resolvedBrandPages.findIndex((bp) => bp.brandId === activeBrandPageId)
+  );
+  const activeBrandPage = resolvedBrandPages[activeBrandIndex] || resolvedBrandPages[0];
+  const activeBrandStatus = evaluateBrandAvailability(
+    brandControls?.[activeBrandPage.brandId],
+    nowMs
+  );
+  const currentProducts = activeBrandPage.products;
+  const combinedProducts = allProducts && allProducts.length > 0 ? allProducts : currentProducts;
+
+  const productBrandIdMap = new Map<string, string>();
+  for (const bp of resolvedBrandPages) {
+    for (const p of bp.products) {
+      productBrandIdMap.set(p.id, bp.brandId);
+    }
+  }
+  const getProductBrandStatus = (productId: string) => {
+    const bid = productBrandIdMap.get(productId) || activeBrandPage.brandId;
+    return evaluateBrandAvailability(brandControls?.[bid], nowMs);
+  };
+
+  const groups = getProductGroups(currentProducts);
+  const hasMultipleGroups = groups.length > 1;
+  const hasMultipleBrands = resolvedBrandPages.length > 1;
 
   const groupCounts = groups.reduce<Record<string, number>>((acc, g) => {
-    acc[g] = products.filter((p) => p.group === g && p.inStock !== false).length;
+    acc[g] = currentProducts.filter((p) => p.group === g && p.inStock !== false).length;
     return acc;
   }, {});
 
-  const filteredProducts = filterAndSortProducts(products, {
-    group: selectedGroup,
-    search: '',
+  // Count how many units in cart belong to each brand page
+  const brandCartCounts = resolvedBrandPages.reduce<Record<string, number>>((acc, bp) => {
+    acc[bp.brandId] = bp.products.reduce((sum, p) => sum + (cart[p.id] || 0), 0);
+    return acc;
+  }, {});
+
+  // When "Đã chọn" filter is active, show all selected products across every brand page so customers can review seamlessly
+  const filterSource = onlySelected ? combinedProducts : currentProducts;
+  const effectiveGroup = onlySelected || !hasMultipleGroups ? 'Tất cả' : selectedGroup;
+
+  const filteredProducts = filterAndSortProducts(filterSource, {
+    group: effectiveGroup,
+    search: searchQuery,
     sortBy,
     onlySelected,
     cart,
   });
 
-  const pagination = paginateItems(filteredProducts, page, pageSize);
-  const activeGroupMeta = selectedGroup !== 'Tất cả' ? GROUP_META_MAP[selectedGroup] : undefined;
+  // For small-to-medium brands (like Đồ bóp của bạn Q with 14 items), avoid splitting just 2 leftover items onto a second sub-page
+  const effectivePageSize =
+    currentProducts.length <= 16 && !onlySelected && !searchQuery.trim()
+      ? Math.max(pageSize, currentProducts.length)
+      : pageSize;
+
+  const pagination = paginateItems(filteredProducts, page, effectivePageSize);
+  const activeGroupMeta =
+    !onlySelected && effectiveGroup !== 'Tất cả' ? GROUP_META_MAP[effectiveGroup] : undefined;
 
   const scrollToPageTop = () => {
     window.requestAnimationFrame(() => {
@@ -77,8 +181,18 @@ export function CatalogStep({
     });
   };
 
+  const handleSwitchBrandPage = (brandId: string) => {
+    onSelectBrandPage?.(brandId);
+    setSelectedGroup('Tất cả');
+    setSearchQuery('');
+    setOnlySelected(false);
+    setPage(1);
+    scrollToPageTop();
+  };
+
   const handleGroupChange = (group: string) => {
     setSelectedGroup(group);
+    setOnlySelected(false);
     setPage(1);
     scrollToPageTop();
   };
@@ -92,24 +206,153 @@ export function CatalogStep({
     setFailedImages((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   };
 
+  const hasAnyWeightInCurrentBrand = currentProducts.some((p) => p.weight > 0);
+
   return (
     <main className="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-5 sm:pt-7 pb-24">
-      {/* Compact Header & Policy Reminder */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-dashed border-[#F5CBD8]">
+      {/* Clean Underlined Brand Tab Bar — Click Any Brand Tab to View Its Catalog Independently */}
+      {hasMultipleBrands && (
+        <nav
+          aria-label="Chọn hãng sản phẩm"
+          data-testid="brand-page-switcher"
+          className="mb-5 border-b-2 border-[#F8CFD9]"
+        >
+          <div
+            role="tablist"
+            aria-label="Danh sách hãng sản phẩm"
+            className="flex items-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar snap-x -mb-[2px]"
+          >
+            {resolvedBrandPages.map((bp) => {
+              const isActive = bp.brandId === activeBrandPage.brandId;
+              const selectedCount = brandCartCounts[bp.brandId] || 0;
+              const bpStatus = evaluateBrandAvailability(brandControls?.[bp.brandId], nowMs);
+              return (
+                <button
+                  key={bp.brandId}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  data-testid={`brand-tab-${bp.brandId}`}
+                  onClick={() => handleSwitchBrandPage(bp.brandId)}
+                  className={`relative min-h-[46px] py-2.5 px-1 inline-flex items-center gap-1.5 text-[13px] sm:text-[15px] font-bold transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D43F6B] ${
+                    isActive
+                      ? 'text-[#D43F6B]'
+                      : 'text-[#6A483E] hover:text-[#3B2118]'
+                  }`}
+                >
+                  <span>{bp.brandName}</span>
+                  {selectedCount > 0 && (
+                    <span className="font-mono tabular-nums text-xs sm:text-[13px] text-[#D43F6B]">
+                      ({selectedCount})
+                    </span>
+                  )}
+                  {bpStatus.reason === 'scheduled_upcoming' && (
+                    <span className="text-[11px] font-semibold text-[#9A5B13]">· Sắp mở</span>
+                  )}
+                  {bpStatus.reason === 'expired' && (
+                    <span className="text-[11px] font-semibold text-[#B42318]">· Đã đóng</span>
+                  )}
+                  {bpStatus.reason === 'timed_open' && (
+                    <span className="font-mono tabular-nums text-[11px] font-semibold text-[#D43F6B]">
+                      · {formatCountdownVi(bpStatus.remainingMs)}
+                    </span>
+                  )}
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-full bg-[#F47A9A]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Per-Brand Schedule Callout (Upcoming / Timed Countdown / Expired) */}
+      {!onlySelected && activeBrandStatus.reason === 'timed_open' && (
+        <div
+          data-testid="brand-countdown-banner"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#FFEFF4] border border-[#F5CBD8] text-xs sm:text-sm font-bold text-[#3B2118] tabular-nums"
+        >
+          <span className="inline-flex items-center gap-1.5 text-[#D43F6B]">
+            <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              {activeBrandPage.brandName} tự đóng sau:{' '}
+              <strong className="font-mono">{formatCountdownVi(activeBrandStatus.remainingMs)}</strong>
+            </span>
+          </span>
+          <span className="text-xs font-semibold text-[#7A554A]">
+            Đóng lúc {formatCloseTimeVi(activeBrandStatus.closeAtMs)}
+          </span>
+        </div>
+      )}
+
+      {!onlySelected && activeBrandStatus.reason === 'scheduled_upcoming' && (
+        <div
+          data-testid="brand-upcoming-banner"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#FFF9E6] border border-[#F2DC9B] text-xs sm:text-sm font-bold text-[#7A4B11] tabular-nums"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Clock className="w-4 h-4 shrink-0 text-[#B57B22]" aria-hidden="true" />
+            <span>
+              Hãng {activeBrandPage.brandName} sẽ mở nhận order sau{' '}
+              <strong className="font-mono">{formatCountdownVi(activeBrandStatus.remainingMs)}</strong> (lúc{' '}
+              {formatCloseTimeVi(activeBrandStatus.openAtMs)})
+            </span>
+          </span>
+          <span className="text-xs font-semibold opacity-90">Bạn có thể xem trước các mẫu bên dưới</span>
+        </div>
+      )}
+
+      {!onlySelected && activeBrandStatus.reason === 'expired' && (
+        <div
+          data-testid="brand-expired-banner"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#FEF2F2] border border-[#F5C6C6] text-xs sm:text-sm font-bold text-[#991B1B]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>
+              Hãng {activeBrandPage.brandName} đã đóng nhận order lúc{' '}
+              {formatCloseTimeVi(activeBrandStatus.closeAtMs)}.
+            </span>
+          </span>
+          <span className="text-xs font-semibold opacity-90">Chọn hãng khác đang mở để đặt hàng nha</span>
+        </div>
+      )}
+
+      {/* Compact Brand Header & Policy Reminder */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-dashed border-[#F5CBD8]">
         <div>
           <p className="text-xs sm:text-sm font-semibold text-[#825B50] flex items-center flex-wrap gap-2">
-            <span className="text-[#D43F6B] font-bold">Đợt order hiện tại</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{products.length} mẫu</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{groups.length} nhóm chất</span>
+            <span className="tabular-nums text-[#D43F6B] font-bold">{currentProducts.length} mẫu</span>
+            {hasMultipleGroups && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{groups.length} nhóm chất</span>
+              </>
+            )}
           </p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#9E1F4E]">
-            {batchLabel}
+          <h1
+            data-testid="active-brand-heading"
+            className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#9E1F4E]"
+          >
+            {onlySelected ? 'Các mẫu bạn đã chọn' : activeBrandPage.brandName}
           </h1>
-          <p className="mt-1 text-xs sm:text-sm text-[#7A554A]">
-            Giá order chưa gồm phí cân ({formatVnd(weightFeePerKg)}/kg) và phí ship · Bấm vào ảnh mẫu để xem phóng to chi tiết.
-          </p>
+          {onlySelected ? (
+            <p className="mt-1.5 text-xs sm:text-sm text-[#7A554A] leading-relaxed">
+              Đang hiển thị tất cả mẫu bạn đã chọn ({cartSummary.totalQty} món).
+            </p>
+          ) : (
+            <div
+              data-testid="brand-price-notice"
+              className="mt-2.5 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#FFF3F7] border border-[#F5CBD8] text-xs sm:text-[13px] font-semibold text-[#8C2B4B]"
+            >
+              <Info className="w-3.5 h-3.5 text-[#D43F6B] shrink-0" aria-hidden="true" />
+              <span>Giá order chưa gồm phí cân và phí ship.</span>
+            </div>
+          )}
         </div>
 
         <button
@@ -121,47 +364,49 @@ export function CatalogStep({
         </button>
       </div>
 
-      {/* Group Filter Bar + Sort Toolbar */}
-      <div className="mt-6 space-y-4">
-        <div
-          role="tablist"
-          aria-label="Phân nhóm sản phẩm"
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x scroll-px-3 pb-1 -mx-3 px-3 sm:mx-0 sm:px-0"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedGroup === 'Tất cả'}
-            onClick={() => handleGroupChange('Tất cả')}
-            className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-              selectedGroup === 'Tất cả'
-                ? 'bg-[#3B2118] text-white border-[#3B2118]'
-                : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA] hover:text-[#3B2118]'
-            }`}
+      {/* Group Filter Bar + Search & Sort Toolbar */}
+      <div className="mt-5 space-y-4">
+        {hasMultipleGroups && !onlySelected && (
+          <div
+            role="tablist"
+            aria-label="Phân nhóm sản phẩm"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x scroll-px-3 pb-1 -mx-3 px-3 sm:mx-0 sm:px-0"
           >
-            Tất cả ({products.length})
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedGroup === 'Tất cả'}
+              onClick={() => handleGroupChange('Tất cả')}
+              className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                selectedGroup === 'Tất cả'
+                  ? 'bg-[#3B2118] text-white border-[#3B2118]'
+                  : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA] hover:text-[#3B2118]'
+              }`}
+            >
+              Tất cả ({currentProducts.length})
+            </button>
 
-          {groups.map((group) => {
-            const active = selectedGroup === group;
-            return (
-              <button
-                key={group}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => handleGroupChange(group)}
-                className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
-                  active
-                    ? 'bg-[#3B2118] text-white border-[#3B2118]'
-                    : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA] hover:text-[#3B2118]'
-                }`}
-              >
-                {group} ({groupCounts[group] || 0})
-              </button>
-            );
-          })}
-        </div>
+            {groups.map((group) => {
+              const active = selectedGroup === group;
+              return (
+                <button
+                  key={group}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleGroupChange(group)}
+                  className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                    active
+                      ? 'bg-[#3B2118] text-white border-[#3B2118]'
+                      : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA] hover:text-[#3B2118]'
+                  }`}
+                >
+                  {group} ({groupCounts[group] || 0})
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Active Group Texture Description */}
         {activeGroupMeta && (
@@ -178,13 +423,33 @@ export function CatalogStep({
           </div>
         )}
 
-        {/* Sort & Selected Filter */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-          <p className="text-xs sm:text-sm font-semibold text-[#7A554A] tabular-nums">
-            Hiển thị <strong className="text-[#3B2118]">{filteredProducts.length}</strong> mẫu sản phẩm
-          </p>
+        {/* Search, Sort & Selected Filter */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <div className="relative flex-1 max-w-sm">
+              <Search
+                className="w-4 h-4 text-[#946C62] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder={`Tìm mã hoặc tên mẫu trong ${activeBrandPage.brandName}...`}
+                aria-label="Tìm kiếm mẫu sản phẩm"
+                className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-base sm:text-sm bg-white border-2 border-[#F5CBD8] rounded-2xl text-[#3B2118] placeholder:text-[#A37B70] focus:outline-none focus:border-[#F47A9A]"
+              />
+            </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
+            <p className="hidden lg:block text-xs sm:text-sm font-semibold text-[#7A554A] tabular-nums shrink-0">
+              Hiển thị <strong className="text-[#3B2118]">{filteredProducts.length}</strong> mẫu
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 w-full md:w-auto">
             <select
               aria-label="Sắp xếp sản phẩm"
               value={sortBy}
@@ -194,11 +459,15 @@ export function CatalogStep({
               }}
               className="min-h-[44px] flex-1 min-w-0 sm:flex-none px-3 sm:px-3.5 py-2 text-base sm:text-sm font-semibold bg-white border-2 border-[#F5CBD8] rounded-2xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A] cursor-pointer"
             >
-              <option value="default">Thứ tự hãng (01–58)</option>
+              <option value="default">Thứ tự hãng</option>
               <option value="price_asc">Giá: Thấp đến cao</option>
               <option value="price_desc">Giá: Cao đến thấp</option>
-              <option value="weight_desc">Trọng lượng: Nặng nhất</option>
-              <option value="weight_asc">Trọng lượng: Nhẹ nhất</option>
+              {hasAnyWeightInCurrentBrand && (
+                <>
+                  <option value="weight_desc">Trọng lượng: Nặng nhất</option>
+                  <option value="weight_asc">Trọng lượng: Nhẹ nhất</option>
+                </>
+              )}
             </select>
 
             <button
@@ -223,14 +492,15 @@ export function CatalogStep({
       {/* Product Grid */}
       {pagination.pageItems.length === 0 ? (
         <div className="mt-10 bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-10 text-center">
-          <p className="font-display text-xl font-bold text-[#3B2118]">Chưa có mẫu nào được hiển thị</p>
+          <p className="font-display text-xl font-bold text-[#3B2118]">Chưa có mẫu nào khớp bộ lọc</p>
           <p className="mt-1.5 text-sm text-[#7A554A]">
-            Thử tắt lọc “Đã chọn” hoặc chuyển về tab “Tất cả” để xem đủ {products.length} mẫu nha.
+            Thử xóa từ khóa tìm kiếm, tắt lọc “Đã chọn” hoặc chuyển về tab “Tất cả” để xem đủ {currentProducts.length} mẫu của {activeBrandPage.brandName} nha.
           </p>
           <button
             type="button"
             onClick={() => {
               setSelectedGroup('Tất cả');
+              setSearchQuery('');
               setOnlySelected(false);
               setPage(1);
             }}
@@ -251,6 +521,14 @@ export function CatalogStep({
             const imgKey = `${item.id}:${imgSrc}`;
             const showFallback = !imgSrc || failedImages[imgKey];
             const textureText = getProductTexture(item);
+            const weightDisplay = formatProductWeightLabel(item);
+            const showGroupLine =
+              onlySelected ||
+              item.group !== activeBrandPage.brandName ||
+              Boolean(item.packagingNote);
+
+            const itemBrandStatus = getProductBrandStatus(item.id);
+            const itemCanOrder = itemBrandStatus.isOpen;
 
             return (
               <article
@@ -262,7 +540,7 @@ export function CatalogStep({
                     : 'border-[#F5D3DE] shadow-[0_3px_0_#FCE6EE] hover:border-[#F49EB6]'
                 }`}
               >
-                {/* Clean Square Real Product Photo Frame (matches official catalog 207x204 photos) */}
+                {/* Clean Square Real Product Photo Frame */}
                 <button
                   type="button"
                   onClick={() => setPreviewProduct(item)}
@@ -273,7 +551,7 @@ export function CatalogStep({
                   {!showFallback ? (
                     <img
                       src={imgSrc}
-                      alt={`${item.code} - ${item.name} (${item.group})`}
+                      alt={`${item.code} - ${item.name} (${item.brandName || item.group})`}
                       loading="lazy"
                       referrerPolicy="no-referrer"
                       onError={() => handleMarkImageFailed(imgKey)}
@@ -285,7 +563,7 @@ export function CatalogStep({
                       <span className="mt-1 font-display text-sm sm:text-base font-bold text-[#3B2118]">
                         {item.name}
                       </span>
-                      <span className="mt-1 text-xs text-[#7A554A]">{item.group}</span>
+                      <span className="mt-1 text-xs text-[#7A554A]">{item.brandName || item.group}</span>
                     </div>
                   )}
                 </button>
@@ -294,28 +572,50 @@ export function CatalogStep({
                 <div className="flex flex-col flex-1 p-2.5 sm:p-4">
                   <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-[#825B50]">
                     <span className="font-mono font-bold text-[#D43F6B] shrink-0">{item.code}</span>
-                    <span className="font-mono tabular-nums font-semibold text-[#5C3B31] shrink-0">
-                      {item.weight}g
-                    </span>
+                    {weightDisplay ? (
+                      <span className="font-mono tabular-nums font-semibold text-[#5C3B31] shrink-0">
+                        {weightDisplay}
+                      </span>
+                    ) : null}
                   </div>
 
                   <h2 className="mt-1 text-[13px] sm:text-[15px] font-bold text-[#3B2118] leading-snug line-clamp-2">
                     {item.name}
                   </h2>
 
-                  <p className="mt-1 text-[11px] sm:text-xs font-semibold text-[#8A5A67] leading-snug">
-                    {item.group}
-                    {item.packagingNote ? (
-                      <>
-                        <span aria-hidden="true" className="mx-1 text-[#E2B5C3]">·</span>
+                  {showGroupLine && (
+                    <p className="mt-1 text-[11px] sm:text-xs font-semibold text-[#8A5A67] leading-snug">
+                      {onlySelected && item.brandName ? (
+                        <>
+                          <span>{item.brandName}</span>
+                          {item.packagingNote ? (
+                            <>
+                              <span aria-hidden="true" className="mx-1 text-[#E2B5C3]">·</span>
+                              <span className="text-[#C8285A] font-bold">{item.packagingNote}</span>
+                            </>
+                          ) : null}
+                        </>
+                      ) : item.group !== activeBrandPage.brandName ? (
+                        <>
+                          <span>{item.group}</span>
+                          {item.packagingNote ? (
+                            <>
+                              <span aria-hidden="true" className="mx-1 text-[#E2B5C3]">·</span>
+                              <span className="text-[#C8285A] font-bold">{item.packagingNote}</span>
+                            </>
+                          ) : null}
+                        </>
+                      ) : (
                         <span className="text-[#C8285A] font-bold">{item.packagingNote}</span>
-                      </>
-                    ) : null}
-                  </p>
+                      )}
+                    </p>
+                  )}
 
-                  <p className="mt-1 text-[11px] sm:text-xs text-[#7A554A] line-clamp-2 leading-relaxed">
-                    Chất: {textureText}
-                  </p>
+                  {textureText && textureText !== item.group && (
+                    <p className="mt-1 text-[11px] sm:text-xs text-[#7A554A] line-clamp-3 leading-relaxed">
+                      {textureText}
+                    </p>
+                  )}
 
                   {/* Price & Selection Controls */}
                   <div className="mt-auto pt-2.5 sm:pt-3 border-t border-dashed border-[#F7D7E2] flex flex-col sm:flex-row sm:items-end justify-between gap-2">
@@ -331,12 +631,24 @@ export function CatalogStep({
                     {qty === 0 ? (
                       <button
                         type="button"
+                        disabled={!itemCanOrder}
                         onClick={() => onUpdateQty(item.id, 1)}
                         aria-label={`Chọn ${item.code} ${item.name}`}
-                        className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-[#D43F6B] bg-[#FFEFF4] border border-[#F5C5D4] hover:bg-[#D43F6B] hover:text-white hover:border-[#D43F6B] active:scale-[0.98] rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                        className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-[#D43F6B] bg-[#FFEFF4] border border-[#F5C5D4] hover:bg-[#D43F6B] hover:text-white hover:border-[#D43F6B] active:scale-[0.98] disabled:bg-[#F5EDF0] disabled:text-[#9C7D85] disabled:border-[#E8D5DC] disabled:cursor-not-allowed rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Chọn</span>
+                        {itemCanOrder ? (
+                          <>
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Chọn</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {itemBrandStatus.reason === 'scheduled_upcoming' ? 'Sắp mở' : 'Đã đóng'}
+                            </span>
+                          </>
+                        )}
                       </button>
                     ) : (
                       <div className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-between sm:justify-center gap-1 bg-[#FFEFF4] border border-[#F49EB6] rounded-xl p-0.5">
@@ -356,9 +668,10 @@ export function CatalogStep({
                         </span>
                         <button
                           type="button"
+                          disabled={!itemCanOrder}
                           onClick={() => onUpdateQty(item.id, qty + 1)}
                           aria-label={`Tăng số lượng ${item.code} ${item.name}`}
-                          className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 transition-all cursor-pointer"
+                          className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed transition-all cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -372,7 +685,7 @@ export function CatalogStep({
         </div>
       )}
 
-      {/* Dynamic Pagination Bar — Only appears when current group exceeds pageSize */}
+      {/* Dynamic Sub-Pagination Bar — Only appears when current brand/group exceeds effectivePageSize */}
       {pagination.needsPagination && (
         <nav
           aria-label="Phân trang danh mục"
@@ -466,6 +779,13 @@ export function CatalogStep({
       {/* Product Image Lightbox (Bottom Sheet on Mobile, Centered Card on Desktop) */}
       {previewProduct && (() => {
         const previewQty = cart[previewProduct.id] || 0;
+        const previewBrandStatus = getProductBrandStatus(previewProduct.id);
+        const previewCanOrder = previewBrandStatus.isOpen;
+        const previewWeight = formatProductWeightLabel(previewProduct);
+        const previewMetaParts = [
+          previewWeight,
+          previewProduct.brandName || previewProduct.group,
+        ].filter(Boolean);
         return (
           <div
             className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#3B2118]/55 backdrop-blur-[2px]"
@@ -506,7 +826,7 @@ export function CatalogStep({
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-mono font-bold text-[#D43F6B]">{previewProduct.code}</span>
                   <span className="font-mono tabular-nums font-bold text-[#5C3B31]">
-                    {previewProduct.weight}g · {previewProduct.group}
+                    {previewMetaParts.join(' · ')}
                   </span>
                 </div>
                 <h3 className="font-display text-xl font-bold text-[#3B2118] leading-snug">
@@ -514,11 +834,12 @@ export function CatalogStep({
                 </h3>
                 {previewProduct.packagingNote && (
                   <p className="text-xs font-bold text-[#C8285A]">
-                    Bao bì: {previewProduct.packagingNote}
+                    {previewProduct.brandName ? 'Phân loại / Lưu ý: ' : 'Bao bì: '}
+                    {previewProduct.packagingNote}
                   </p>
                 )}
                 <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                  <strong>Chất:</strong> {getProductTexture(previewProduct)}
+                  <strong>Mô tả / Chất:</strong> {getProductTexture(previewProduct)}
                 </p>
 
                 <div className="pt-3 border-t border-dashed border-[#F5CBD8] flex items-center justify-between gap-3">
@@ -544,9 +865,10 @@ export function CatalogStep({
                       </span>
                       <button
                         type="button"
+                        disabled={!previewCanOrder}
                         onClick={() => onUpdateQty(previewProduct.id, previewQty + 1)}
                         aria-label={`Tăng số lượng ${previewProduct.code}`}
-                        className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
+                        className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-[#D43F6B] hover:bg-white active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                       >
                         <Plus className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -554,14 +876,26 @@ export function CatalogStep({
                   ) : (
                     <button
                       type="button"
+                      disabled={!previewCanOrder}
                       onClick={() => {
                         onUpdateQty(previewProduct.id, 1);
                         setPreviewProduct(null);
                       }}
-                      className="min-h-[48px] inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:scale-[0.98] rounded-2xl transition-all cursor-pointer"
+                      className="min-h-[48px] inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:scale-[0.98] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer"
                     >
-                      <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>Thêm vào giỏ</span>
+                      {previewCanOrder ? (
+                        <>
+                          <Plus className="w-4 h-4" aria-hidden="true" />
+                          <span>Thêm vào giỏ</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4" aria-hidden="true" />
+                          <span>
+                            {previewBrandStatus.reason === 'scheduled_upcoming' ? 'Chưa đến giờ mở' : 'Hãng đã đóng'}
+                          </span>
+                        </>
+                      )}
                     </button>
                   )}
                 </div>
@@ -612,54 +946,63 @@ export function CatalogStep({
                   Chưa có mẫu nào được chọn.
                 </div>
               ) : (
-                cartSummary.items.map((line) => (
-                  <div key={line.product.id} className="py-3.5 sm:py-4 flex items-center justify-between gap-2.5 sm:gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      {line.product.imageUrl && (
-                        <img
-                          src={line.product.imageUrl}
-                          alt={line.product.name}
-                          referrerPolicy="no-referrer"
-                          className="w-12 h-12 rounded-xl object-cover border border-[#F5D3DE] shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-mono text-[#825B50] truncate">
-                          {line.product.code} · {line.product.weight}g · {line.product.group}
-                        </p>
-                        <p className="text-sm font-bold text-[#3B2118] truncate">
-                          {line.product.name}
-                          {line.product.packagingNote ? ` (${line.product.packagingNote})` : ''}
-                        </p>
-                        <p className="text-xs font-mono tabular-nums font-semibold text-[#D43F6B] mt-0.5">
-                          {formatVnd(line.product.price)} × {line.qty} = {formatVnd(line.lineTotal)}
-                        </p>
+                cartSummary.items.map((line) => {
+                  const weightDisplay = formatProductWeightLabel(line.product);
+                  const metaLine = [
+                    line.product.code,
+                    weightDisplay,
+                    line.product.brandName || line.product.group,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <div key={line.product.id} className="py-3.5 sm:py-4 flex items-center justify-between gap-2.5 sm:gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {line.product.imageUrl && (
+                          <img
+                            src={line.product.imageUrl}
+                            alt={line.product.name}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-xl object-cover border border-[#F5D3DE] shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-mono text-[#825B50] truncate">{metaLine}</p>
+                          <p className="text-sm font-bold text-[#3B2118] truncate">
+                            {line.product.name}
+                            {line.product.packagingNote ? ` (${line.product.packagingNote})` : ''}
+                          </p>
+                          <p className="text-xs font-mono tabular-nums font-semibold text-[#D43F6B] mt-0.5">
+                            {formatVnd(line.product.price)} × {line.qty} = {formatVnd(line.lineTotal)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="inline-flex items-center gap-0.5 bg-[#FFEFF4] border border-[#F5C5D4] rounded-xl p-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQty(line.product.id, line.qty - 1)}
+                          aria-label={`Giảm ${line.product.code}`}
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <span className="min-w-6 text-center font-mono tabular-nums text-xs font-bold text-[#3B2118]">
+                          {line.qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQty(line.product.id, line.qty + 1)}
+                          aria-label={`Tăng ${line.product.code}`}
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
                       </div>
                     </div>
-
-                    <div className="inline-flex items-center gap-0.5 bg-[#FFEFF4] border border-[#F5C5D4] rounded-xl p-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(line.product.id, line.qty - 1)}
-                        aria-label={`Giảm ${line.product.code}`}
-                        className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                      <span className="min-w-6 text-center font-mono tabular-nums text-xs font-bold text-[#3B2118]">
-                        {line.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(line.product.id, line.qty + 1)}
-                        aria-label={`Tăng ${line.product.code}`}
-                        className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 

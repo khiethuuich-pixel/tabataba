@@ -1,4 +1,24 @@
-import type { GroupMeta, ProductItem, RulePage, SavedBrandCatalog, ShopSettings } from '../types/order';
+import type {
+  GroupMeta,
+  ProductItem,
+  RulePage,
+  SavedBrandCatalog,
+  ShopSettings,
+  StorefrontBrandPage,
+} from '../types/order';
+import {
+  DODO_CATALOG,
+  DO_BOP_CUA_BAN_Q_CATALOG,
+  NEW_BRAND_STOREFRONT_PAGES,
+  TOYCLUB_0707_CATALOG,
+} from './newBrandCatalogs';
+
+export {
+  DODO_CATALOG,
+  DO_BOP_CUA_BAN_Q_CATALOG,
+  NEW_BRAND_STOREFRONT_PAGES,
+  TOYCLUB_0707_CATALOG,
+};
 
 export const BURI_LOGO_IMAGE = './assets/aistudio/image_52522cca.png';
 export const BURI_PAYMENT_QR_IMAGE = './assets/aistudio/image_558462bd.png';
@@ -51,6 +71,12 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   pageSize: 12,
   weightFeePerKg: 25000,
   paymentMode: 'strict_manual',
+  brandControls: {
+    brand_0707toyclub: { enabled: true },
+    brand_do_bop_cua_ban_q: { enabled: true },
+    brand_dodo: { enabled: true },
+    brand_an_khoai_mon: { enabled: false },
+  },
 };
 
 export const GROUP_META_MAP: Record<string, GroupMeta> = {
@@ -88,6 +114,34 @@ export const GROUP_META_MAP: Record<string, GroupMeta> = {
     textureDescription: 'Kem khô · Hồi chậm',
     imageSrc: './assets/products/m49.jpg',
     surfaceTint: '#FFF3F6',
+  },
+  '3 chất (Kem · Bùn · Nougat)': {
+    name: '3 chất (Kem · Bùn · Nougat)',
+    order: 10,
+    textureDescription: 'Có đủ 3 lựa chọn chất: Kem mềm (3500–6500) · Bùn dính (5500–8500) · Nougat (7000–10000)',
+    imageSrc: './assets/products/d05.jpg',
+    surfaceTint: '#FFF4F7',
+  },
+  'Kem mềm · Bùn dính': {
+    name: 'Kem mềm · Bùn dính',
+    order: 11,
+    textureDescription: 'Lựa chọn 2 chất: Kem mềm (3500–6500) · Bùn dính (5000–8500)',
+    imageSrc: './assets/products/d01.jpg',
+    surfaceTint: '#FFF6F0',
+  },
+  'Bùn dính': {
+    name: 'Bùn dính',
+    order: 12,
+    textureDescription: 'Chất Bùn dính (lực tay 5500–8500)',
+    imageSrc: './assets/products/d15.jpg',
+    surfaceTint: '#FFF8F2',
+  },
+  'Chất khác': {
+    name: 'Chất khác',
+    order: 13,
+    textureDescription: 'Kem mềm · Nougat, chỉ Kem mềm hoặc chất theo mô tả clip hãng',
+    imageSrc: './assets/products/d23.jpg',
+    surfaceTint: '#F6F7FF',
   },
 };
 
@@ -161,7 +215,45 @@ export const AI_CHI_YU_YUAN_NIE_CATALOG: ProductItem[] = [
   { id: 'M58', code: 'MẪU 58', name: 'Bánh quy chocolate Butter', group: 'Sữa đậm', weight: 200, price: 142000, imageUrl: './assets/products/m58.jpg', inStock: true },
 ];
 
+export const STOREFRONT_BRAND_PAGES: StorefrontBrandPage[] = [
+  ...NEW_BRAND_STOREFRONT_PAGES,
+  {
+    brandId: 'brand_an_khoai_mon',
+    brandName: 'Ăn Khoai Môn',
+    sheetTab: 'Ăn Khoai Môn',
+    subtitle: '58 mẫu chia 5 nhóm chất · Kem nếp sữa, Bùn kem dưỡng siêu mềm, Kem khô hồi chậm.',
+    products: AI_CHI_YU_YUAN_NIE_CATALOG,
+  },
+];
+
 export const BUILT_IN_BRAND_LIBRARY: SavedBrandCatalog[] = [
+  {
+    brandId: 'brand_0707toyclub',
+    brandName: '0707TOYCLUB',
+    sheetTab: '0707TOYCLUB',
+    itemCount: TOYCLUB_0707_CATALOG.length,
+    products: TOYCLUB_0707_CATALOG,
+    updatedAtMs: 1766275200000,
+    isBuiltIn: true,
+  },
+  {
+    brandId: 'brand_do_bop_cua_ban_q',
+    brandName: 'Đồ bóp của bạn Q',
+    sheetTab: 'Đồ bóp của bạn Q',
+    itemCount: DO_BOP_CUA_BAN_Q_CATALOG.length,
+    products: DO_BOP_CUA_BAN_Q_CATALOG,
+    updatedAtMs: 1766188800000,
+    isBuiltIn: true,
+  },
+  {
+    brandId: 'brand_dodo',
+    brandName: 'DODO',
+    sheetTab: 'DODO',
+    itemCount: DODO_CATALOG.length,
+    products: DODO_CATALOG,
+    updatedAtMs: 1766188700000,
+    isBuiltIn: true,
+  },
   {
     brandId: 'brand_an_khoai_mon',
     brandName: 'Ăn Khoai Môn',

@@ -38,14 +38,17 @@ import {
   VIETNAM_BANKS,
 } from '../data/catalog';
 import type {
+  BrandAvailabilityConfig,
   ProductItem,
   RulePage,
   SavedBrandCatalog,
   ShopSettings,
+  StorefrontBrandPage,
   StoreSchedule,
   StoreScheduleStatus,
   SubmittedOrder,
 } from '../types/order';
+import { BrandSchedulePanel } from './BrandSchedulePanel';
 import { GoogleSheetArchivePanel } from './GoogleSheetArchivePanel';
 import { buildGoogleSheetEditUrl, extractGoogleSheetId } from '../utils/googleSheetUrl';
 import {
@@ -73,6 +76,9 @@ interface SettingsModalProps {
   adminDisplayLabel: string;
   savingSchedule: boolean;
   brandLibrary: SavedBrandCatalog[];
+  allBrandPages: StorefrontBrandPage[];
+  brandControls: Record<string, BrandAvailabilityConfig>;
+  nowMs: number;
   activeBrandId: string;
   savingLibrary: boolean;
   brandLibrarySync: {
@@ -82,6 +88,7 @@ interface SettingsModalProps {
     cloudMessage: string;
     loading: boolean;
   };
+  onUpdateBrandControl: (brandId: string, next: BrandAvailabilityConfig) => void;
   onRefreshBrandLibrary: () => Promise<void>;
   onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
   onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
@@ -135,9 +142,13 @@ export function SettingsModal({
   adminDisplayLabel,
   savingSchedule,
   brandLibrary,
+  allBrandPages,
+  brandControls,
+  nowMs,
   activeBrandId,
   savingLibrary,
   brandLibrarySync,
+  onUpdateBrandControl,
   onRefreshBrandLibrary,
   onSaveCurrentBrandToLibrary,
   onActivateBrandFromLibrary,
@@ -900,6 +911,14 @@ export function SettingsModal({
               ) : (
                 /* Verified Admin Schedule Controls */
                 <div className="space-y-5">
+                  {/* 0. Per-Brand On/Off Toggles & Individual Open/Close Timers */}
+                  <BrandSchedulePanel
+                    brandPages={allBrandPages}
+                    brandControls={brandControls}
+                    nowMs={nowMs}
+                    onUpdateBrandControl={onUpdateBrandControl}
+                  />
+
                   {/* 1. Quick Duration Presets + Custom Days/Hours/Minutes */}
                   <div className="rounded-2xl border-2 border-[#F5CBD8] bg-[#FFFBFD] p-4 sm:p-5 space-y-4">
                     <div>
@@ -1478,6 +1497,13 @@ export function SettingsModal({
 
           {isAdmin && activeTab === 'catalog' && (
             <div className="space-y-6">
+              <BrandSchedulePanel
+                brandPages={allBrandPages}
+                brandControls={brandControls}
+                nowMs={nowMs}
+                onUpdateBrandControl={onUpdateBrandControl}
+              />
+
               {/* Saved Brand Catalog Library — Stored strictly in hutiuxaobo@gmail.com Google Drive */}
               <div className="p-4 sm:p-5 rounded-2xl bg-[#FFF8FA] border-2 border-[#F5CBD8] space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">

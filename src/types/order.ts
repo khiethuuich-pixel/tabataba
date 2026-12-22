@@ -69,6 +69,21 @@ export interface StoreScheduleStatus {
   remainingMs: number;
 }
 
+export interface BrandAvailabilityConfig {
+  enabled: boolean;
+  openAtMs?: number;
+  closeAtMs?: number;
+}
+
+export interface BrandAvailabilityStatus {
+  visible: boolean;
+  isOpen: boolean;
+  reason: 'hidden' | 'open_always' | 'scheduled_upcoming' | 'timed_open' | 'expired';
+  remainingMs: number;
+  openAtMs: number;
+  closeAtMs: number;
+}
+
 export interface SavedBrandCatalog {
   brandId: string;
   brandName: string;
@@ -80,14 +95,25 @@ export interface SavedBrandCatalog {
   driveFileUrl?: string;
 }
 
+export interface StorefrontBrandPage {
+  brandId: string;
+  brandName: string;
+  sheetTab: string;
+  subtitle: string;
+  catalogDate?: string;
+  products: ProductItem[];
+}
+
 export interface ProductItem {
   id: string;
   code: string;
   name: string;
+  brandName?: string;
   group: string;
-  weight: number; // grams
+  weight: number; // grams (0 when not specified by brand)
+  weightLabel?: string; // e.g. "Dưới 10g", "215g ±10g"
   price: number; // VND
-  packagingNote?: string;
+  packagingNote?: string; // packaging or variant label
   textureNote?: string;
   imageUrl?: string;
   inStock?: boolean;
@@ -139,6 +165,7 @@ export interface ShopSettings {
   pageSize: number;
   weightFeePerKg: number;
   paymentMode: PaymentGateMode;
+  brandControls?: Record<string, BrandAvailabilityConfig>;
 }
 
 export interface CartLineItem {

@@ -35,6 +35,7 @@ import {
   DEFAULT_SHOP_SETTINGS,
   LEGACY_RETIRED_GAS_URLS,
   LEGACY_RETIRED_SHEET_IDS,
+  STOREFRONT_BRAND_PAGES,
 } from './data/catalog';
 import {
   publishActiveCatalogFirestore,
@@ -47,6 +48,7 @@ import {
   verifyAdminUser,
 } from './firebase';
 import type {
+  BrandAvailabilityConfig,
   CustomerInfo,
   OrderStep,
   ProductItem,
@@ -57,17 +59,24 @@ import type {
   SubmittedOrder,
 } from './types/order';
 import {
+  buildStorefrontBrandPages,
   calculateCartSummary,
   canNavigateToRulePage,
   canUnlockAgreement,
+  collectAllStorefrontProducts,
   createOrderCode,
   DEFAULT_STORE_SCHEDULE,
+  evaluateBrandAvailability,
   evaluateStoreSchedule,
+  filterVisibleStorefrontBrandPages,
   formatCloseTimeVi,
   formatCountdownVi,
   getAllRulePartIds,
+  hasActiveBrandTimers,
   isRulePageFullyRead,
   mergeBrandLibrary,
+  normalizeBrandControls,
+  resolveVisibleBatchLabel,
   slugifyBrandId,
   validateCustomerInfo,
 } from './utils/orderLogic';
@@ -122,6 +131,10 @@ function readInitialState(): PersistedState {
         savedGasUrl && !LEGACY_RETIRED_GAS_URLS.has(savedGasUrl)
           ? savedGasUrl
           : DEFAULT_SHOP_SETTINGS.gasUrl,
+      brandControls: normalizeBrandControls(
+        parsed.settings?.brandControls,
+        DEFAULT_SHOP_SETTINGS.brandControls
+      ),
     };
     return {
       settings: mergedSettings,
@@ -193,6 +206,9 @@ export default function App() {
   // Saved Brand Library (strictly stored in hutiuxaobo@gmail.com Google Drive, never on web)
   const [remoteBrandLibrary, setRemoteBrandLibrary] = useState<SavedBrandCatalog[]>([]);
   const [activeBrandId, setActiveBrandId] = useState<string>('brand_an_khoai_mon');
+  const [selectedBrandPageId, setSelectedBrandPageId] = useState<string>(
+    STOREFRONT_BRAND_PAGES[0]?.brandId || 'brand_0707toyclub'
+  );
   const [savingLibrary, setSavingLibrary] = useState(false);
   const [brandLibrarySync, setBrandLibrarySync] = useState<{
     storageMode: BrandLibraryStorageMode;
@@ -212,6 +228,45 @@ export default function App() {
     () => mergeBrandLibrary(BUILT_IN_BRAND_LIBRARY, remoteBrandLibrary),
     [remoteBrandLibrary]
   );
+
+  const effectiveBrandControls = useMemo(
+    () => normalizeBrandControls(settings.brandControls, DEFAULT_SHOP_SETTINGS.brandControls),
+    [settings.brandControls]
+  );
+
+  const allManagedBrandPages = useMemo(
+    () =>
+      buildStorefrontBrandPages(
+        STOREFRONT_BRAND_PAGES,
+        activeBrandId,
+        products,
+        settings.batchLabel,
+        settings.sheetTab
+      ),
+    [activeBrandId, products, settings.batchLabel, settings.sheetTab]
+  );
+
+  const visibleBrandPages = useMemo(
+    () => filterVisibleStorefrontBrandPages(allManagedBrandPages, effectiveBrandControls),
+    [allManagedBrandPages, effectiveBrandControls]
+  );
+
+  const visibleBatchLabel = useMemo(
+    () => resolveVisibleBatchLabel(settings.batchLabel, allManagedBrandPages, effectiveBrandControls),
+    [settings.batchLabel, allManagedBrandPages, effectiveBrandControls]
+  );
+
+  const allStoreProducts = useMemo(
+    () => collectAllStorefrontProducts(allManagedBrandPages),
+    [allManagedBrandPages]
+  );
+
+  useEffect(() => {
+    if (visibleBrandPages.length === 0) return;
+    if (!visibleBrandPages.some((bp) => bp.brandId === selectedBrandPageId)) {
+      setSelectedBrandPageId(visibleBrandPages[0].brandId);
+    }
+  }, [visibleBrandPages, selectedBrandPageId]);
 
   const scheduleStatus = useMemo(
     () => evaluateStoreSchedule(storeSchedule, nowMs),
@@ -264,7 +319,14 @@ export default function App() {
         if (!active || !state) return;
         if (state.shopSettings) {
           setSettings((prev) => {
-            const next = { ...prev, ...state.shopSettings };
+            const next: ShopSettings = {
+              ...prev,
+              ...state.shopSettings,
+              brandControls: normalizeBrandControls(
+                state.shopSettings?.brandControls ?? prev.brandControls,
+                DEFAULT_SHOP_SETTINGS.brandControls
+              ),
+            };
             return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
           });
         }
@@ -422,8 +484,14 @@ export default function App() {
     };
   }, [isAdmin, adminToken, settings.gasUrl]);
 
+  const anyBrandTimerActive = useMemo(
+    () => hasActiveBrandTimers(effectiveBrandControls),
+    [effectiveBrandControls]
+  );
+
   useEffect(() => {
-    if (storeSchedule.mode !== 'timed' || storeSchedule.closeAtMs <= 0) {
+    const needGlobalClock = storeSchedule.mode === 'timed' && storeSchedule.closeAtMs > 0;
+    if (!needGlobalClock && !anyBrandTimerActive) {
       return;
     }
     setNowMs(Date.now());
@@ -431,11 +499,11 @@ export default function App() {
       setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(intervalId);
-  }, [storeSchedule.mode, storeSchedule.closeAtMs]);
+  }, [storeSchedule.mode, storeSchedule.closeAtMs, anyBrandTimerActive]);
 
   const cartSummary = useMemo(
-    () => calculateCartSummary(products, cart, settings.weightFeePerKg),
-    [products, cart, settings.weightFeePerKg]
+    () => calculateCartSummary(allStoreProducts, cart, settings.weightFeePerKg),
+    [allStoreProducts, cart, settings.weightFeePerKg]
   );
 
   const canAccessStep2 = canUnlockAgreement(readRuleIndices);
@@ -614,6 +682,23 @@ export default function App() {
   };
 
   const handleUpdateQty = (productId: string, nextQty: number) => {
+    const currentQty = cart[productId] || 0;
+    if (nextQty > currentQty) {
+      const ownerBrand = allManagedBrandPages.find((bp) =>
+        bp.products.some((p) => p.id === productId)
+      );
+      if (ownerBrand) {
+        const status = evaluateBrandAvailability(effectiveBrandControls[ownerBrand.brandId], nowMs);
+        if (!status.isOpen) {
+          showToast(
+            status.reason === 'scheduled_upcoming'
+              ? `Hãng ${ownerBrand.brandName} chưa đến giờ mở nhận order.`
+              : `Hãng ${ownerBrand.brandName} hiện đã đóng nhận order.`
+          );
+          return;
+        }
+      }
+    }
     if (submittedOrder) {
       setSubmittedOrder(null);
       setOrderCode(mintFreshOrderCode(submittedOrder.orderCode));
@@ -627,6 +712,60 @@ export default function App() {
       }
       return copy;
     });
+  };
+
+  const handleUpdateBrandControl = (brandId: string, nextConfig: BrandAvailabilityConfig) => {
+    if (!isAdmin) {
+      showToast('Chỉ Admin sau khi đăng nhập mới có thể bật/tắt hoặc hẹn giờ hãng.');
+      return;
+    }
+    const nextBrandControls: Record<string, BrandAvailabilityConfig> = {
+      ...effectiveBrandControls,
+      [brandId]: nextConfig,
+    };
+    const nextSettings: ShopSettings = {
+      ...settings,
+      brandControls: nextBrandControls,
+    };
+    const brandName =
+      allManagedBrandPages.find((bp) => bp.brandId === brandId)?.brandName || brandId;
+    setSettings(nextSettings);
+    setNowMs(Date.now());
+
+    const statusMsg =
+      nextConfig.enabled === false
+        ? `Đã ẩn hãng "${brandName}" khỏi trang Chọn sản phẩm.`
+        : nextConfig.openAtMs || nextConfig.closeAtMs
+          ? `Đã lưu lịch đóng/mở riêng cho hãng "${brandName}"!`
+          : `Đã mở hiển thị hãng "${brandName}" trên trang Chọn sản phẩm!`;
+
+    if (adminToken) {
+      void saveShopSettingsViaApi(adminToken, nextSettings)
+        .then((saved) => {
+          setSettings((prev) => ({
+            ...prev,
+            ...saved,
+            brandControls: normalizeBrandControls(
+              saved.brandControls ?? nextBrandControls,
+              DEFAULT_SHOP_SETTINGS.brandControls
+            ),
+          }));
+          showToast(statusMsg);
+        })
+        .catch((err) => {
+          if (isAdminUnauthorizedError(err)) {
+            handleAdminSessionExpired();
+            return;
+          }
+          showToast(
+            err instanceof Error
+              ? err.message
+              : 'Đã cập nhật cục bộ (chưa đồng bộ được cấu hình hãng lên máy chủ).'
+          );
+        });
+    } else {
+      showToast(statusMsg);
+    }
   };
 
   const handleClearCart = () => {
@@ -660,6 +799,7 @@ export default function App() {
     const label = newBatchLabel?.trim() || settings.batchLabel;
     const nextBrandId = slugifyBrandId(label);
     setActiveBrandId(nextBrandId);
+    setSelectedBrandPageId(nextBrandId);
     if (newBatchLabel) {
       setSettings((prev) => ({ ...prev, batchLabel: label, sheetTab: label }));
     }
@@ -797,6 +937,7 @@ export default function App() {
     setCart({});
     setSubmittedOrder(null);
     setActiveBrandId(brand.brandId);
+    setSelectedBrandPageId(brand.brandId);
     setSettings((prev) => ({
       ...prev,
       batchLabel: brand.brandName,
@@ -1037,7 +1178,7 @@ export default function App() {
             sheetTab={settings.sheetTab}
             sheetId={settings.sheetId}
             gasUrl={settings.gasUrl}
-            products={products}
+            products={allStoreProducts}
             brandLibrary={brandLibrary}
             isStoreClosed={effectiveStoreClosed}
             isAdmin={isAdmin}
@@ -1064,7 +1205,7 @@ export default function App() {
           <>
             {step === 1 && (
               <RulesStep
-                batchLabel={settings.batchLabel}
+                batchLabel={visibleBatchLabel}
                 ruleDeck={ruleDeck}
                 ruleIndex={ruleIndex}
                 readRuleIndices={readRuleIndices}
@@ -1081,7 +1222,7 @@ export default function App() {
 
             {step === 2 && (
               <CustomerInfoStep
-                batchLabel={settings.batchLabel}
+                batchLabel={visibleBatchLabel}
                 customer={customer}
                 onChangeCustomer={setCustomer}
                 onBackToRules={() => {
@@ -1100,10 +1241,16 @@ export default function App() {
 
             {step === 3 && (
               <CatalogStep
-                batchLabel={settings.batchLabel}
+                batchLabel={visibleBatchLabel}
                 weightFeePerKg={settings.weightFeePerKg}
                 pageSize={settings.pageSize}
                 products={products}
+                brandPages={visibleBrandPages}
+                brandControls={effectiveBrandControls}
+                nowMs={nowMs}
+                activeBrandPageId={selectedBrandPageId}
+                allProducts={allStoreProducts}
+                onSelectBrandPage={setSelectedBrandPageId}
                 cart={cart}
                 cartSummary={cartSummary}
                 onUpdateQty={handleUpdateQty}
@@ -1187,9 +1334,13 @@ export default function App() {
         adminDisplayLabel={adminDisplayLabel}
         savingSchedule={savingSchedule}
         brandLibrary={brandLibrary}
+        allBrandPages={allManagedBrandPages}
+        brandControls={effectiveBrandControls}
+        nowMs={nowMs}
         activeBrandId={activeBrandId}
         savingLibrary={savingLibrary}
         brandLibrarySync={brandLibrarySync}
+        onUpdateBrandControl={handleUpdateBrandControl}
         onRefreshBrandLibrary={handleRefreshBrandLibrary}
         onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}
         onActivateBrandFromLibrary={handleActivateBrandFromLibrary}
@@ -1206,19 +1357,27 @@ export default function App() {
             showToast('Chỉ Admin sau khi đăng nhập mới có thể sửa cài đặt.');
             return;
           }
-          setSettings(next);
+          const mergedNext: ShopSettings = {
+            ...next,
+            brandControls: effectiveBrandControls,
+          };
+          setSettings(mergedNext);
           if (adminToken) {
-            void saveShopSettingsViaApi(adminToken, next)
+            void saveShopSettingsViaApi(adminToken, mergedNext)
               .then((saved) => {
-                setSettings((prev) => ({ ...prev, ...saved }));
+                setSettings((prev) => ({
+                  ...prev,
+                  ...saved,
+                  brandControls: normalizeBrandControls(
+                    saved.brandControls ?? effectiveBrandControls,
+                    DEFAULT_SHOP_SETTINGS.brandControls
+                  ),
+                }));
                 showToast('Đã lưu cài đặt Sheet & đồng bộ sang mọi thiết bị!');
               })
               .catch((err) => {
                 if (isAdminUnauthorizedError(err)) {
-                  setAdminToken(null);
-                  setAdminUsername(null);
-                  setAdminPreviewBypass(false);
-                  showToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần rồi bấm Lưu nhé.');
+                  handleAdminSessionExpired();
                   return;
                 }
                 showToast(err instanceof Error ? err.message : 'Đã lưu cục bộ (chưa đồng bộ được máy chủ).');

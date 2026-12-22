@@ -1530,6 +1530,44 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       return;
     }
 
+    let sanitizedBrandControls: Record<string, { enabled: boolean; openAtMs?: number; closeAtMs?: number }> | undefined;
+    if (raw.brandControls !== undefined) {
+      if (!raw.brandControls || typeof raw.brandControls !== 'object' || Array.isArray(raw.brandControls)) {
+        res.status(400).json({ error: 'Cấu hình bật/tắt hãng không hợp lệ.' });
+        return;
+      }
+      const entries = Object.entries(raw.brandControls as Record<string, unknown>);
+      if (entries.length > 40) {
+        res.status(400).json({ error: 'Quá số lượng hãng cho phép.' });
+        return;
+      }
+      sanitizedBrandControls = {};
+      for (const [brandId, cfgRaw] of entries) {
+        if (!/^[a-zA-Z0-9_-]{2,80}$/.test(brandId) || !cfgRaw || typeof cfgRaw !== 'object') {
+          continue;
+        }
+        const cfgObj = cfgRaw as Record<string, unknown>;
+        const enabled = cfgObj.enabled !== false;
+        const openAtMs =
+          Number.isFinite(Number(cfgObj.openAtMs)) && Number(cfgObj.openAtMs) > 0
+            ? Math.round(Number(cfgObj.openAtMs))
+            : 0;
+        const closeAtMs =
+          Number.isFinite(Number(cfgObj.closeAtMs)) && Number(cfgObj.closeAtMs) > 0
+            ? Math.round(Number(cfgObj.closeAtMs))
+            : 0;
+        if (openAtMs > 0 && closeAtMs > 0 && closeAtMs <= openAtMs) {
+          res.status(400).json({ error: 'Giờ đóng hãng phải sau giờ mở hãng.' });
+          return;
+        }
+        sanitizedBrandControls[brandId] = {
+          enabled,
+          ...(openAtMs > 0 ? { openAtMs } : {}),
+          ...(closeAtMs > 0 ? { closeAtMs } : {}),
+        };
+      }
+    }
+
     const state = readStoreState();
     const prev = state.shopSettings || {};
     const nextShopSettings: Partial<ShopSettings> = {
@@ -1557,6 +1595,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       ...(Number.isFinite(Number(raw.weightFeePerKg)) && Number(raw.weightFeePerKg) >= 0
         ? { weightFeePerKg: Math.min(1_000_000, Math.round(Number(raw.weightFeePerKg))) }
         : {}),
+      ...(sanitizedBrandControls ? { brandControls: sanitizedBrandControls } : {}),
     };
 
     writeStoreState({
