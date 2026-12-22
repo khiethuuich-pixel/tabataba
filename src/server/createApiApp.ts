@@ -110,14 +110,30 @@ function resolveSessionSecret(dataDir: string): Buffer {
   if (explicitSecret) {
     return crypto.createHash('sha256').update(explicitSecret, 'utf8').digest();
   }
-  // On serverless hosts (e.g. Vercel), derive a stable signing key from configured env credentials
-  // so Admin Bearer tokens remain valid across cold starts without requiring a third env var.
+  // On serverless/multi-instance hosts (Vercel, Cloud Run), derive a stable signing key from
+  // server-side env secrets so Admin tokens remain valid across replicas and cold starts.
   const envCfg = getEnvAdminConfig();
   if (envCfg.configured) {
     return crypto
       .createHash('sha256')
       .update(`buri-session-v1:${envCfg.username.toLowerCase()}:${envCfg.password}`, 'utf8')
       .digest();
+  }
+  const explicitVaultKey = normalizeEnvValue(process.env.GAS_VAULT_KEY);
+  if (explicitVaultKey.length >= 16) {
+    return crypto
+      .createHash('sha256')
+      .update(`buri-session-vault-v1:${explicitVaultKey}`, 'utf8')
+      .digest();
+  }
+  if (process.env.VERCEL || process.env.K_SERVICE) {
+    const serverGeminiKey = normalizeEnvValue(process.env.GEMINI_API_KEY);
+    if (serverGeminiKey.length >= 16) {
+      return crypto
+        .createHash('sha256')
+        .update(`buri-session-runtime-v1:${serverGeminiKey}`, 'utf8')
+        .digest();
+    }
   }
   // In local/preview runtimes without env secrets, persist a generated key inside dataDir
   // so gasVaultKey does not rotate randomly across server restarts.
@@ -628,10 +644,35 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     fs.renameSync(tmpFile, storeStateFile);
   }
 
-  function extractBearerToken(req: Request): string {
-    const header = req.headers.authorization || '';
-    if (!header.startsWith('Bearer ')) return '';
-    return header.slice('Bearer '.length).trim();
+  function extractAdminTokenCandidates(req: Request): string[] {
+    const candidates: string[] = [];
+    const customHeader = req.headers['x-admin-token'];
+    const customToken = Array.isArray(customHeader)
+      ? (customHeader[0] || '').trim()
+      : typeof customHeader === 'string'
+        ? customHeader.trim()
+        : '';
+    if (customToken) {
+      candidates.push(customToken);
+    }
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ')) {
+      const bearerToken = authHeader.slice('Bearer '.length).trim();
+      if (bearerToken && !candidates.includes(bearerToken)) {
+        candidates.push(bearerToken);
+      }
+    }
+    return candidates;
+  }
+
+  function verifyAdminRequest(req: Request): { valid: true; username: string; jti: string } | { valid: false } {
+    for (const candidate of extractAdminTokenCandidates(req)) {
+      const check = verifySessionToken(candidate, sessionSecret, revokedTokens);
+      if (check.valid) {
+        return check;
+      }
+    }
+    return { valid: false };
   }
 
   function checkRateLimit(req: Request): boolean {
@@ -652,8 +693,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   }
 
   function requireAdminAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-    const token = extractBearerToken(req);
-    const check = verifySessionToken(token, sessionSecret, revokedTokens);
+    const check = verifyAdminRequest(req);
     if (!check.valid) {
       res.status(401).json({ error: 'Phiên đăng nhập Admin đã hết hạn hoặc không hợp lệ.' });
       return;
@@ -1393,8 +1433,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   app.get('/api/admin/status', (req, res) => {
     const envCfg = getEnvAdminConfig();
     const claimed = readClaimedAdmin();
-    const token = extractBearerToken(req);
-    const verified = verifySessionToken(token, sessionSecret, revokedTokens);
+    const verified = verifyAdminRequest(req);
 
     const mode: 'env_configured' | 'claimed' | 'needs_claim' = envCfg.configured
       ? 'env_configured'

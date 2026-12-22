@@ -1129,6 +1129,84 @@ test('PUT /api/admin/settings validates per-brand brandControls open/close windo
   }
 });
 
+test('X-Admin-Token survives proxy Authorization stripping/overwriting and validates across serverless replicas', async () => {
+  const tmpDirA = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-replica-a-'));
+  const tmpDirB = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-replica-b-'));
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  const prevVaultKey = process.env.GAS_VAULT_KEY;
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevKService = process.env.K_SERVICE;
 
+  delete process.env.ADMIN_SESSION_SECRET;
+  delete process.env.ADMIN_USERNAME;
+  delete process.env.ADMIN_PASSWORD;
+  delete process.env.GAS_VAULT_KEY;
+  process.env.GEMINI_API_KEY = 'test-shared-server-key-for-replica-consistency-123456';
+  process.env.K_SERVICE = 'buri-demo-service';
 
+  const appA = createApiApp({ rootDir: tmpDirA });
+  const appB = createApiApp({ rootDir: tmpDirB });
+  const serverA = http.createServer(appA);
+  const serverB = http.createServer(appB);
+  await new Promise<void>((resolve) => serverA.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => serverB.listen(0, '127.0.0.1', resolve));
+  const urlA = `http://127.0.0.1:${(serverA.address() as AddressInfo).port}`;
+  const urlB = `http://127.0.0.1:${(serverB.address() as AddressInfo).port}`;
 
+  try {
+    // 1. Login / claim on replica A
+    const claimRes = await fetch(`${urlA}/api/admin/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'demoowner', password: 'DemoPassword123!' }),
+    });
+    assert.equal(claimRes.status, 201);
+    const { token } = (await claimRes.json()) as { token: string };
+
+    // 2. Call replica B with Authorization overwritten by an upstream proxy JWT, carrying real token in X-Admin-Token
+    const statusRes = await fetch(`${urlB}/api/admin/status`, {
+      headers: {
+        Authorization: 'Bearer foreign-proxy-jwt-overwritten-by-nginx',
+        'X-Admin-Token': token,
+      },
+    });
+    assert.equal(statusRes.status, 200);
+    const statusJson = (await statusRes.json()) as { authenticated: boolean; username: string | null };
+    assert.equal(statusJson.authenticated, true);
+    assert.equal(statusJson.username, 'demoowner');
+
+    const scriptRes = await fetch(`${urlB}/api/admin/gas-script`, {
+      headers: {
+        'X-Admin-Token': token,
+      },
+    });
+    assert.equal(scriptRes.status, 200);
+
+    // 3. Invalid X-Admin-Token must still be strictly rejected with 401
+    const badRes = await fetch(`${urlB}/api/admin/gas-script`, {
+      headers: {
+        'X-Admin-Token': 'forged.invalid.token',
+      },
+    });
+    assert.equal(badRes.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => serverA.close(() => resolve()));
+    await new Promise<void>((resolve) => serverB.close(() => resolve()));
+    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    else delete process.env.ADMIN_SESSION_SECRET;
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    else delete process.env.ADMIN_USERNAME;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    else delete process.env.ADMIN_PASSWORD;
+    if (prevVaultKey !== undefined) process.env.GAS_VAULT_KEY = prevVaultKey;
+    else delete process.env.GAS_VAULT_KEY;
+    if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    else delete process.env.GEMINI_API_KEY;
+    if (prevKService !== undefined) process.env.K_SERVICE = prevKService;
+    else delete process.env.K_SERVICE;
+    fs.rmSync(tmpDirA, { recursive: true, force: true });
+    fs.rmSync(tmpDirB, { recursive: true, force: true });
+  }
+});

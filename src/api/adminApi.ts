@@ -19,8 +19,17 @@ function authHeaders(token: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
+    headers['X-Admin-Token'] = token;
   }
   return headers;
+}
+
+function tokenOnlyHeaders(token: string | null): Record<string, string> | undefined {
+  if (!token) return undefined;
+  return {
+    Authorization: `Bearer ${token}`,
+    'X-Admin-Token': token,
+  };
 }
 
 export class AdminApiError extends Error {
@@ -72,7 +81,7 @@ export async function fetchAdminStatus(token: string | null): Promise<AdminStatu
   try {
     const res = await fetch('/api/admin/status', {
       cache: 'no-store',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      headers: tokenOnlyHeaders(token),
     });
     if (!res.ok) return null;
     const data = await parseJsonSafe(res);
@@ -528,7 +537,7 @@ export async function fetchAdminVaultImageBlobUrl(
   try {
     const res = await fetch(withGasUrlQuery(`/api/admin/vault/${encodeURIComponent(itemId)}/image`, gasUrl), {
       cache: 'no-store',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: tokenOnlyHeaders(token),
     });
     if (!res.ok) return null;
     const blob = await res.blob();
