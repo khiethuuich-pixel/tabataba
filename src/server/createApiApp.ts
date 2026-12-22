@@ -144,7 +144,16 @@ function resolveDataDir(rootDir?: string): string {
   if (process.env.VERCEL) {
     return path.join(os.tmpdir(), 'buri-tabadi-data');
   }
-  return path.resolve(rootDir || process.cwd(), '.buri-runtime');
+  const preferred = path.resolve(rootDir || process.cwd(), '.buri-runtime');
+  try {
+    if (!fs.existsSync(preferred)) {
+      fs.mkdirSync(preferred, { recursive: true, mode: 0o700 });
+    }
+    fs.accessSync(preferred, fs.constants.W_OK);
+    return preferred;
+  } catch {
+    return path.join(os.tmpdir(), 'buri-tabadi-data');
+  }
 }
 
 export function createApiApp(options: CreateApiAppOptions = {}): Express {

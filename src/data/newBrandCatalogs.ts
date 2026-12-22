@@ -1,4 +1,4 @@
-import type { ProductItem, StorefrontBrandPage } from '../types/order';
+import type { ProductItem, StorefrontBrandPage } from '../types/order.ts';
 
 export const TOYCLUB_0707_CATALOG: ProductItem[] = [
   {

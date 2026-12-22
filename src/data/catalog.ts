@@ -5,13 +5,13 @@ import type {
   SavedBrandCatalog,
   ShopSettings,
   StorefrontBrandPage,
-} from '../types/order';
+} from '../types/order.ts';
 import {
   DODO_CATALOG,
   DO_BOP_CUA_BAN_Q_CATALOG,
   NEW_BRAND_STOREFRONT_PAGES,
   TOYCLUB_0707_CATALOG,
-} from './newBrandCatalogs';
+} from './newBrandCatalogs.ts';
 
 export {
   DODO_CATALOG,
