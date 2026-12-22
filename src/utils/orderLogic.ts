@@ -1055,3 +1055,18 @@ export function resolveTrackedProductImage(
   return '';
 }
 
+export function resolveStepAccess(params: {
+  isAdmin: boolean;
+  readRuleIndices: number[];
+  customerValid: boolean;
+  cartQty: number;
+}): {
+  canAccessStep2: boolean;
+  canAccessStep3: boolean;
+  canAccessStep4: boolean;
+} {
+  const canAccessStep2 = params.isAdmin || canUnlockAgreement(params.readRuleIndices);
+  const canAccessStep3 = params.isAdmin || (canAccessStep2 && params.customerValid);
+  const canAccessStep4 = canAccessStep3 && params.cartQty > 0;
+  return { canAccessStep2, canAccessStep3, canAccessStep4 };
+}

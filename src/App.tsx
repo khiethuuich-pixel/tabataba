@@ -76,6 +76,7 @@ import {
   isRulePageFullyRead,
   mergeBrandLibrary,
   normalizeBrandControls,
+  resolveStepAccess,
   resolveVisibleBatchLabel,
   slugifyBrandId,
   validateCustomerInfo,
@@ -506,10 +507,23 @@ export default function App() {
     [allStoreProducts, cart, settings.weightFeePerKg]
   );
 
-  const canAccessStep2 = canUnlockAgreement(readRuleIndices);
   const customerValid = Object.keys(validateCustomerInfo(customer)).length === 0;
-  const canAccessStep3 = canAccessStep2 && customerValid;
-  const canAccessStep4 = canAccessStep3 && cartSummary.totalQty > 0;
+  const { canAccessStep2, canAccessStep3, canAccessStep4 } = resolveStepAccess({
+    isAdmin,
+    readRuleIndices,
+    customerValid,
+    cartQty: cartSummary.totalQty,
+  });
+
+  const prevIsAdminRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (isAdmin && !prevIsAdminRef.current) {
+      setHasSeenOrderGuide(true);
+      setOrderGuideOpen(false);
+      setStep((prev) => (prev === 1 ? 3 : prev));
+    }
+    prevIsAdminRef.current = isAdmin;
+  }, [isAdmin]);
 
   useEffect(() => {
     try {
@@ -583,7 +597,7 @@ export default function App() {
   }, [step, ruleIndex]);
 
   const handleSelectRulePage = (idx: number) => {
-    if (idx > ruleIndex && !canNavigateToRulePage(idx, readRuleIndices)) {
+    if (!isAdmin && idx > ruleIndex && !canNavigateToRulePage(idx, readRuleIndices)) {
       showToast('Bạn nhớ tích "Đã đọc" đủ từng phần ở trang hiện tại rồi mới qua trang tiếp được nhen!');
       return;
     }
@@ -607,15 +621,15 @@ export default function App() {
   };
 
   const handleAdvanceFromRulePage = () => {
-    if (!readRuleIndices.includes(ruleIndex)) {
+    if (!isAdmin && !readRuleIndices.includes(ruleIndex)) {
       showToast('Bạn nhớ tích "Đã đọc" đủ từng phần ở trang hiện tại nha!');
       return;
     }
     if (ruleIndex < ruleDeck.length - 1) {
       setRuleIndex(ruleIndex + 1);
       scrollToPageTop();
-    } else if (canUnlockAgreement(readRuleIndices)) {
-      setStep(2);
+    } else if (isAdmin || canUnlockAgreement(readRuleIndices)) {
+      setStep(isAdmin ? 3 : 2);
       scrollToPageTop();
     }
   };
@@ -645,7 +659,7 @@ export default function App() {
         showToast('Bạn nhớ đọc và tích "Đã đọc" đủ từng phần ở cả 3 trang lưu ý trước nha.');
         return;
       }
-      if (!customerValid) {
+      if (!isAdmin && !customerValid) {
         showToast('Bạn điền tên và thông tin liên hệ trước khi chọn sản phẩm nha.');
         return;
       }
@@ -655,7 +669,7 @@ export default function App() {
       }
       setStep(3);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (!hasSeenOrderGuide) {
+      if (!isAdmin && !hasSeenOrderGuide) {
         setOrderGuideOpen(true);
       }
       return;
@@ -1208,13 +1222,13 @@ export default function App() {
                 batchLabel={visibleBatchLabel}
                 ruleDeck={ruleDeck}
                 ruleIndex={ruleIndex}
-                readRuleIndices={readRuleIndices}
-                readPartIds={readPartIds}
+                readRuleIndices={isAdmin ? ruleDeck.map((p) => p.index) : readRuleIndices}
+                readPartIds={isAdmin ? getAllRulePartIds(ruleDeck) : readPartIds}
                 onSelectRulePage={handleSelectRulePage}
                 onToggleRulePart={handleToggleRulePart}
                 onAdvanceFromRulePage={handleAdvanceFromRulePage}
                 onProceedToInfo={() => {
-                  setStep(2);
+                  setStep(isAdmin ? 3 : 2);
                   scrollToPageTop();
                 }}
               />
@@ -1232,7 +1246,7 @@ export default function App() {
                 onProceedToCatalog={() => {
                   setStep(3);
                   scrollToPageTop();
-                  if (!hasSeenOrderGuide) {
+                  if (!isAdmin && !hasSeenOrderGuide) {
                     setOrderGuideOpen(true);
                   }
                 }}

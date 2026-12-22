@@ -39,6 +39,7 @@ import {
   normalizeBrandControls,
   paginateItems,
   parseCatalogImport,
+  resolveStepAccess,
   resolveTrackedProductImage,
   resolveVisibleBatchLabel,
   slugifyBrandId,
@@ -543,6 +544,44 @@ test('evaluateBrandAvailability accurately handles hidden, always open, schedule
   assert.equal(hasActiveBrandTimers({ brand_dodo: { enabled: true } }), false);
   assert.equal(hasActiveBrandTimers({ brand_dodo: { enabled: true, closeAtMs: inOneHour } }), true);
   assert.equal(hasActiveBrandTimers({ brand_dodo: { enabled: false, closeAtMs: inOneHour } }), false);
+});
+
+test('resolveStepAccess lets authenticated Admin bypass rule-reading and customer info gates while guests remain gated', () => {
+  const guestBlocked = resolveStepAccess({
+    isAdmin: false,
+    readRuleIndices: [],
+    customerValid: false,
+    cartQty: 0,
+  });
+  assert.deepEqual(guestBlocked, {
+    canAccessStep2: false,
+    canAccessStep3: false,
+    canAccessStep4: false,
+  });
+
+  const adminUnlocked = resolveStepAccess({
+    isAdmin: true,
+    readRuleIndices: [],
+    customerValid: false,
+    cartQty: 0,
+  });
+  assert.deepEqual(adminUnlocked, {
+    canAccessStep2: true,
+    canAccessStep3: true,
+    canAccessStep4: false,
+  });
+
+  const adminWithCart = resolveStepAccess({
+    isAdmin: true,
+    readRuleIndices: [],
+    customerValid: false,
+    cartQty: 2,
+  });
+  assert.deepEqual(adminWithCart, {
+    canAccessStep2: true,
+    canAccessStep3: true,
+    canAccessStep4: true,
+  });
 });
 
 
