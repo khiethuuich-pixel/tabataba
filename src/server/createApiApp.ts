@@ -230,6 +230,24 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     return requested || savedGasUrl || parseAllowedGasUrl(fallbackGasUrl);
   }
 
+  function resolveOrderSyncSheetTab(rawTab: unknown): string {
+    const trimmed = typeof rawTab === 'string' ? rawTab.trim().slice(0, 80) : '';
+    const savedControls = readStoreState().shopSettings?.brandControls;
+    const defaultControls = DEFAULT_SHOP_SETTINGS.brandControls || {};
+    const anKhoaiMonEnabled =
+      savedControls && savedControls.brand_an_khoai_mon
+        ? savedControls.brand_an_khoai_mon.enabled !== false
+        : defaultControls.brand_an_khoai_mon?.enabled !== false;
+
+    if (!trimmed || trimmed.toLowerCase() === 'khoadmin') {
+      return DEFAULT_SHOP_SETTINGS.sheetTab;
+    }
+    if (!anKhoaiMonEnabled && trimmed.toLowerCase() === 'ăn khoai môn') {
+      return DEFAULT_SHOP_SETTINGS.sheetTab;
+    }
+    return trimmed;
+  }
+
   async function callGasVault(
     rawGasUrl: unknown,
     action: string,
@@ -927,9 +945,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       validatedBillMime === 'image/png' ? 'png' : validatedBillMime === 'image/webp' ? 'webp' : 'jpg';
     const safeOrderCodeFile = orderCode.replace(/[^A-Za-z0-9_-]/g, '') || 'ORDER';
 
+    const effectiveSheetTab = resolveOrderSyncSheetTab(orderPayload.sheet_tab);
+
     // Bind server-verified amount, transaction reference & verified bill image before forwarding to Google Sheet
     const verifiedOrderPayload: Record<string, unknown> = {
       ...orderPayload,
+      sheet_tab: effectiveSheetTab,
       paid_amount: proofCheck.payload.verifiedAmount,
       tx_ref: proofCheck.payload.txRef || orderPayload.tx_ref || '',
       verification_method: proofCheck.payload.method,
@@ -1040,7 +1061,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         bill_url: syncedBillUrl,
         message: String(
           json.message ||
-            `Đã ghi ${rows.length} dòng đơn hàng vào tab "${String(orderPayload.sheet_tab || 'Ăn Khoai Môn')}" trên Google Sheet.`
+            `Đã ghi ${rows.length} dòng đơn hàng vào tab "${effectiveSheetTab}" trên Google Sheet.`
         ),
       });
     } catch {

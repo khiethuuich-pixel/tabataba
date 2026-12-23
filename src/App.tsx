@@ -79,6 +79,7 @@ import {
   mergeRemoteStoreSettings,
   normalizeBrandControls,
   parseCartKey,
+  resolveEffectiveSheetTab,
   resolveStepAccess,
   resolveVisibleBatchLabel,
   slugifyBrandId,
@@ -129,6 +130,10 @@ function readInitialState(): PersistedState {
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const savedGasUrl = parsed.settings?.gasUrl?.trim() || '';
     const savedSheetId = parsed.settings?.sheetId?.trim() || '';
+    const normalizedBrandControls = normalizeBrandControls(
+      parsed.settings?.brandControls,
+      DEFAULT_SHOP_SETTINGS.brandControls
+    );
     const mergedSettings: ShopSettings = {
       ...DEFAULT_SHOP_SETTINGS,
       ...(parsed.settings || {}),
@@ -136,14 +141,16 @@ function readInitialState(): PersistedState {
         savedSheetId && !LEGACY_RETIRED_SHEET_IDS.has(savedSheetId)
           ? savedSheetId
           : DEFAULT_SHOP_SETTINGS.sheetId,
+      sheetTab: resolveEffectiveSheetTab(
+        parsed.settings?.sheetTab || DEFAULT_SHOP_SETTINGS.sheetTab,
+        STOREFRONT_BRAND_PAGES,
+        normalizedBrandControls
+      ),
       gasUrl:
         savedGasUrl && !LEGACY_RETIRED_GAS_URLS.has(savedGasUrl)
           ? savedGasUrl
           : DEFAULT_SHOP_SETTINGS.gasUrl,
-      brandControls: normalizeBrandControls(
-        parsed.settings?.brandControls,
-        DEFAULT_SHOP_SETTINGS.brandControls
-      ),
+      brandControls: normalizedBrandControls,
     };
     const rawSched = parsed.storeSchedule;
     const validMode =
@@ -284,6 +291,19 @@ export default function App() {
     [settings.batchLabel, allManagedBrandPages, effectiveBrandControls]
   );
 
+  const effectiveSheetTab = useMemo(
+    () => resolveEffectiveSheetTab(settings.sheetTab, allManagedBrandPages, effectiveBrandControls),
+    [settings.sheetTab, allManagedBrandPages, effectiveBrandControls]
+  );
+
+  const effectiveSettings = useMemo(
+    () =>
+      settings.sheetTab === effectiveSheetTab
+        ? settings
+        : { ...settings, sheetTab: effectiveSheetTab },
+    [settings, effectiveSheetTab]
+  );
+
   const allStoreProducts = useMemo(
     () => collectAllStorefrontProducts(allManagedBrandPages),
     [allManagedBrandPages]
@@ -391,7 +411,15 @@ export default function App() {
           );
           setSettings((prev) => {
             const nextBatch = state.activeCatalog!.brandName;
-            const nextTab = state.activeCatalog!.sheetTab || state.activeCatalog!.brandName;
+            const prevControls = normalizeBrandControls(
+              prev.brandControls,
+              DEFAULT_SHOP_SETTINGS.brandControls
+            );
+            const nextTab = resolveEffectiveSheetTab(
+              state.activeCatalog!.sheetTab || state.activeCatalog!.brandName,
+              STOREFRONT_BRAND_PAGES,
+              prevControls
+            );
             if (prev.batchLabel === nextBatch && prev.sheetTab === nextTab) return prev;
             return {
               ...prev,
@@ -451,11 +479,21 @@ export default function App() {
       if (!activeBrand || activeBrand.products.length === 0) return;
       setActiveBrandId(activeBrand.brandId);
       setProducts(activeBrand.products);
-      setSettings((prev) => ({
-        ...prev,
-        batchLabel: activeBrand.brandName,
-        sheetTab: activeBrand.sheetTab || activeBrand.brandName,
-      }));
+      setSettings((prev) => {
+        const prevControls = normalizeBrandControls(
+          prev.brandControls,
+          DEFAULT_SHOP_SETTINGS.brandControls
+        );
+        return {
+          ...prev,
+          batchLabel: activeBrand.brandName,
+          sheetTab: resolveEffectiveSheetTab(
+            activeBrand.sheetTab || activeBrand.brandName,
+            STOREFRONT_BRAND_PAGES,
+            prevControls
+          ),
+        };
+      });
     });
     return unsubActiveCatalog;
   }, []);
@@ -1231,8 +1269,8 @@ export default function App() {
       <div className="flex-1 w-full min-w-0">
         {step === 5 ? (
           <OrderTrackingStep
-            batchLabel={settings.batchLabel}
-            sheetTab={settings.sheetTab}
+            batchLabel={visibleBatchLabel}
+            sheetTab={effectiveSheetTab}
             sheetId={settings.sheetId}
             gasUrl={settings.gasUrl}
             products={allStoreProducts}
@@ -1328,7 +1366,7 @@ export default function App() {
                 orderCode={orderCode}
                 customer={customer}
                 cartSummary={cartSummary}
-                settings={settings}
+                settings={effectiveSettings}
                 submittedOrder={submittedOrder}
                 onBackToCatalog={() => {
                   setStep(3);
@@ -1377,7 +1415,7 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
-        settings={settings}
+        settings={effectiveSettings}
         ruleDeck={ruleDeck}
         productsCount={products.length}
         orderHistory={orderHistory}

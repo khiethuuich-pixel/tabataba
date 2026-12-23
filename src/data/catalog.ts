@@ -62,7 +62,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   brandName: 'Buri Tabadi',
   batchLabel: 'Ăn Khoai Môn',
   sheetId: '135sAb2wRLb8PEdXvYkQMLkh1bvys_XGhuAb9zL0ShYY',
-  sheetTab: 'Ăn Khoai Môn',
+  sheetTab: 'ORDER',
   gasUrl:
     'https://script.google.com/macros/s/AKfycby0U1_Fkg6sn7R92S_ETFR7z2ClnC8Fq45g1R5o3wveHqi0UAuQrY7xF815iAcaWb_FAg/exec',
   bankId: 'VCB',
@@ -1056,8 +1056,8 @@ function findNextOrderInsertRow(sheet, summaryRow) {
 }
 
 function getOrCreateTab(ss, tabName) {
-  var name = String(tabName || 'Ăn Khoai Môn').trim();
-  if (name === VAULT_TAB_NAME) name = 'Ăn Khoai Môn';
+  var name = String(tabName || 'ORDER').trim();
+  if (name === VAULT_TAB_NAME) name = 'ORDER';
   var sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
@@ -2016,9 +2016,9 @@ function toTrackerBool(val) {
 }
 
 function buildPublicOrderTrackerResponse(ss, requestedTab) {
-  var tabName = String(requestedTab || 'Ăn Khoai Môn').trim();
+  var tabName = String(requestedTab || 'ORDER').trim();
   if (!tabName || tabName.toLowerCase() === VAULT_TAB_NAME.toLowerCase()) {
-    tabName = 'Ăn Khoai Môn';
+    tabName = 'ORDER';
   }
   var sheet = ss.getSheetByName(tabName);
   if (!sheet) {
@@ -2049,6 +2049,21 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
   var orders = [];
   var current = null;
 
+  function toTrackerAmount(val) {
+    if (typeof val === 'number') {
+      return isFinite(val) && val > 0 ? Math.round(val) : 0;
+    }
+    var s = String(val || '').trim().toLowerCase();
+    if (!s || s === 'true' || s === 'false') return 0;
+    var cleaned = s.replace(/[₫đ\s]|vnd/gi, '');
+    if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
+      var n = Number(cleaned.replace(/[.,]/g, ''));
+      return isFinite(n) && n > 0 ? Math.round(n) : 0;
+    }
+    var rawNum = Number(cleaned.replace(/,/g, '.'));
+    return isFinite(rawNum) && rawNum > 0 ? Math.round(rawNum) : 0;
+  }
+
   for (var i = 0; i < values.length; i++) {
     var r = values[i];
     var colA = String(r[0] || '').trim();
@@ -2056,10 +2071,12 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
     var productName = String(r[1] || '').trim().slice(0, 160);
     var textureNote = String(r[2] || '').trim().slice(0, 120);
     var qty = Math.max(1, Math.round(Number(r[3]) || 1));
+    var unitPrice = toTrackerAmount(r[4]);
     if (!colA && !productName) continue;
 
     var colF = String(r[5] || '').trim().toLowerCase();
     var isLegacy12 = colF === 'true' || colF === 'false';
+    var colFTotal = isLegacy12 ? 0 : toTrackerAmount(r[5]);
     var flags = isLegacy12
       ? {
           paid: toTrackerBool(r[5]),
@@ -2086,6 +2103,8 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
         phoneLast3: idInfo.phoneLast3,
         maskedCustomerLabel: idInfo.maskedCustomerLabel,
         sheetTab: tabName,
+        totalAmount: colFTotal,
+        _itemsSubtotal: 0,
         paid: flags.paid,
         ordered: flags.ordered,
         shipped: flags.shipped,
@@ -2095,6 +2114,8 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
         items: []
       };
       orders.push(current);
+    } else if (current && colFTotal > 0 && !current.totalAmount) {
+      current.totalAmount = colFTotal;
     }
 
     if (!current || !productName) continue;
@@ -2102,6 +2123,7 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
       productName: productName,
       textureNote: textureNote,
       qty: qty,
+      unitPrice: unitPrice,
       paid: flags.paid,
       ordered: flags.ordered,
       shipped: flags.shipped,
@@ -2109,6 +2131,9 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
       cancelled: flags.cancelled,
       refunded: flags.refunded
     });
+    if (unitPrice > 0) {
+      current._itemsSubtotal += unitPrice * qty;
+    }
     current.paid = current.paid || flags.paid;
     current.ordered = current.ordered || flags.ordered;
     current.shipped = current.shipped || flags.shipped;
@@ -2118,6 +2143,10 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
   var nonEmpty = [];
   for (var j = orders.length - 1; j >= 0; j--) {
     if (orders[j].items.length > 0) {
+      if (!orders[j].totalAmount && orders[j]._itemsSubtotal > 0) {
+        orders[j].totalAmount = orders[j]._itemsSubtotal;
+      }
+      delete orders[j]._itemsSubtotal;
       nonEmpty.push(orders[j]);
       if (nonEmpty.length >= 300) break;
     }

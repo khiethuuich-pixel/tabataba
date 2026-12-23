@@ -1217,7 +1217,7 @@ export function SettingsModal({
                       type="text"
                       value={draft.sheetTab}
                       onChange={(e) => setDraft({ ...draft, sheetTab: e.target.value })}
-                      placeholder="VD: Ăn Khoai Môn hoặc Pangyaya đợt 2"
+                      placeholder="VD: ORDER hoặc Đợt tháng 12"
                       className="w-full px-3 py-2 text-sm bg-[#FFF8FA] border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:bg-white focus:border-[#F47A9A]"
                     />
                   </div>

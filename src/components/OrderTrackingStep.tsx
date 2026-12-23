@@ -23,7 +23,11 @@ import type {
   TrackedOrderRecord,
   TrackedOrderStage,
 } from '../types/order';
-import { resolveTrackedProductImage } from '../utils/orderLogic';
+import {
+  formatVnd,
+  resolveTrackedOrderTotalAmount,
+  resolveTrackedProductImage,
+} from '../utils/orderLogic';
 
 interface OrderTrackingStepProps {
   batchLabel: string;
@@ -89,8 +93,9 @@ function mapLocalHistoryToMaskedOrders(
     const phoneLast3 = maskLocalPhoneLast3(order.customer.contact);
     const items = order.summary.items.map((line) => ({
       productName: `${line.product.code} - ${line.product.name}`,
-      textureNote: line.product.textureNote || line.product.group || '',
+      textureNote: line.selectedTextureDetail || line.selectedTexture || line.product.textureNote || line.product.group || '',
       qty: line.qty,
+      unitPrice: line.product.price,
       stage: 'paid' as TrackedOrderStage,
       paid: true,
       ordered: false,
@@ -106,6 +111,7 @@ function mapLocalHistoryToMaskedOrders(
       maskedCustomerLabel: phoneLast3 ? `${cleanName} (***${phoneLast3})` : cleanName,
       sheetTab,
       totalQty: order.summary.totalQty,
+      totalAmount: order.paidAmount || order.summary.subtotalVnd,
       stage: 'paid',
       paid: true,
       ordered: false,
@@ -210,7 +216,7 @@ export function OrderTrackingStep({
     qty: number;
   } | null>(null);
 
-  const activeSheetTab = sheetTab.trim() || batchLabel.trim() || 'Ăn Khoai Môn';
+  const activeSheetTab = sheetTab.trim() || 'ORDER';
 
   const loadTrackedOrders = useCallback(
     async (isManualRefresh = false) => {
@@ -549,6 +555,7 @@ export function OrderTrackingStep({
             const stageMeta = getStageDisplay(order.stage);
             const StageIcon = stageMeta.Icon;
             const isTerminated = order.cancelled || order.refunded;
+            const paidTotalVnd = resolveTrackedOrderTotalAmount(order, products, brandLibrary);
 
             return (
               <article
@@ -723,6 +730,25 @@ export function OrderTrackingStep({
                     })}
                   </ul>
                 </div>
+
+                {/* Total Transferred Amount Row */}
+                {paidTotalVnd > 0 && (
+                  <div
+                    data-testid="tracked-order-paid-total"
+                    className="px-4 sm:px-6 py-3 bg-[#FFF8FA] border-t border-dashed border-[#F5CBD8] flex items-center justify-between gap-3"
+                  >
+                    <span className="text-xs sm:text-sm font-bold text-[#6A483E]">
+                      Tổng tiền đã chuyển
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums text-sm sm:text-base font-bold ${
+                        order.paid ? 'text-[#18804E]' : 'text-[#D43F6B]'
+                      }`}
+                    >
+                      {formatVnd(paidTotalVnd)}
+                    </span>
+                  </div>
+                )}
               </article>
             );
           })}

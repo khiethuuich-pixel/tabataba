@@ -4,6 +4,7 @@ import {
   extractMaskedCustomerIdentity,
   parseAllowedGoogleSheetId,
   parseCsvMatrix,
+  parseSheetAmountVnd,
   parseSheetRowsToTrackedOrders,
   sanitizeTrackedOrdersFromApi,
 } from './orderTracking.ts';
@@ -48,6 +49,7 @@ test('parseSheetRowsToTrackedOrders groups multi-row orders, masks phone numbers
   assert.equal(orders[0].items[0].productName, 'MẪU 02 - Toast phô mai dừa');
   assert.equal(orders[0].items[0].textureNote, 'Phô mai sữa dừa');
   assert.equal(orders[0].items[0].qty, 2);
+  assert.equal(orders[0].totalAmount, 252000);
 
   // Ensure zero full phone or Drive link leaks anywhere in serialized JSON
   const serialized = JSON.stringify(orders);
@@ -59,7 +61,36 @@ test('parseSheetRowsToTrackedOrders groups multi-row orders, masks phone numbers
   assert.equal(orders[1].customerName, 'oo');
   assert.equal(orders[1].phoneLast3, '789');
   assert.equal(orders[1].items.length, 2);
+  assert.equal(orders[1].totalAmount, 228000);
   assert.equal(orders[1].stage, 'paid');
+});
+
+test('parseSheetAmountVnd parses Vietnamese sheet numbers and sanitizeTrackedOrdersFromApi preserves totalAmount', () => {
+  assert.equal(parseSheetAmountVnd(258000), 258000);
+  assert.equal(parseSheetAmountVnd('258.000'), 258000);
+  assert.equal(parseSheetAmountVnd('1,250,000₫'), 1250000);
+  assert.equal(parseSheetAmountVnd('115000đ'), 115000);
+  assert.equal(parseSheetAmountVnd('TRUE'), 0);
+  assert.equal(parseSheetAmountVnd(''), 0);
+
+  const sanitized = sanitizeTrackedOrdersFromApi(
+    [
+      {
+        customerName: 'Đinh Thư (0869868452)',
+        totalAmount: '258.000',
+        paid: true,
+        items: [
+          { productName: 'D13 - Tiramisu nguyên bản mini', textureNote: 'DODO', qty: 1, unitPrice: '111.000', paid: true },
+          { productName: 'T02 - Thỏ siêu mini', textureNote: '0707TOYCLUB', qty: 1, unitPrice: '36.000', paid: true },
+          { productName: 'D49 - Tiramisu dâu mini', textureNote: 'DODO', qty: 1, unitPrice: '111.000', paid: true },
+        ],
+      },
+    ],
+    'ORDER'
+  );
+  assert.equal(sanitized.length, 1);
+  assert.equal(sanitized[0].totalAmount, 258000);
+  assert.equal(sanitized[0].items[0].unitPrice, 111000);
 });
 
 test('sanitizeTrackedOrdersFromApi re-masks untrusted GAS payloads and parseAllowedGoogleSheetId validates Sheet IDs', () => {
@@ -159,7 +190,7 @@ test('GET /api/orders/track uses Apps Script v4 primary path, blocks KhoAdmin ta
 
     assert.equal(json.ok, true);
     assert.equal(json.source, 'apps_script');
-    assert.equal(requestedTabs[0], 'Ăn Khoai Môn');
+    assert.equal(requestedTabs[0], 'ORDER');
     assert.equal(json.orders.length, 1);
     assert.equal(json.orders[0].customerName, 'Minh Anh');
     assert.equal(json.orders[0].phoneLast3, '678');

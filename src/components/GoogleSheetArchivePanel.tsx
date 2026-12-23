@@ -91,7 +91,7 @@ export function GoogleSheetArchivePanel({
             Kho lưu trữ Google Sheet
           </h3>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#7A554A] mt-0.5">
-            <span>Tab nhận đơn: {sheetTab || 'Ăn Khoai Môn'}</span>
+            <span>Tab nhận đơn: {sheetTab || 'ORDER'}</span>
             {cleanSheetId && (
               <>
                 <span aria-hidden="true">·</span>

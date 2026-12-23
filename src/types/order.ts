@@ -13,6 +13,7 @@ export interface TrackedOrderProduct {
   productName: string;
   textureNote: string;
   qty: number;
+  unitPrice?: number;
   stage: TrackedOrderStage;
   paid: boolean;
   ordered: boolean;
@@ -29,6 +30,7 @@ export interface TrackedOrderRecord {
   maskedCustomerLabel: string;
   sheetTab: string;
   totalQty: number;
+  totalAmount?: number;
   stage: TrackedOrderStage;
   paid: boolean;
   ordered: boolean;

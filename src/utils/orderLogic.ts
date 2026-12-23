@@ -315,6 +315,29 @@ export function resolveVisibleBatchLabel(
   return trimmed || visiblePages.map((p) => p.brandName).join(' · ');
 }
 
+export const DEFAULT_ORDER_SHEET_TAB = 'ORDER';
+
+export function resolveEffectiveSheetTab(
+  settingsSheetTab: string | undefined | null,
+  allPages: StorefrontBrandPage[],
+  brandControls?: Record<string, BrandAvailabilityConfig> | null
+): string {
+  const trimmed = String(settingsSheetTab || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'khoadmin') {
+    return DEFAULT_ORDER_SHEET_TAB;
+  }
+  const normalizedTarget = trimmed.toLowerCase();
+  const matchedPage = allPages.find(
+    (p) =>
+      p.sheetTab.trim().toLowerCase() === normalizedTarget ||
+      p.brandName.trim().toLowerCase() === normalizedTarget
+  );
+  if (matchedPage && brandControls?.[matchedPage.brandId]?.enabled === false) {
+    return DEFAULT_ORDER_SHEET_TAB;
+  }
+  return trimmed;
+}
+
 export function collectAllStorefrontProducts(pages: StorefrontBrandPage[]): ProductItem[] {
   const seen = new Set<string>();
   const all: ProductItem[] = [];
@@ -1098,25 +1121,25 @@ function extractProductCodeNumber(text: string): number | null {
 }
 
 /**
- * Matches a Google Sheet tracked row (productName + textureNote) back to its catalog ProductItem image.
+ * Matches a Google Sheet tracked row (productName + textureNote) back to its catalog ProductItem.
  * Checks active catalog first, then saved/built-in brand library catalogs, with group/texture disambiguation.
  */
-export function resolveTrackedProductImage(
+export function resolveTrackedProduct(
   productName: string,
   textureNote: string,
   activeProducts: ProductItem[],
-  brandLibrary: SavedBrandCatalog[] = []
-): string {
+  brandLibrary: SavedBrandCatalog[] = [],
+  requireImage = false
+): ProductItem | null {
   const rawName = String(productName || '').trim();
   const rawTexture = String(textureNote || '').trim();
-  if (!rawName) return '';
+  if (!rawName) return null;
 
-  // Build ordered candidate pool: active catalog first, then all saved/built-in brands (deduped by id+imageUrl)
   const pool: ProductItem[] = [];
   const seen = new Set<string>();
   const pushProduct = (p: ProductItem) => {
     const img = String(p.imageUrl || '').trim();
-    if (!img) return;
+    if (requireImage && !img) return;
     const key = `${p.id}|${p.code}|${img}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -1128,7 +1151,7 @@ export function resolveTrackedProductImage(
     for (const p of brand.products || []) pushProduct(p);
   }
 
-  if (pool.length === 0) return '';
+  if (pool.length === 0) return null;
 
   const normRowName = normalizeMatchKey(rawName);
   const strippedRowName = normRowName.replace(/^(?:mau|m|t|q|d)\s*0*\d{1,3}\s*/, '').trim();
@@ -1142,8 +1165,8 @@ export function resolveTrackedProductImage(
       const pCode = extractPrefixedProductCode(p.code) ?? extractPrefixedProductCode(p.id);
       return pCode === prefixedCode;
     });
-    if (exactMatch?.imageUrl) {
-      return exactMatch.imageUrl;
+    if (exactMatch) {
+      return exactMatch;
     }
   }
 
@@ -1154,7 +1177,7 @@ export function resolveTrackedProductImage(
       return pCodeNum === rowCodeNum;
     });
     if (codeMatches.length === 1) {
-      return codeMatches[0].imageUrl || '';
+      return codeMatches[0];
     }
     if (codeMatches.length > 1) {
       const scored = codeMatches
@@ -1162,7 +1185,10 @@ export function resolveTrackedProductImage(
           const pName = normalizeMatchKey(p.name);
           const pGroup = normalizeMatchKey(p.group);
           let score = 0;
-          if (strippedRowName && (pName === strippedRowName || strippedRowName.includes(pName) || pName.includes(strippedRowName))) {
+          if (
+            strippedRowName &&
+            (pName === strippedRowName || strippedRowName.includes(pName) || pName.includes(strippedRowName))
+          ) {
             score += 4;
           }
           if (normTexture && pGroup && (normTexture.includes(pGroup) || pGroup.includes(normTexture))) {
@@ -1171,7 +1197,7 @@ export function resolveTrackedProductImage(
           return { p, score };
         })
         .sort((a, b) => b.score - a.score);
-      return scored[0].p.imageUrl || '';
+      return scored[0].p;
     }
   }
 
@@ -1206,11 +1232,29 @@ export function resolveTrackedProductImage(
     }
 
     if (bestProduct && bestScore >= 5) {
-      return bestProduct.imageUrl || '';
+      return bestProduct;
     }
   }
 
-  // 3. Fallback: group meta representative image if textureNote matches a known group exactly
+  return null;
+}
+
+/**
+ * Matches a Google Sheet tracked row (productName + textureNote) back to its catalog ProductItem image.
+ * Checks active catalog first, then saved/built-in brand library catalogs, with group/texture disambiguation.
+ */
+export function resolveTrackedProductImage(
+  productName: string,
+  textureNote: string,
+  activeProducts: ProductItem[],
+  brandLibrary: SavedBrandCatalog[] = []
+): string {
+  const matched = resolveTrackedProduct(productName, textureNote, activeProducts, brandLibrary, true);
+  if (matched?.imageUrl) {
+    return matched.imageUrl;
+  }
+
+  const normTexture = normalizeMatchKey(String(textureNote || '').trim());
   if (normTexture) {
     for (const [groupName, meta] of Object.entries(GROUP_META_MAP)) {
       const normGroup = normalizeMatchKey(groupName);
@@ -1221,6 +1265,40 @@ export function resolveTrackedProductImage(
   }
 
   return '';
+}
+
+/**
+ * Resolves the total paid/transferred VND amount for a tracked order.
+ * Prefers the exact Google Sheet totalAmount, falling back to item unitPrices or catalog prices
+ * so live tracking works immediately even before Apps Script is re-deployed.
+ */
+export function resolveTrackedOrderTotalAmount(
+  order: {
+    totalAmount?: number;
+    items: Array<{ productName: string; textureNote: string; qty: number; unitPrice?: number }>;
+  },
+  activeProducts: ProductItem[],
+  brandLibrary: SavedBrandCatalog[] = []
+): number {
+  const direct = Number(order.totalAmount || 0);
+  if (Number.isFinite(direct) && direct > 0) {
+    return Math.round(direct);
+  }
+
+  let total = 0;
+  for (const item of order.items || []) {
+    const qty = Number.isFinite(item.qty) && item.qty > 0 ? Math.round(item.qty) : 1;
+    const directUnit = Number(item.unitPrice || 0);
+    if (Number.isFinite(directUnit) && directUnit > 0) {
+      total += Math.round(directUnit) * qty;
+      continue;
+    }
+    const matched = resolveTrackedProduct(item.productName, item.textureNote, activeProducts, brandLibrary, false);
+    if (matched && Number.isFinite(matched.price) && matched.price > 0) {
+      total += Math.round(matched.price) * qty;
+    }
+  }
+  return total;
 }
 
 export function resolveStepAccess(params: {

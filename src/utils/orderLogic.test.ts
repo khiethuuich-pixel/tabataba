@@ -45,7 +45,9 @@ import {
   paginateItems,
   parseCartKey,
   parseCatalogImport,
+  resolveEffectiveSheetTab,
   resolveStepAccess,
+  resolveTrackedOrderTotalAmount,
   resolveTrackedProductImage,
   resolveVisibleBatchLabel,
   slugifyBrandId,
@@ -783,6 +785,104 @@ test('mergeRemoteStoreSettings and mergeRemoteStoreSchedule protect newer local 
   });
   assert.equal(acceptedNewer.mode, 'manual_closed');
 });
+
+test('resolveEffectiveSheetTab routes legacy hidden Ăn Khoai Môn to ORDER while keeping explicit tabs', () => {
+  assert.equal(DEFAULT_SHOP_SETTINGS.sheetTab, 'ORDER');
+  const defaultControls = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
+
+  // Legacy hidden brand name must never auto-create a new tab
+  assert.equal(
+    resolveEffectiveSheetTab('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, defaultControls),
+    'ORDER'
+  );
+  assert.equal(
+    resolveEffectiveSheetTab('', STOREFRONT_BRAND_PAGES, defaultControls),
+    'ORDER'
+  );
+  assert.equal(
+    resolveEffectiveSheetTab('KhoAdmin', STOREFRONT_BRAND_PAGES, defaultControls),
+    'ORDER'
+  );
+
+  // Explicit ORDER or custom Admin sheet tab is preserved
+  assert.equal(
+    resolveEffectiveSheetTab('ORDER', STOREFRONT_BRAND_PAGES, defaultControls),
+    'ORDER'
+  );
+  assert.equal(
+    resolveEffectiveSheetTab('Đợt tháng 12', STOREFRONT_BRAND_PAGES, defaultControls),
+    'Đợt tháng 12'
+  );
+
+  // If Admin re-enables Ăn Khoai Môn, using that tab name is allowed again
+  const enabledControls = {
+    ...defaultControls,
+    brand_an_khoai_mon: { enabled: true },
+  };
+  assert.equal(
+    resolveEffectiveSheetTab('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, enabledControls),
+    'Ăn Khoai Môn'
+  );
+});
+
+test('resolveTrackedOrderTotalAmount uses direct Sheet totalAmount and falls back to multi-brand catalog prices', () => {
+  const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
+
+  // Direct totalAmount from Sheet/Apps Script wins
+  assert.equal(
+    resolveTrackedOrderTotalAmount(
+      {
+        totalAmount: 258000,
+        items: [{ productName: 'D01 - Mèo Dodo mái ngố', textureNote: 'DODO', qty: 1 }],
+      },
+      allProducts,
+      BUILT_IN_BRAND_LIBRARY
+    ),
+    258000
+  );
+
+  // Legacy Apps Script response without totalAmount computes exact total from catalog prices (D13 111k + T02 36k + D49 111k = 258k)
+  assert.equal(
+    resolveTrackedOrderTotalAmount(
+      {
+        items: [
+          { productName: 'D13 - Tiramisu nguyên bản mini', textureNote: 'DODO · Chọn chất: Kem mềm', qty: 1 },
+          { productName: 'T02 - Thỏ siêu mini', textureNote: '0707TOYCLUB', qty: 1 },
+          { productName: 'D49 - Tiramisu dâu mini', textureNote: 'DODO · Chọn chất: Nougat', qty: 1 },
+        ],
+      },
+      allProducts,
+      BUILT_IN_BRAND_LIBRARY
+    ),
+    258000
+  );
+
+  // Multi-quantity item calculation (D01 115k x 2 = 230k)
+  assert.equal(
+    resolveTrackedOrderTotalAmount(
+      {
+        items: [{ productName: 'D01 - Mèo Dodo mái ngố', textureNote: 'DODO', qty: 2 }],
+      },
+      allProducts,
+      BUILT_IN_BRAND_LIBRARY
+    ),
+    230000
+  );
+
+  // Unknown item without price returns 0 cleanly
+  assert.equal(
+    resolveTrackedOrderTotalAmount(
+      {
+        items: [{ productName: 'Món lạ không tồn tại XYZ', textureNote: '', qty: 1 }],
+      },
+      allProducts,
+      BUILT_IN_BRAND_LIBRARY
+    ),
+    0
+  );
+});
+
+
 
 
 

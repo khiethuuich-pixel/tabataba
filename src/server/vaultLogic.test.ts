@@ -1315,3 +1315,112 @@ test('Persistent HttpOnly admin cookie restores session across reloads, enforces
   }
 });
 
+test('POST /api/orders/sync normalizes legacy hidden Ăn Khoai Môn sheet_tab to ORDER before calling Apps Script', async () => {
+  const nodeCrypto = await import('node:crypto');
+  const { createApiApp } = await import('./createApiApp.ts');
+  const { createPaymentProofToken } = await import('./paymentProof.ts');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-sheet-tab-'));
+  const forwardedTabs: string[] = [];
+
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+  process.env.ADMIN_SESSION_SECRET = 'test-sheet-tab-secret-1234567890';
+  const sessionSecret = nodeCrypto
+    .createHash('sha256')
+    .update(process.env.ADMIN_SESSION_SECRET, 'utf8')
+    .digest();
+
+  const mockGasUrl = 'https://script.google.com/macros/s/AKfycbTestSheetTabNormalization123456/exec';
+  const mockFetch = (async (_url: unknown, init?: RequestInit) => {
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    forwardedTabs.push(String(body.sheet_tab || ''));
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        rows_written: 1,
+        message: `Đã ghi 1 dòng vào tab ${String(body.sheet_tab || '')}`,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  const app = createApiApp({ rootDir: tmpDir, defaultGasUrl: mockGasUrl, gasFetch: mockFetch });
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const proofToken1 = createPaymentProofToken(
+      {
+        orderCode: 'BT2412-TESTTAB1',
+        expectedAmount: 115000,
+        verifiedAmount: 115000,
+        txRef: 'REF-001',
+        method: 'ai_bill',
+      },
+      sessionSecret
+    );
+
+    const res1 = await fetch(`${baseUrl}/api/orders/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gasUrl: mockGasUrl,
+        paymentProofToken: proofToken1,
+        payload: {
+          daThanhToanDu: true,
+          order_code: 'BT2412-TESTTAB1',
+          sheet_tab: 'Ăn Khoai Môn',
+          customer_name: 'Khách Test',
+          customer_contact: '0909111222',
+          order_subtotal: 115000,
+          sheet_rows: [['Khách Test', 'D01 - Mèo Dodo', 'DODO · Chọn chất: Kem mềm', 1, 115000, 115000]],
+        },
+      }),
+    });
+    assert.equal(res1.status, 200);
+    assert.equal(forwardedTabs[0], 'ORDER');
+
+    // Custom explicit tab name is still respected
+    const proofToken2 = createPaymentProofToken(
+      {
+        orderCode: 'BT2412-TESTTAB2',
+        expectedAmount: 115000,
+        verifiedAmount: 115000,
+        txRef: 'REF-002',
+        method: 'ai_bill',
+      },
+      sessionSecret
+    );
+
+    const res2 = await fetch(`${baseUrl}/api/orders/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gasUrl: mockGasUrl,
+        paymentProofToken: proofToken2,
+        payload: {
+          daThanhToanDu: true,
+          order_code: 'BT2412-TESTTAB2',
+          sheet_tab: 'Đợt Tết 2027',
+          customer_name: 'Khách Test 2',
+          customer_contact: '0909333444',
+          order_subtotal: 115000,
+          sheet_rows: [['Khách Test 2', 'D01 - Mèo Dodo', 'DODO · Chọn chất: Kem mềm', 1, 115000, 115000]],
+        },
+      }),
+    });
+    assert.equal(res2.status, 200);
+    assert.equal(forwardedTabs[1], 'Đợt Tết 2027');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    else delete process.env.ADMIN_SESSION_SECRET;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+

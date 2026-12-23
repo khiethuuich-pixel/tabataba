@@ -13,6 +13,35 @@ export function parseSheetBool(raw: unknown): boolean {
   return s === 'true' || s === '1' || s === 'yes' || s === 'x' || s === '✓' || s === 'đã xong';
 }
 
+export function parseSheetAmountVnd(raw: unknown): number {
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Math.min(1_000_000_000, Math.round(raw));
+  }
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return 0;
+  const lower = trimmed.toLowerCase();
+  if (lower === 'true' || lower === 'false') return 0;
+
+  const cleaned = lower.replace(/[₫đ\s]|vnd/gi, '');
+  if (!cleaned) return 0;
+
+  // Vietnamese/European thousands-separated integers like "258.000" or "1,250,000"
+  if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
+    const num = Number(cleaned.replace(/[.,]/g, ''));
+    return Number.isFinite(num) && num > 0 ? Math.min(1_000_000_000, Math.round(num)) : 0;
+  }
+  if (/^\d+$/.test(cleaned)) {
+    const num = Number(cleaned);
+    return Number.isFinite(num) && num > 0 ? Math.min(1_000_000_000, Math.round(num)) : 0;
+  }
+  if (/^\d+[.,]\d{1,2}$/.test(cleaned)) {
+    const num = Number(cleaned.replace(',', '.'));
+    return Number.isFinite(num) && num > 0 ? Math.min(1_000_000_000, Math.round(num)) : 0;
+  }
+  return 0;
+}
+
 /**
  * Extracts customer display name and ONLY the last 3 digits of any phone number found.
  * Never returns full phone numbers, URLs, or social handles.
@@ -158,6 +187,16 @@ export function parseSheetRowsToTrackedOrders(
 
   const orders: TrackedOrderRecord[] = [];
   let currentOrder: TrackedOrderRecord | null = null;
+  let currentSheetTotal = 0;
+  let currentItemsTotal = 0;
+
+  const finalizeCurrentOrderAmount = () => {
+    if (!currentOrder) return;
+    const resolvedTotal = currentSheetTotal > 0 ? currentSheetTotal : currentItemsTotal;
+    if (resolvedTotal > 0) {
+      currentOrder.totalAmount = resolvedTotal;
+    }
+  };
 
   for (let i = startIdx; i < matrix.length; i++) {
     const row = Array.isArray(matrix[i]) ? matrix[i] : [];
@@ -166,6 +205,7 @@ export function parseSheetRowsToTrackedOrders(
     const textureNote = String(row[2] ?? '').trim().slice(0, 120);
     const rawQty = Number(row[3] ?? 1);
     const qty = Number.isFinite(rawQty) && rawQty > 0 ? Math.min(999, Math.round(rawQty)) : 1;
+    const unitPrice = parseSheetAmountVnd(row[4]);
 
     if (!colA && !productName) {
       continue;
@@ -177,6 +217,7 @@ export function parseSheetRowsToTrackedOrders(
       .trim()
       .toLowerCase();
     const isLegacy12Col = colFStr === 'true' || colFStr === 'false';
+    const colFTotal = isLegacy12Col ? 0 : parseSheetAmountVnd(row[5]);
 
     const flags = isLegacy12Col
       ? {
@@ -197,7 +238,10 @@ export function parseSheetRowsToTrackedOrders(
         };
 
     if (colA) {
+      finalizeCurrentOrderAmount();
       const identity = extractMaskedCustomerIdentity(colA);
+      currentSheetTotal = colFTotal;
+      currentItemsTotal = 0;
       currentOrder = {
         id: `trk_${i + 1}_${identity.phoneLast3 || 'x'}`,
         customerName: identity.customerName,
@@ -205,11 +249,14 @@ export function parseSheetRowsToTrackedOrders(
         maskedCustomerLabel: identity.maskedCustomerLabel,
         sheetTab: sheetTab.slice(0, 80),
         totalQty: 0,
+        ...(colFTotal > 0 ? { totalAmount: colFTotal } : {}),
         stage: computeOrderStage(flags),
         ...flags,
         items: [],
       };
       orders.push(currentOrder);
+    } else if (colFTotal > 0 && currentSheetTotal === 0) {
+      currentSheetTotal = colFTotal;
     }
 
     if (!currentOrder || !productName) continue;
@@ -219,11 +266,15 @@ export function parseSheetRowsToTrackedOrders(
       productName,
       textureNote,
       qty,
+      ...(unitPrice > 0 ? { unitPrice } : {}),
       stage: itemStage,
       ...flags,
     };
     currentOrder.items.push(item);
     currentOrder.totalQty += qty;
+    if (unitPrice > 0) {
+      currentItemsTotal += unitPrice * qty;
+    }
 
     // Aggregate order-level flags across its items (keep furthest active progress if any item is marked)
     currentOrder.paid = currentOrder.paid || flags.paid;
@@ -238,6 +289,8 @@ export function parseSheetRowsToTrackedOrders(
     }
     currentOrder.stage = computeOrderStage(currentOrder);
   }
+
+  finalizeCurrentOrderAmount();
 
   // Return newest orders first (bottom of Google Sheet = most recent)
   return orders.filter((o) => o.items.length > 0).reverse().slice(0, 300);
@@ -271,6 +324,7 @@ export function sanitizeTrackedOrdersFromApi(
     const rawItems = Array.isArray(obj.items) ? obj.items : [];
     const items: TrackedOrderProduct[] = [];
     let totalQty = 0;
+    let itemsSubtotal = 0;
     for (const rawIt of rawItems) {
       if (!rawIt || typeof rawIt !== 'object') continue;
       const itObj = rawIt as Record<string, unknown>;
@@ -279,6 +333,7 @@ export function sanitizeTrackedOrdersFromApi(
       const textureNote = String(itObj.textureNote ?? '').trim().slice(0, 120);
       const q = Number(itObj.qty ?? 1);
       const qty = Number.isFinite(q) && q > 0 ? Math.min(999, Math.round(q)) : 1;
+      const unitPrice = parseSheetAmountVnd(itObj.unitPrice);
       const itemFlags = {
         paid: parseSheetBool(itObj.paid),
         ordered: parseSheetBool(itObj.ordered),
@@ -291,13 +346,19 @@ export function sanitizeTrackedOrdersFromApi(
         productName,
         textureNote,
         qty,
+        ...(unitPrice > 0 ? { unitPrice } : {}),
         stage: computeOrderStage(itemFlags),
         ...itemFlags,
       });
       totalQty += qty;
+      if (unitPrice > 0) {
+        itemsSubtotal += unitPrice * qty;
+      }
     }
 
     if (items.length === 0) continue;
+    const rawOrderAmount = parseSheetAmountVnd(obj.totalAmount ?? obj.paidAmount);
+    const totalAmount = rawOrderAmount > 0 ? rawOrderAmount : itemsSubtotal;
     const flags = {
       paid: parseSheetBool(obj.paid) || items.some((x) => x.paid),
       ordered: parseSheetBool(obj.ordered) || items.some((x) => x.ordered),
@@ -314,6 +375,7 @@ export function sanitizeTrackedOrdersFromApi(
       maskedCustomerLabel,
       sheetTab: (typeof obj.sheetTab === 'string' && obj.sheetTab.trim() ? obj.sheetTab : sheetTab).slice(0, 80),
       totalQty,
+      ...(totalAmount > 0 ? { totalAmount } : {}),
       stage: computeOrderStage(flags),
       ...flags,
       items,
