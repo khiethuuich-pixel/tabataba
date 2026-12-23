@@ -1210,3 +1210,108 @@ test('X-Admin-Token survives proxy Authorization stripping/overwriting and valid
     fs.rmSync(tmpDirB, { recursive: true, force: true });
   }
 });
+
+test('Persistent HttpOnly admin cookie restores session across reloads, enforces HTTPS SameSite=None Partitioned + CSRF checks, and clears on logout', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-cookie-auth-'));
+  const prevUser = process.env.ADMIN_USERNAME;
+  const prevPass = process.env.ADMIN_PASSWORD;
+  process.env.ADMIN_USERNAME = 'cookieowner';
+  process.env.ADMIN_PASSWORD = 'CookiePass2026!';
+
+  const app = createApiApp({ rootDir: tmpDir });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  try {
+    // 1. Login over HTTPS proxy emits HttpOnly; Secure; SameSite=None; Partitioned cookie
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-Proto': 'https',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ username: 'cookieowner', password: 'CookiePass2026!' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const setCookie = loginRes.headers.get('set-cookie') || '';
+    assert.ok(setCookie.includes('buri_admin_session='));
+    assert.ok(setCookie.includes('HttpOnly'));
+    assert.ok(setCookie.includes('Secure'));
+    assert.ok(setCookie.includes('SameSite=None'));
+    assert.ok(setCookie.includes('Partitioned'));
+    assert.ok(setCookie.includes('Max-Age=2592000'));
+
+    const cookiePair = setCookie.split(';')[0];
+
+    // 2. Simulate full page reload: GET /api/admin/status with ONLY the HttpOnly cookie (no Bearer / X-Admin-Token)
+    const statusRes = await fetch(`${baseUrl}/api/admin/status`, {
+      headers: {
+        Cookie: cookiePair,
+      },
+    });
+    assert.equal(statusRes.status, 200);
+    const statusJson = (await statusRes.json()) as {
+      authenticated: boolean;
+      username: string | null;
+      token?: string;
+    };
+    assert.equal(statusJson.authenticated, true);
+    assert.equal(statusJson.username, 'cookieowner');
+    assert.ok(typeof statusJson.token === 'string' && statusJson.token.length > 20);
+
+    // 3. Cross-origin cookie-only mutation WITHOUT X-Requested-With or matching Origin is blocked (403 CSRF guard)
+    const csrfBlockedRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        Origin: 'https://evil.example.com',
+      },
+      body: JSON.stringify({ brandName: 'Hacked' }),
+    });
+    assert.equal(csrfBlockedRes.status, 403);
+
+    // 4. Same-origin cookie mutation WITH X-Requested-With succeeds
+    const validMutationRes = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookiePair,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ brandName: 'Buri Tabadi' }),
+    });
+    assert.equal(validMutationRes.status, 200);
+
+    // 5. Logout revokes token jti AND clears cookie (Max-Age=0)
+    const logoutRes = await fetch(`${baseUrl}/api/admin/logout`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookiePair,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    });
+    assert.equal(logoutRes.status, 200);
+    const clearedCookie = logoutRes.headers.get('set-cookie') || '';
+    assert.ok(clearedCookie.includes('Max-Age=0'));
+
+    // 6. Old cookie is rejected after logout
+    const afterLogoutRes = await fetch(`${baseUrl}/api/admin/status`, {
+      headers: {
+        Cookie: cookiePair,
+      },
+    });
+    const afterLogoutJson = (await afterLogoutRes.json()) as { authenticated: boolean };
+    assert.equal(afterLogoutJson.authenticated, false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prevUser !== undefined) process.env.ADMIN_USERNAME = prevUser;
+    else delete process.env.ADMIN_USERNAME;
+    if (prevPass !== undefined) process.env.ADMIN_PASSWORD = prevPass;
+    else delete process.env.ADMIN_PASSWORD;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

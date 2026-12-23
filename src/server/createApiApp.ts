@@ -6,8 +6,10 @@ import dotenv from 'dotenv';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import {
+  ADMIN_SESSION_TTL_MS,
   createSessionToken,
   hashPassword,
+  parseCookieValue,
   safeStringEqual,
   sanitizeBrandInput,
   sanitizeScheduleInput,
@@ -58,6 +60,8 @@ dotenv.config();
 
 const MAX_LOGIN_ATTEMPTS = 30;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_SESSION_COOKIE_NAME = 'buri_admin_session';
+const ADMIN_SESSION_MAX_AGE_SEC = Math.floor(ADMIN_SESSION_TTL_MS / 1000);
 
 interface StoredAdminCredential {
   username: string;
@@ -644,8 +648,73 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     fs.renameSync(tmpFile, storeStateFile);
   }
 
-  function extractAdminTokenCandidates(req: Request): string[] {
-    const candidates: string[] = [];
+  function isHttpsRequest(req: Request): boolean {
+    if (req.secure) return true;
+    const forwardedProto = req.headers['x-forwarded-proto'];
+    const proto = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+    return typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https';
+  }
+
+  function buildAdminSessionCookieHeader(req: Request, value: string, maxAgeSec: number): string {
+    const parts = [
+      `${ADMIN_SESSION_COOKIE_NAME}=${value}`,
+      'Path=/',
+      `Max-Age=${maxAgeSec}`,
+      'HttpOnly',
+    ];
+    if (isHttpsRequest(req)) {
+      parts.push('Secure', 'SameSite=None', 'Partitioned');
+    } else {
+      parts.push('SameSite=Lax');
+    }
+    return parts.join('; ');
+  }
+
+  function setAdminSessionCookie(req: Request, res: Response, token: string) {
+    res.append('Set-Cookie', buildAdminSessionCookieHeader(req, token, ADMIN_SESSION_MAX_AGE_SEC));
+  }
+
+  function clearAdminSessionCookie(req: Request, res: Response) {
+    res.append('Set-Cookie', buildAdminSessionCookieHeader(req, '', 0));
+  }
+
+  function isTrustedOriginHeader(req: Request): boolean {
+    const originHeader = req.headers.origin;
+    if (typeof originHeader !== 'string' || !originHeader.trim()) {
+      return false;
+    }
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      const fwdHostRaw = req.headers['x-forwarded-host'];
+      const fwdHost = (Array.isArray(fwdHostRaw) ? fwdHostRaw[0] : fwdHostRaw || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const host = (req.headers.host || '').trim().toLowerCase();
+      return Boolean(originHost && (originHost === fwdHost || originHost === host));
+    } catch {
+      return false;
+    }
+  }
+
+  function isTrustedSameOriginMutation(req: Request): boolean {
+    const xrw = req.headers['x-requested-with'];
+    if (typeof xrw === 'string' && xrw.trim().length > 0) {
+      return true;
+    }
+    return isTrustedOriginHeader(req);
+  }
+
+  function extractAdminTokenCandidates(req: Request): Array<{ token: string; via: 'header' | 'cookie' }> {
+    const candidates: Array<{ token: string; via: 'header' | 'cookie' }> = [];
+    const seen = new Set<string>();
+    const pushCandidate = (token: string, via: 'header' | 'cookie') => {
+      if (token && !seen.has(token)) {
+        seen.add(token);
+        candidates.push({ token, via });
+      }
+    };
+
     const customHeader = req.headers['x-admin-token'];
     const customToken = Array.isArray(customHeader)
       ? (customHeader[0] || '').trim()
@@ -653,23 +722,33 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         ? customHeader.trim()
         : '';
     if (customToken) {
-      candidates.push(customToken);
+      pushCandidate(customToken, 'header');
     }
     const authHeader = req.headers.authorization || '';
     if (authHeader.startsWith('Bearer ')) {
       const bearerToken = authHeader.slice('Bearer '.length).trim();
-      if (bearerToken && !candidates.includes(bearerToken)) {
-        candidates.push(bearerToken);
+      if (bearerToken) {
+        pushCandidate(bearerToken, 'header');
       }
+    }
+    const cookieToken = parseCookieValue(req.headers.cookie, ADMIN_SESSION_COOKIE_NAME);
+    if (cookieToken) {
+      pushCandidate(cookieToken, 'cookie');
     }
     return candidates;
   }
 
-  function verifyAdminRequest(req: Request): { valid: true; username: string; jti: string } | { valid: false } {
+  function verifyAdminRequest(
+    req: Request
+  ): { valid: true; username: string; jti: string; token: string; via: 'header' | 'cookie' } | { valid: false } {
     for (const candidate of extractAdminTokenCandidates(req)) {
-      const check = verifySessionToken(candidate, sessionSecret, revokedTokens);
+      const check = verifySessionToken(candidate.token, sessionSecret, revokedTokens);
       if (check.valid) {
-        return check;
+        return {
+          ...check,
+          token: candidate.token,
+          via: candidate.via,
+        };
       }
     }
     return { valid: false };
@@ -696,6 +775,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     const check = verifyAdminRequest(req);
     if (!check.valid) {
       res.status(401).json({ error: 'Phiên đăng nhập Admin đã hết hạn hoặc không hợp lệ.' });
+      return;
+    }
+    const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+    if (check.via === 'cookie' && isMutation && !isTrustedSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Yêu cầu không hợp lệ (Origin không khớp).' });
       return;
     }
     req.adminUsername = check.username;
@@ -1441,11 +1525,23 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         ? 'claimed'
         : 'needs_claim';
 
-    res.setHeader('Cache-Control', 'no-store');
+    let restoredToken: string | null = null;
+    if (verified.valid) {
+      const hasOrigin = typeof req.headers.origin === 'string' && req.headers.origin.trim().length > 0;
+      const allowTokenRestore = !hasOrigin || isTrustedOriginHeader(req);
+      if (allowTokenRestore) {
+        restoredToken = verified.token;
+        // Refresh sliding 30-day HttpOnly cookie so active Admin stays signed in seamlessly
+        setAdminSessionCookie(req, res, verified.token);
+      }
+    }
+
+    res.setHeader('Cache-Control', 'private, no-store');
     res.json({
       mode,
       authenticated: verified.valid,
       username: verified.valid ? verified.username : null,
+      ...(restoredToken ? { token: restoredToken } : {}),
     });
   });
 
@@ -1486,7 +1582,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
 
     resetRateLimit(req);
-    const token = createSessionToken(validation.username, sessionSecret);
+    const token = createSessionToken(validation.username, sessionSecret, ADMIN_SESSION_TTL_MS);
+    setAdminSessionCookie(req, res, token);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.status(201).json({
       token,
       username: validation.username,
@@ -1518,7 +1616,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         return;
       }
       resetRateLimit(req);
-      const token = createSessionToken(envCfg.username, sessionSecret);
+      const token = createSessionToken(envCfg.username, sessionSecret, ADMIN_SESSION_TTL_MS);
+      setAdminSessionCookie(req, res, token);
+      res.setHeader('Cache-Control', 'private, no-store');
       res.json({ token, username: envCfg.username });
       return;
     }
@@ -1542,15 +1642,27 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
 
     resetRateLimit(req);
-    const token = createSessionToken(claimed.username, sessionSecret);
+    const token = createSessionToken(claimed.username, sessionSecret, ADMIN_SESSION_TTL_MS);
+    setAdminSessionCookie(req, res, token);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.json({ token, username: claimed.username });
   });
 
   // ==================== ADMIN LOGOUT ====================
-  app.post('/api/admin/logout', requireAdminAuth, (req: AuthedRequest, res) => {
-    if (req.adminJti) {
-      revokedTokens.add(req.adminJti);
+  app.post('/api/admin/logout', (req: AuthedRequest, res) => {
+    const check = verifyAdminRequest(req);
+    if (check.valid) {
+      if (check.via === 'cookie' && !isTrustedSameOriginMutation(req)) {
+        res.status(403).json({ error: 'Yêu cầu đăng xuất không hợp lệ.' });
+        return;
+      }
+      revokedTokens.add(check.jti);
+    } else if (!isTrustedSameOriginMutation(req)) {
+      res.status(401).json({ error: 'Phiên đăng nhập Admin đã hết hạn hoặc không hợp lệ.' });
+      return;
     }
+    clearAdminSessionCookie(req, res);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.json({ ok: true });
   });
 
@@ -1618,6 +1730,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
     const state = readStoreState();
     const prev = state.shopSettings || {};
+    const incomingBrandTs = Number(raw.brandControlsUpdatedAtMs);
+    const brandControlsUpdatedAtMs = sanitizedBrandControls
+      ? Number.isFinite(incomingBrandTs) && incomingBrandTs > 0
+        ? Math.max(Date.now(), Math.round(incomingBrandTs))
+        : Date.now()
+      : prev.brandControlsUpdatedAtMs;
+
     const nextShopSettings: Partial<ShopSettings> = {
       ...prev,
       ...(typeof raw.brandName === 'string' && raw.brandName.trim()
@@ -1643,7 +1762,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       ...(Number.isFinite(Number(raw.weightFeePerKg)) && Number(raw.weightFeePerKg) >= 0
         ? { weightFeePerKg: Math.min(1_000_000, Math.round(Number(raw.weightFeePerKg))) }
         : {}),
-      ...(sanitizedBrandControls ? { brandControls: sanitizedBrandControls } : {}),
+      ...(sanitizedBrandControls
+        ? {
+            brandControls: sanitizedBrandControls,
+            brandControlsUpdatedAtMs,
+          }
+        : {}),
     };
 
     writeStoreState({

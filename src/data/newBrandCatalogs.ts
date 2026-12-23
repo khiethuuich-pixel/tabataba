@@ -86,7 +86,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q01',
     name: 'Mùa đông ấm áp',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ sáp',
     weight: 0,
     price: 114000,
     packagingNote: 'Mùa đông sắc màu',
@@ -99,7 +99,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q02',
     name: 'Mùa đông ấm áp',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ sáp',
     weight: 0,
     price: 118000,
     packagingNote: 'Chocolate nóng',
@@ -112,7 +112,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q03',
     name: 'Hoa mộc tháng 10',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ giòn',
     weight: 0,
     price: 131000,
     packagingNote: 'Túi cảm giác da',
@@ -125,7 +125,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q04',
     name: 'Hoa mộc tháng 10',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ giòn',
     weight: 0,
     price: 131000,
     packagingNote: 'Túi trong',
@@ -138,7 +138,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q05',
     name: 'Soda dâu',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Nhân thuần',
     weight: 0,
     price: 100000,
     packagingNote: 'Bản phủ trong',
@@ -151,7 +151,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q06',
     name: 'Soda dâu',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Nhân thuần',
     weight: 0,
     price: 96000,
     packagingNote: 'Bản cơ bản · không topping',
@@ -164,7 +164,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q07',
     name: 'Soda nho',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Nhân thuần',
     weight: 0,
     price: 100000,
     packagingNote: 'Bản phủ trong',
@@ -177,7 +177,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q08',
     name: 'Soda nho',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Nhân thuần',
     weight: 0,
     price: 96000,
     packagingNote: 'Bản cơ bản · không topping',
@@ -190,7 +190,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q09',
     name: 'Núi Phú Sĩ',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Kem mượt',
     weight: 0,
     price: 100000,
     textureNote: 'Lực tay: Hãng chưa ghi mức cụ thể · Kem mượt. Có thể ghi chú đổi túi cảm giác da khi đặt, theo hướng dẫn hãng.',
@@ -202,7 +202,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q10',
     name: 'Một túi ngôi sao',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ giòn',
     weight: 0,
     price: 105000,
     packagingNote: 'Túi trong',
@@ -215,7 +215,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q11',
     name: 'Một túi ngôi sao',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ giòn',
     weight: 0,
     price: 105000,
     packagingNote: 'Túi cảm giác da',
@@ -228,7 +228,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q12',
     name: 'Nhà trẻ kẹo ngọt',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Vỏ giòn',
     weight: 0,
     price: 105000,
     textureNote: 'Lực tay: Rất nhẹ · Vỏ giòn. Hãng mô tả phù hợp tay ít lực.',
@@ -240,7 +240,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q13',
     name: 'Trà sữa Thái phủ kem',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Hạt perlite',
     weight: 0,
     price: 114000,
     packagingNote: 'Bản hạt perlite',
@@ -253,7 +253,7 @@ export const DO_BOP_CUA_BAN_Q_CATALOG: ProductItem[] = [
     code: 'Q14',
     name: 'Trà sữa Thái phủ kem',
     brandName: 'Đồ bóp của bạn Q',
-    group: 'Đồ bóp của bạn Q',
+    group: 'Kem mượt',
     weight: 0,
     price: 109000,
     packagingNote: 'Bản kem mượt',
@@ -268,8 +268,8 @@ type DodoRawTuple = [
   name: string,
   weight: number,
   price: number,
-  textureNote: string,
-  weightLabel?: string,
+  textureSpec: string,
+  extraNote?: string,
 ];
 
 const DODO_RAW: DodoRawTuple[] = [
@@ -308,24 +308,24 @@ const DODO_RAW: DodoRawTuple[] = [
   ['D33', 'Bánh gạo xếp tầng nhỏ', 128, 116000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D34', 'Bánh gạo xếp tầng lớn', 185, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D35', 'Bánh gạo bạc hà phủ đá vụn', 200, 167000, 'Bùn dính · 5500–8500 | Nougat · 7000–10000'],
-  ['D36', 'Toast mochi ngón tay', 185, 161000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
+  ['D36', 'Toast mochi ngón tay', 185, 161000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500'],
   ['D37', 'Swiss roll chocolate', 180, 157000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D38', 'Toast tròn kem bạc hà hai tầng', 200, 167000, 'Bùn dính · 5500–8500'],
-  ['D39', 'Pudding matcha', 190, 167000, 'Kem mềm · 3500–6500 (có thể xẹp form) | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
+  ['D39', 'Pudding matcha', 190, 167000, 'Kem mềm · 3500–6500 (có thể xẹp form) | Bùn dính · 5500–8500 | Nougat · 7000–10000', 'Kem mềm: có thể xẹp form'],
   ['D40', 'Cuộn mochi kéo sợi', 180, 157000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D41', 'Mousse chocolate hạt dẻ', 185, 161000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D42', 'Swiss roll matcha', 180, 157000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D43', 'Pie chocolate matcha Dove', 165, 142000, 'Bùn dính · 5500–8500'],
-  ['D44', 'Toast kem ốc quế vanilla', 200, 167000, 'Hãng chưa nêu chất trong phần lựa chọn ở clip.'],
+  ['D44', 'Toast kem ốc quế vanilla', 200, 167000, '', 'Hãng chưa nêu chất trong phần lựa chọn ở clip.'],
   ['D45', 'Cơm nắm cá hồi', 195, 167000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500'],
-  ['D46', 'Bánh cánh thiên thần', 190, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
+  ['D46', 'Bánh cánh thiên thần', 190, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500'],
   ['D47', 'Bánh vuông gạo nếp nhỏ', 110, 111000, 'Kem mềm · 3500–6500 | Nougat · 7000–10000'],
   ['D48', 'Bánh vuông gạo nếp lớn', 160, 142000, 'Kem mềm · 3500–6500 | Nougat · 7000–10000'],
   ['D49', 'Tiramisu dâu mini', 110, 111000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D50', 'Tiramisu dâu lớn', 175, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D51', 'Bánh mì mềm muối biển', 125, 116000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500'],
   ['D52', 'Cơm nắm mè', 160, 142000, 'Bùn dính · 5500–8500'],
-  ['D53', 'Cốc souffle cà phê hai tầng', 175, 157000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000 · Cân nặng khoảng 175g.', 'Khoảng 175g'],
+  ['D53', 'Cốc souffle cà phê hai tầng', 175, 157000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000', 'Cân nặng khoảng 175g.'],
   ['D54', 'Lát chuối gấu', 145, 130000, 'Bùn dính · 5500–8500'],
   ['D55', 'Gấu há cảo rau mini', 115, 111000, 'Kem mềm · 3500–6500'],
   ['D56', 'Miếng sữa mini nguyên bản', 100, 111000, 'Kem mềm · 3500–6500 | Bùn dính · 5000–8500'],
@@ -358,38 +358,66 @@ const DODO_RAW: DodoRawTuple[] = [
   ['D83', 'Bánh nướng hai tầng thơm cháy', 160, 142000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500'],
   ['D84', 'Bơ cắn dở', 195, 165000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
   ['D85', 'Bánh dứa vân dọc', 185, 161000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 | Nougat · 7000–10000'],
-  ['D86', 'Chocolate đen nhân dâu chảy', 160, 142000, 'Hãng chưa nêu chất trong phần lựa chọn ở clip.'],
+  ['D86', 'Chocolate đen nhân dâu chảy', 160, 142000, '', 'Hãng chưa nêu chất trong phần lựa chọn ở clip.'],
   ['D87', 'Bắp nếp', 185, 161000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500'],
   ['D88', 'Cà rốt', 180, 157000, 'Bùn dính · 5500–8500'],
   ['D89', 'Củ cải trắng', 180, 157000, 'Bùn dính · 5500–8500'],
-  ['D90', 'Khăn giấy bỏ túi nguyên bản', 190, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 · Có thể kéo sợi, lưu keo theo mô tả hãng.'],
-  ['D91', 'Khăn giấy bỏ túi trắng', 190, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500 · Có thể kéo sợi, lưu keo theo mô tả hãng.'],
+  ['D90', 'Khăn giấy bỏ túi nguyên bản', 190, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500', 'Có thể kéo sợi, lưu keo theo mô tả hãng.'],
+  ['D91', 'Khăn giấy bỏ túi trắng', 190, 151000, 'Kem mềm · 3500–6500 | Bùn dính · 5500–8500', 'Có thể kéo sợi, lưu keo theo mô tả hãng.'],
 ];
 
-function classifyDodoGroup(textureNote: string): string {
-  const hasKem = textureNote.includes('Kem mềm');
-  const hasBun = textureNote.includes('Bùn dính');
-  const hasNougat = textureNote.includes('Nougat');
+function parseDodoTextureOptions(textureSpec: string) {
+  if (!textureSpec.trim()) return [];
+  return textureSpec
+    .split('|')
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+    .map((segment) => {
+      const noteMatch = segment.match(/\(([^)]+)\)\s*$/);
+      const note = noteMatch ? noteMatch[1].trim() : undefined;
+      const core = noteMatch ? segment.slice(0, noteMatch.index).trim() : segment;
+      const parts = core.split('·').map((s) => s.trim());
+      return {
+        name: parts[0] || core,
+        ...(parts[1] ? { forceRange: parts[1] } : {}),
+        ...(note ? { note } : {}),
+      };
+    });
+}
+
+function classifyDodoGroup(textureSpec: string): string {
+  const hasKem = textureSpec.includes('Kem mềm');
+  const hasBun = textureSpec.includes('Bùn dính');
+  const hasNougat = textureSpec.includes('Nougat');
   if (hasKem && hasBun && hasNougat) return '3 chất (Kem · Bùn · Nougat)';
   if (hasKem && hasBun) return 'Kem mềm · Bùn dính';
+  if (hasKem && hasNougat) return 'Kem mềm · Nougat';
+  if (hasBun && hasNougat) return 'Bùn dính · Nougat';
+  if (hasKem) return 'Kem mềm';
   if (hasBun) return 'Bùn dính';
-  return 'Chất khác';
+  return 'Chưa nêu chất';
 }
 
 export const DODO_CATALOG: ProductItem[] = DODO_RAW.map(
-  ([code, name, weight, price, textureNote, customWeightLabel]) => ({
-    id: code,
-    code,
-    name,
-    brandName: 'DODO',
-    group: classifyDodoGroup(textureNote),
-    weight,
-    weightLabel: customWeightLabel || `${weight}g ±10g`,
-    price,
-    textureNote,
-    imageUrl: `./assets/products/${code.toLowerCase()}.jpg`,
-    inStock: true,
-  })
+  ([code, name, weight, price, textureSpec, extraNote]) => {
+    const textureOptions = parseDodoTextureOptions(textureSpec);
+    const fullTextureNote = [textureSpec, extraNote].filter(Boolean).join(' · ');
+    return {
+      id: code,
+      code,
+      name,
+      brandName: 'DODO',
+      group: classifyDodoGroup(textureSpec),
+      weight,
+      weightLabel: `${weight}g ±10g`,
+      price,
+      textureNote: fullTextureNote,
+      textureOptions,
+      ...(extraNote ? { extraNote } : {}),
+      imageUrl: `./assets/products/${code.toLowerCase()}.jpg`,
+      inStock: true,
+    };
+  }
 );
 
 export const NEW_BRAND_STOREFRONT_PAGES: StorefrontBrandPage[] = [

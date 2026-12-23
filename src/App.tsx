@@ -75,7 +75,10 @@ import {
   hasActiveBrandTimers,
   isRulePageFullyRead,
   mergeBrandLibrary,
+  mergeRemoteStoreSchedule,
+  mergeRemoteStoreSettings,
   normalizeBrandControls,
+  parseCartKey,
   resolveStepAccess,
   resolveVisibleBatchLabel,
   slugifyBrandId,
@@ -86,6 +89,7 @@ const STORAGE_KEY = 'buri_tabadi_storefront_v10';
 
 interface PersistedState {
   settings: ShopSettings;
+  storeSchedule: StoreSchedule;
   products: ProductItem[];
   ruleDeck: RulePage[];
   customer: CustomerInfo;
@@ -101,6 +105,10 @@ function readInitialState(): PersistedState {
 
   const fallback: PersistedState = {
     settings: { ...DEFAULT_SHOP_SETTINGS },
+    storeSchedule: {
+      ...DEFAULT_STORE_SCHEDULE,
+      batchLabel: DEFAULT_SHOP_SETTINGS.batchLabel,
+    },
     products: AI_CHI_YU_YUAN_NIE_CATALOG,
     ruleDeck: BURI_RULE_DECK,
     customer: autostart
@@ -137,8 +145,29 @@ function readInitialState(): PersistedState {
         DEFAULT_SHOP_SETTINGS.brandControls
       ),
     };
+    const rawSched = parsed.storeSchedule;
+    const validMode =
+      rawSched &&
+      (rawSched.mode === 'always_open' ||
+        rawSched.mode === 'timed' ||
+        rawSched.mode === 'manual_closed');
+    const restoredSchedule: StoreSchedule = validMode
+      ? {
+          ...DEFAULT_STORE_SCHEDULE,
+          ...rawSched,
+          closeAtMs:
+            Number.isFinite(Number(rawSched.closeAtMs)) && Number(rawSched.closeAtMs) > 0
+              ? Math.round(Number(rawSched.closeAtMs))
+              : 0,
+          batchLabel: rawSched.batchLabel || mergedSettings.batchLabel,
+        }
+      : {
+          ...DEFAULT_STORE_SCHEDULE,
+          batchLabel: mergedSettings.batchLabel,
+        };
     return {
       settings: mergedSettings,
+      storeSchedule: restoredSchedule,
       products:
         Array.isArray(parsed.products) && parsed.products.length > 0
           ? parsed.products
@@ -196,12 +225,10 @@ export default function App() {
   const isAdmin = Boolean(adminToken && adminUsername) || isGoogleAdmin;
   const adminDisplayLabel = adminUsername ? `ID: ${adminUsername}` : authUser?.email || '';
 
-  const [storeSchedule, setStoreSchedule] = useState<StoreSchedule>({
-    ...DEFAULT_STORE_SCHEDULE,
-    batchLabel: initial.settings.batchLabel,
-  });
+  const [storeSchedule, setStoreSchedule] = useState<StoreSchedule>(initial.storeSchedule);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [savingSchedule, setSavingSchedule] = useState(false);
+  const [savingBrandControls, setSavingBrandControls] = useState(false);
   const [adminPreviewBypass, setAdminPreviewBypass] = useState(false);
 
   // Saved Brand Library (strictly stored in hutiuxaobo@gmail.com Google Drive, never on web)
@@ -287,7 +314,7 @@ export default function App() {
     setToast('Phiên đăng nhập Admin vừa hết hạn. Bạn đăng nhập lại 1 lần nha.');
   }, []);
 
-  // Sync Admin ID+Password auth status from server on mount and whenever Admin modal opens
+  // Sync & auto-restore persistent Admin session from server HttpOnly cookie on mount and modal open
   useEffect(() => {
     let active = true;
     const tokenAtCheck = adminTokenRef.current;
@@ -295,6 +322,13 @@ export default function App() {
       if (!active) return;
       setAdminAuthMode(status ? status.mode : 'claimed');
       setAuthReady(true);
+      if (status?.authenticated && status.username) {
+        if (!adminTokenRef.current && status.token) {
+          setAdminToken(status.token);
+          setAdminUsername(status.username);
+        }
+        return;
+      }
       if (
         tokenAtCheck &&
         tokenAtCheck === adminTokenRef.current &&
@@ -320,14 +354,11 @@ export default function App() {
         if (!active || !state) return;
         if (state.shopSettings) {
           setSettings((prev) => {
-            const next: ShopSettings = {
-              ...prev,
-              ...state.shopSettings,
-              brandControls: normalizeBrandControls(
-                state.shopSettings?.brandControls ?? prev.brandControls,
-                DEFAULT_SHOP_SETTINGS.brandControls
-              ),
-            };
+            const next = mergeRemoteStoreSettings(
+              prev,
+              state.shopSettings,
+              DEFAULT_SHOP_SETTINGS.brandControls
+            );
             return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
           });
         }
@@ -337,16 +368,17 @@ export default function App() {
           );
         }
         if (state.schedule) {
-          setStoreSchedule((prev) =>
-            JSON.stringify(prev) === JSON.stringify(state.schedule) ? prev : state.schedule!
-          );
-          if (state.schedule.batchLabel) {
-            setSettings((prev) =>
-              prev.batchLabel === state.schedule?.batchLabel
-                ? prev
-                : { ...prev, batchLabel: state.schedule!.batchLabel }
-            );
-          }
+          setStoreSchedule((prev) => {
+            const merged = mergeRemoteStoreSchedule(prev, state.schedule);
+            if (merged.batchLabel && merged !== prev) {
+              setSettings((sPrev) =>
+                sPrev.batchLabel === merged.batchLabel
+                  ? sPrev
+                  : { ...sPrev, batchLabel: merged.batchLabel }
+              );
+            }
+            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+          });
         }
         if (state.activeCatalog && state.activeCatalog.products.length > 0) {
           setActiveBrandId((prev) =>
@@ -529,6 +561,7 @@ export default function App() {
     try {
       const payload: PersistedState = {
         settings,
+        storeSchedule,
         products,
         ruleDeck,
         customer: { name: '', contact: '', note: '' },
@@ -540,7 +573,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings, products, ruleDeck, cart, orderHistory]);
+  }, [settings, storeSchedule, products, ruleDeck, cart, orderHistory]);
 
   useEffect(() => {
     document.body.dataset.step = String(step);
@@ -695,8 +728,9 @@ export default function App() {
     return createOrderCode(new Date(), undefined, used);
   };
 
-  const handleUpdateQty = (productId: string, nextQty: number) => {
-    const currentQty = cart[productId] || 0;
+  const handleUpdateQty = (cartKey: string, nextQty: number) => {
+    const currentQty = cart[cartKey] || 0;
+    const { productId } = parseCartKey(cartKey);
     if (nextQty > currentQty) {
       const ownerBrand = allManagedBrandPages.find((bp) =>
         bp.products.some((p) => p.id === productId)
@@ -720,65 +754,67 @@ export default function App() {
     setCart((prev) => {
       const copy = { ...prev };
       if (nextQty <= 0) {
-        delete copy[productId];
+        delete copy[cartKey];
       } else {
-        copy[productId] = nextQty;
+        copy[cartKey] = nextQty;
       }
       return copy;
     });
   };
 
-  const handleUpdateBrandControl = (brandId: string, nextConfig: BrandAvailabilityConfig) => {
+  const handleSaveBrandControls = async (
+    nextControls: Record<string, BrandAvailabilityConfig>
+  ): Promise<boolean> => {
     if (!isAdmin) {
-      showToast('Chỉ Admin sau khi đăng nhập mới có thể bật/tắt hoặc hẹn giờ hãng.');
-      return;
+      showToast('Chỉ Admin sau khi đăng nhập mới có thể lưu cài đặt đóng/mở hãng.');
+      return false;
     }
-    const nextBrandControls: Record<string, BrandAvailabilityConfig> = {
-      ...effectiveBrandControls,
-      [brandId]: nextConfig,
-    };
+    const updatedAtMs = Date.now();
+    const normalizedControls = normalizeBrandControls(
+      nextControls,
+      DEFAULT_SHOP_SETTINGS.brandControls
+    );
     const nextSettings: ShopSettings = {
       ...settings,
-      brandControls: nextBrandControls,
+      brandControls: normalizedControls,
+      brandControlsUpdatedAtMs: updatedAtMs,
     };
-    const brandName =
-      allManagedBrandPages.find((bp) => bp.brandId === brandId)?.brandName || brandId;
     setSettings(nextSettings);
-    setNowMs(Date.now());
+    setNowMs(updatedAtMs);
 
-    const statusMsg =
-      nextConfig.enabled === false
-        ? `Đã ẩn hãng "${brandName}" khỏi trang Chọn sản phẩm.`
-        : nextConfig.openAtMs || nextConfig.closeAtMs
-          ? `Đã lưu lịch đóng/mở riêng cho hãng "${brandName}"!`
-          : `Đã mở hiển thị hãng "${brandName}" trên trang Chọn sản phẩm!`;
+    if (!adminToken) {
+      showToast('Đã lưu cài đặt đóng/mở từng hãng!');
+      return true;
+    }
 
-    if (adminToken) {
-      void saveShopSettingsViaApi(adminToken, nextSettings)
-        .then((saved) => {
-          setSettings((prev) => ({
-            ...prev,
-            ...saved,
-            brandControls: normalizeBrandControls(
-              saved.brandControls ?? nextBrandControls,
-              DEFAULT_SHOP_SETTINGS.brandControls
-            ),
-          }));
-          showToast(statusMsg);
-        })
-        .catch((err) => {
-          if (isAdminUnauthorizedError(err)) {
-            handleAdminSessionExpired();
-            return;
-          }
-          showToast(
-            err instanceof Error
-              ? err.message
-              : 'Đã cập nhật cục bộ (chưa đồng bộ được cấu hình hãng lên máy chủ).'
-          );
-        });
-    } else {
-      showToast(statusMsg);
+    setSavingBrandControls(true);
+    try {
+      const saved = await saveShopSettingsViaApi(adminToken, nextSettings);
+      const savedTs = Math.max(updatedAtMs, Number(saved.brandControlsUpdatedAtMs) || 0);
+      setSettings((prev) => ({
+        ...prev,
+        ...saved,
+        brandControls: normalizeBrandControls(
+          saved.brandControls ?? normalizedControls,
+          DEFAULT_SHOP_SETTINGS.brandControls
+        ),
+        brandControlsUpdatedAtMs: savedTs,
+      }));
+      showToast('Đã lưu cài đặt đóng/mở từng hãng & đồng bộ!');
+      return true;
+    } catch (err) {
+      if (isAdminUnauthorizedError(err)) {
+        handleAdminSessionExpired();
+        return false;
+      }
+      showToast(
+        err instanceof Error
+          ? `${err.message} (đã giữ cài đặt trên máy này)`
+          : 'Đã lưu cài đặt trên máy này (chưa đồng bộ được máy chủ lúc này).'
+      );
+      return true;
+    } finally {
+      setSavingBrandControls(false);
     }
   };
 
@@ -1073,9 +1109,7 @@ export default function App() {
 
   const handleSignOutAdmin = async () => {
     try {
-      if (adminToken) {
-        await logoutAdminSession(adminToken);
-      }
+      await logoutAdminSession(adminToken);
       if (authUser) {
         await signOutAdmin();
       }
@@ -1095,31 +1129,40 @@ export default function App() {
 
   const handleSaveStoreSchedule = async (next: StoreSchedule): Promise<boolean> => {
     setSavingSchedule(true);
+    const stampedAtMs = Date.now();
+    const stampedNext: StoreSchedule = {
+      ...next,
+      updatedAtMs: stampedAtMs,
+    };
     try {
-      let savedSchedule: StoreSchedule = next;
+      let savedSchedule: StoreSchedule = stampedNext;
       if (adminToken) {
-        savedSchedule = await saveScheduleViaApi(adminToken, next);
+        savedSchedule = await saveScheduleViaApi(adminToken, stampedNext);
       }
       if (isGoogleAdmin) {
-        await saveStoreScheduleToFirestore(next);
+        await saveStoreScheduleToFirestore(stampedNext);
       }
       if (!adminToken && !isGoogleAdmin) {
         throw new Error('Chưa đăng nhập Admin');
       }
-      setStoreSchedule(savedSchedule);
+      const finalizedSchedule: StoreSchedule = {
+        ...savedSchedule,
+        updatedAtMs: Math.max(stampedAtMs, Number(savedSchedule.updatedAtMs) || 0),
+      };
+      setStoreSchedule(finalizedSchedule);
       setNowMs(Date.now());
-      if (savedSchedule.mode !== 'manual_closed') {
+      if (finalizedSchedule.mode !== 'manual_closed') {
         setAdminPreviewBypass(false);
       }
-      if (savedSchedule.batchLabel && savedSchedule.batchLabel !== settings.batchLabel) {
-        setSettings((prev) => ({ ...prev, batchLabel: savedSchedule.batchLabel }));
+      if (finalizedSchedule.batchLabel && finalizedSchedule.batchLabel !== settings.batchLabel) {
+        setSettings((prev) => ({ ...prev, batchLabel: finalizedSchedule.batchLabel }));
       }
-      if (savedSchedule.mode === 'timed') {
-        showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(savedSchedule.closeAtMs)}.`);
-      } else if (savedSchedule.mode === 'manual_closed') {
+      if (finalizedSchedule.mode === 'timed') {
+        showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(finalizedSchedule.closeAtMs)}.`);
+      } else if (finalizedSchedule.mode === 'manual_closed') {
         showToast('Đã đóng web ngay lập tức cho tất cả khách hàng.');
       } else {
-        showToast('Đã mở web không giới hạn thời gian.');
+        showToast('Đã lưu cài đặt giờ mở web!');
       }
       return true;
     } catch (err) {
@@ -1354,7 +1397,8 @@ export default function App() {
         activeBrandId={activeBrandId}
         savingLibrary={savingLibrary}
         brandLibrarySync={brandLibrarySync}
-        onUpdateBrandControl={handleUpdateBrandControl}
+        savingBrandControls={savingBrandControls}
+        onSaveBrandControls={handleSaveBrandControls}
         onRefreshBrandLibrary={handleRefreshBrandLibrary}
         onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}
         onActivateBrandFromLibrary={handleActivateBrandFromLibrary}
@@ -1374,6 +1418,7 @@ export default function App() {
           const mergedNext: ShopSettings = {
             ...next,
             brandControls: effectiveBrandControls,
+            brandControlsUpdatedAtMs: settings.brandControlsUpdatedAtMs,
           };
           setSettings(mergedNext);
           if (adminToken) {
@@ -1385,6 +1430,10 @@ export default function App() {
                   brandControls: normalizeBrandControls(
                     saved.brandControls ?? effectiveBrandControls,
                     DEFAULT_SHOP_SETTINGS.brandControls
+                  ),
+                  brandControlsUpdatedAtMs: Math.max(
+                    Number(prev.brandControlsUpdatedAtMs) || 0,
+                    Number(saved.brandControlsUpdatedAtMs) || 0
                   ),
                 }));
                 showToast('Đã lưu cài đặt Sheet & đồng bộ sang mọi thiết bị!');

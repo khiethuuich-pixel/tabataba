@@ -2,9 +2,24 @@ import crypto from 'node:crypto';
 import type { ProductItem, SavedBrandCatalog, StoreSchedule, StoreScheduleMode } from '../types/order.ts';
 
 const SCRYPT_KEYLEN = 64;
-const DEFAULT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const ADMIN_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days persistent admin session
+const DEFAULT_TOKEN_TTL_MS = ADMIN_SESSION_TTL_MS;
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,40}$/;
 const BRAND_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function parseCookieValue(cookieHeader: string | undefined, cookieName: string): string {
+  if (!cookieHeader || typeof cookieHeader !== 'string' || !cookieName) return '';
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === cookieName) {
+      return part.slice(eqIdx + 1).trim();
+    }
+  }
+  return '';
+}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');

@@ -6,6 +6,7 @@ export interface AdminStatusResponse {
   mode: 'needs_claim' | 'claimed' | 'env_configured';
   authenticated: boolean;
   username: string | null;
+  token: string | null;
 }
 
 export interface StoreStateResponse {
@@ -16,7 +17,10 @@ export interface StoreStateResponse {
 }
 
 function authHeaders(token: string | null): Record<string, string> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
     headers['X-Admin-Token'] = token;
@@ -24,12 +28,15 @@ function authHeaders(token: string | null): Record<string, string> {
   return headers;
 }
 
-function tokenOnlyHeaders(token: string | null): Record<string, string> | undefined {
-  if (!token) return undefined;
-  return {
-    Authorization: `Bearer ${token}`,
-    'X-Admin-Token': token,
+function tokenOnlyHeaders(token: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
   };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+    headers['X-Admin-Token'] = token;
+  }
+  return headers;
 }
 
 export class AdminApiError extends Error {
@@ -81,6 +88,7 @@ export async function fetchAdminStatus(token: string | null): Promise<AdminStatu
   try {
     const res = await fetch('/api/admin/status', {
       cache: 'no-store',
+      credentials: 'same-origin',
       headers: tokenOnlyHeaders(token),
     });
     if (!res.ok) return null;
@@ -93,6 +101,7 @@ export async function fetchAdminStatus(token: string | null): Promise<AdminStatu
       mode,
       authenticated: Boolean(data.authenticated),
       username: typeof data.username === 'string' ? data.username : null,
+      token: typeof data.token === 'string' && data.token.trim() ? data.token.trim() : null,
     };
   } catch {
     return null;
@@ -107,7 +116,11 @@ export async function claimAdminAccount(
   try {
     res = await fetch('/api/admin/claim', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
       body: JSON.stringify({ username, password }),
     });
   } catch {
@@ -135,7 +148,11 @@ export async function loginAdminWithPassword(
   try {
     res = await fetch('/api/admin/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
       body: JSON.stringify({ username, password }),
     });
   } catch {
@@ -155,10 +172,10 @@ export async function loginAdminWithPassword(
 }
 
 export async function logoutAdminSession(token: string | null): Promise<void> {
-  if (!token) return;
   try {
     await fetch('/api/admin/logout', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: authHeaders(token),
     });
   } catch {

@@ -28,8 +28,10 @@ import {
   formatCountdownVi,
   formatProductWeightLabel,
   formatVnd,
-  getProductGroups,
+  getBrandTextureFilters,
   getProductTexture,
+  getProductTotalQtyInCart,
+  makeCartKey,
   paginateItems,
 } from '../utils/orderLogic';
 
@@ -78,6 +80,7 @@ export function CatalogStep({
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [previewProduct, setPreviewProduct] = useState<ProductItem | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [selectedTextures, setSelectedTextures] = useState<Record<string, string>>({});
 
   const hasExplicitBrandPages = Array.isArray(brandPages);
   const resolvedBrandPages: StorefrontBrandPage[] = hasExplicitBrandPages
@@ -137,20 +140,36 @@ export function CatalogStep({
     return evaluateBrandAvailability(brandControls?.[bid], nowMs);
   };
 
-  const groups = getProductGroups(currentProducts);
-  const hasMultipleGroups = groups.length > 1;
+  const brandFilters = getBrandTextureFilters(currentProducts);
+  const hasMultipleGroups = brandFilters.length > 1;
   const hasMultipleBrands = resolvedBrandPages.length > 1;
+  const brandUsesPerItemTextureOptions = currentProducts.some(
+    (p) => Array.isArray(p.textureOptions) && p.textureOptions.length > 0
+  );
 
-  const groupCounts = groups.reduce<Record<string, number>>((acc, g) => {
-    acc[g] = currentProducts.filter((p) => p.group === g && p.inStock !== false).length;
-    return acc;
-  }, {});
-
-  // Count how many units in cart belong to each brand page
+  // Count how many units in cart belong to each brand page (supporting composite productId::texture keys)
   const brandCartCounts = resolvedBrandPages.reduce<Record<string, number>>((acc, bp) => {
-    acc[bp.brandId] = bp.products.reduce((sum, p) => sum + (cart[p.id] || 0), 0);
+    acc[bp.brandId] = bp.products.reduce(
+      (sum, p) => sum + getProductTotalQtyInCart(p.id, cart),
+      0
+    );
     return acc;
   }, {});
+
+  // Resolve the active texture choice for a product (defaults to active texture filter if valid, or first option)
+  const resolveActiveTexture = (item: ProductItem): string | undefined => {
+    const opts = item.textureOptions;
+    if (!opts || opts.length === 0) return undefined;
+    if (opts.length === 1) return opts[0].name;
+    const explicit = selectedTextures[item.id];
+    if (explicit && opts.some((o) => o.name === explicit)) {
+      return explicit;
+    }
+    if (selectedGroup !== 'Tất cả' && opts.some((o) => o.name === selectedGroup)) {
+      return selectedGroup;
+    }
+    return opts[0].name;
+  };
 
   // When "Đã chọn" filter is active, show all selected products across every brand page so customers can review seamlessly
   const filterSource = onlySelected ? combinedProducts : currentProducts;
@@ -330,7 +349,11 @@ export function CatalogStep({
             {hasMultipleGroups && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="tabular-nums">{groups.length} nhóm chất</span>
+                <span className="tabular-nums">
+                  {brandUsesPerItemTextureOptions
+                    ? `${brandFilters.filter((f) => f.label !== 'Chưa nêu chất').length} phân loại chất`
+                    : `${brandFilters.length} nhóm chất`}
+                </span>
               </>
             )}
           </p>
@@ -369,7 +392,8 @@ export function CatalogStep({
         {hasMultipleGroups && !onlySelected && (
           <div
             role="tablist"
-            aria-label="Phân nhóm sản phẩm"
+            aria-label="Lọc theo phân loại chất"
+            data-testid="texture-filter-bar"
             className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x scroll-px-3 pb-1 -mx-3 px-3 sm:mx-0 sm:px-0"
           >
             <button
@@ -386,22 +410,22 @@ export function CatalogStep({
               Tất cả ({currentProducts.length})
             </button>
 
-            {groups.map((group) => {
-              const active = selectedGroup === group;
+            {brandFilters.map((filterOpt) => {
+              const active = selectedGroup === filterOpt.label;
               return (
                 <button
-                  key={group}
+                  key={filterOpt.label}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => handleGroupChange(group)}
+                  onClick={() => handleGroupChange(filterOpt.label)}
                   className={`min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
                     active
                       ? 'bg-[#3B2118] text-white border-[#3B2118]'
                       : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA] hover:text-[#3B2118]'
                   }`}
                 >
-                  {group} ({groupCounts[group] || 0})
+                  {filterOpt.label} ({filterOpt.count})
                 </button>
               );
             })}
@@ -515,7 +539,17 @@ export function CatalogStep({
           className="mt-5 sm:mt-6 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-5"
         >
           {pagination.pageItems.map((item) => {
-            const qty = cart[item.id] || 0;
+            const hasTextureOptions = Array.isArray(item.textureOptions);
+            const textureOpts = item.textureOptions || [];
+            const hasMultipleTextureChoices = textureOpts.length > 1;
+            const activeTextureName = resolveActiveTexture(item);
+            const activeTextureObj = textureOpts.find((o) => o.name === activeTextureName);
+            const activeCartKey = makeCartKey(
+              item.id,
+              textureOpts.length > 0 ? activeTextureName : undefined
+            );
+            const activeQty = cart[activeCartKey] || 0;
+            const totalItemQty = getProductTotalQtyInCart(item.id, cart);
             const groupMeta = GROUP_META_MAP[item.group];
             const imgSrc = item.imageUrl || groupMeta?.imageSrc || '';
             const imgKey = `${item.id}:${imgSrc}`;
@@ -523,9 +557,10 @@ export function CatalogStep({
             const textureText = getProductTexture(item);
             const weightDisplay = formatProductWeightLabel(item);
             const showGroupLine =
-              onlySelected ||
-              item.group !== activeBrandPage.brandName ||
-              Boolean(item.packagingNote);
+              !hasTextureOptions &&
+              (onlySelected ||
+                item.group !== activeBrandPage.brandName ||
+                Boolean(item.packagingNote));
 
             const itemBrandStatus = getProductBrandStatus(item.id);
             const itemCanOrder = itemBrandStatus.isOpen;
@@ -535,7 +570,7 @@ export function CatalogStep({
                 key={item.id}
                 data-product-id={item.id}
                 className={`group flex flex-col bg-white rounded-2xl sm:rounded-3xl border-2 overflow-hidden transition-all duration-200 hover:-translate-y-0.5 ${
-                  qty > 0
+                  totalItemQty > 0
                     ? 'border-[#F47A9A] shadow-[0_4px_0_#F8B9CA]'
                     : 'border-[#F5D3DE] shadow-[0_3px_0_#FCE6EE] hover:border-[#F49EB6]'
                 }`}
@@ -611,10 +646,84 @@ export function CatalogStep({
                     </p>
                   )}
 
-                  {textureText && textureText !== item.group && (
-                    <p className="mt-1 text-[11px] sm:text-xs text-[#7A554A] line-clamp-3 leading-relaxed">
-                      {textureText}
-                    </p>
+                  {/* Per-Product Brand-Specific Texture Picker (Only for catalogs with selectable textures) */}
+                  {hasTextureOptions ? (
+                    <div className="mt-2 space-y-1.5" data-testid={`texture-picker-${item.id}`}>
+                      {hasMultipleTextureChoices ? (
+                        <>
+                          <span className="block text-[10px] sm:text-[11px] font-bold text-[#825B50]">
+                            Chọn phân loại chất:
+                          </span>
+                          <div
+                            role="radiogroup"
+                            aria-label={`Chọn chất cho ${item.code} ${item.name}`}
+                            className="flex flex-wrap gap-1"
+                          >
+                            {textureOpts.map((opt) => {
+                              const isChosen = opt.name === activeTextureName;
+                              const optQty = cart[makeCartKey(item.id, opt.name)] || 0;
+                              return (
+                                <button
+                                  key={opt.name}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={isChosen}
+                                  data-testid={`texture-opt-${item.id}-${opt.name}`}
+                                  onClick={() =>
+                                    setSelectedTextures((prev) => ({ ...prev, [item.id]: opt.name }))
+                                  }
+                                  className={`px-2 py-1 text-[11px] font-bold rounded-lg border transition-colors cursor-pointer ${
+                                    isChosen
+                                      ? 'bg-[#D43F6B] text-white border-[#D43F6B]'
+                                      : optQty > 0
+                                        ? 'bg-[#FFEFF4] text-[#9E1F4E] border-[#F47A9A]'
+                                        : 'bg-[#FFF8FA] text-[#5C3B31] border-[#F3D2DC] hover:bg-[#FFEFF4]'
+                                  }`}
+                                >
+                                  <span>{opt.name}</span>
+                                  {optQty > 0 && (
+                                    <span className="ml-1 font-mono tabular-nums opacity-95">
+                                      ({optQty})
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {activeTextureObj && (
+                            <p className="text-[11px] text-[#7A554A] leading-snug tabular-nums">
+                              {activeTextureObj.forceRange ? (
+                                <>
+                                  Lực tay: <strong className="font-mono text-[#5C3B31]">{activeTextureObj.forceRange}</strong>
+                                </>
+                              ) : null}
+                              {activeTextureObj.note ? ` · ${activeTextureObj.note}` : ''}
+                            </p>
+                          )}
+                        </>
+                      ) : textureOpts.length === 1 ? (
+                        <div className="inline-flex flex-wrap items-center gap-1 px-2 py-1 rounded-lg bg-[#FFF5F8] border border-[#F3D2DC] text-[11px] text-[#5C3B31]">
+                          <strong className="text-[#9E1F4E]">{textureOpts[0].name}</strong>
+                          {textureOpts[0].forceRange && (
+                            <span className="font-mono tabular-nums text-[#7A554A]">
+                              · {textureOpts[0].forceRange}
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
+
+                      {item.extraNote &&
+                        (!activeTextureObj?.note || !item.extraNote.includes(activeTextureObj.note)) && (
+                          <p className="text-[11px] text-[#7A554A] leading-snug">{item.extraNote}</p>
+                        )}
+                    </div>
+                  ) : (
+                    textureText &&
+                    textureText !== item.group && (
+                      <p className="mt-1 text-[11px] sm:text-xs text-[#7A554A] line-clamp-3 leading-relaxed">
+                        {textureText}
+                      </p>
+                    )
                   )}
 
                   {/* Price & Selection Controls */}
@@ -628,12 +737,12 @@ export function CatalogStep({
                       </span>
                     </div>
 
-                    {qty === 0 ? (
+                    {activeQty === 0 ? (
                       <button
                         type="button"
                         disabled={!itemCanOrder}
-                        onClick={() => onUpdateQty(item.id, 1)}
-                        aria-label={`Chọn ${item.code} ${item.name}`}
+                        onClick={() => onUpdateQty(activeCartKey, 1)}
+                        aria-label={`Chọn ${item.code} ${item.name}${activeTextureName ? ` (${activeTextureName})` : ''}`}
                         className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold text-[#D43F6B] bg-[#FFEFF4] border border-[#F5C5D4] hover:bg-[#D43F6B] hover:text-white hover:border-[#D43F6B] active:scale-[0.98] disabled:bg-[#F5EDF0] disabled:text-[#9C7D85] disabled:border-[#E8D5DC] disabled:cursor-not-allowed rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         {itemCanOrder ? (
@@ -654,23 +763,23 @@ export function CatalogStep({
                       <div className="w-full sm:w-auto min-h-[42px] sm:min-h-[38px] inline-flex items-center justify-between sm:justify-center gap-1 bg-[#FFEFF4] border border-[#F49EB6] rounded-xl p-0.5">
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(item.id, qty - 1)}
-                          aria-label={`Giảm số lượng ${item.code} ${item.name}`}
+                          onClick={() => onUpdateQty(activeCartKey, activeQty - 1)}
+                          aria-label={`Giảm số lượng ${item.code} ${item.name}${activeTextureName ? ` (${activeTextureName})` : ''}`}
                           className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 transition-all cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                         <span
-                          aria-label={`Số lượng ${item.code}`}
+                          aria-label={`Số lượng ${item.code}${activeTextureName ? ` ${activeTextureName}` : ''}`}
                           className="min-w-6 text-center font-mono tabular-nums text-xs font-bold text-[#3B2118]"
                         >
-                          {qty}
+                          {activeQty}
                         </span>
                         <button
                           type="button"
                           disabled={!itemCanOrder}
-                          onClick={() => onUpdateQty(item.id, qty + 1)}
-                          aria-label={`Tăng số lượng ${item.code} ${item.name}`}
+                          onClick={() => onUpdateQty(activeCartKey, activeQty + 1)}
+                          aria-label={`Tăng số lượng ${item.code} ${item.name}${activeTextureName ? ` (${activeTextureName})` : ''}`}
                           className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed transition-all cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -778,7 +887,13 @@ export function CatalogStep({
 
       {/* Product Image Lightbox (Bottom Sheet on Mobile, Centered Card on Desktop) */}
       {previewProduct && (() => {
-        const previewQty = cart[previewProduct.id] || 0;
+        const previewTextureOpts = previewProduct.textureOptions || [];
+        const previewActiveTexture = resolveActiveTexture(previewProduct);
+        const previewCartKey = makeCartKey(
+          previewProduct.id,
+          previewTextureOpts.length > 0 ? previewActiveTexture : undefined
+        );
+        const previewQty = cart[previewCartKey] || 0;
         const previewBrandStatus = getProductBrandStatus(previewProduct.id);
         const previewCanOrder = previewBrandStatus.isOpen;
         const previewWeight = formatProductWeightLabel(previewProduct);
@@ -838,9 +953,52 @@ export function CatalogStep({
                     {previewProduct.packagingNote}
                   </p>
                 )}
-                <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                  <strong>Mô tả / Chất:</strong> {getProductTexture(previewProduct)}
-                </p>
+
+                {previewTextureOpts.length > 1 ? (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-xs font-bold text-[#3B2118]">Chọn phân loại chất:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {previewTextureOpts.map((opt) => {
+                        const chosen = opt.name === previewActiveTexture;
+                        const optQty = cart[makeCartKey(previewProduct.id, opt.name)] || 0;
+                        return (
+                          <button
+                            key={opt.name}
+                            type="button"
+                            onClick={() =>
+                              setSelectedTextures((prev) => ({
+                                ...prev,
+                                [previewProduct.id]: opt.name,
+                              }))
+                            }
+                            className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-colors cursor-pointer ${
+                              chosen
+                                ? 'bg-[#D43F6B] text-white border-[#D43F6B]'
+                                : 'bg-[#FFF8FA] text-[#5C3B31] border-[#F3D2DC] hover:bg-[#FFEFF4]'
+                            }`}
+                          >
+                            <span>{opt.name}</span>
+                            {opt.forceRange ? (
+                              <span className="ml-1 font-mono font-normal opacity-90">
+                                · {opt.forceRange}
+                              </span>
+                            ) : null}
+                            {optQty > 0 ? <span className="ml-1 font-mono">({optQty})</span> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {previewProduct.extraNote && (
+                      <p className="text-xs text-[#7A554A] leading-relaxed">
+                        {previewProduct.extraNote}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
+                    <strong>Mô tả / Chất:</strong> {getProductTexture(previewProduct)}
+                  </p>
+                )}
 
                 <div className="pt-3 border-t border-dashed border-[#F5CBD8] flex items-center justify-between gap-3">
                   <div>
@@ -854,7 +1012,7 @@ export function CatalogStep({
                     <div className="inline-flex items-center gap-1.5 bg-[#FFEFF4] border border-[#F49EB6] rounded-2xl p-1">
                       <button
                         type="button"
-                        onClick={() => onUpdateQty(previewProduct.id, previewQty - 1)}
+                        onClick={() => onUpdateQty(previewCartKey, previewQty - 1)}
                         aria-label={`Giảm số lượng ${previewProduct.code}`}
                         className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
                       >
@@ -866,7 +1024,7 @@ export function CatalogStep({
                       <button
                         type="button"
                         disabled={!previewCanOrder}
-                        onClick={() => onUpdateQty(previewProduct.id, previewQty + 1)}
+                        onClick={() => onUpdateQty(previewCartKey, previewQty + 1)}
                         aria-label={`Tăng số lượng ${previewProduct.code}`}
                         className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-[#D43F6B] hover:bg-white active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                       >
@@ -878,15 +1036,19 @@ export function CatalogStep({
                       type="button"
                       disabled={!previewCanOrder}
                       onClick={() => {
-                        onUpdateQty(previewProduct.id, 1);
-                        setPreviewProduct(null);
+                        onUpdateQty(previewCartKey, 1);
+                        if (previewTextureOpts.length <= 1) {
+                          setPreviewProduct(null);
+                        }
                       }}
                       className="min-h-[48px] inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:scale-[0.98] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer"
                     >
                       {previewCanOrder ? (
                         <>
                           <Plus className="w-4 h-4" aria-hidden="true" />
-                          <span>Thêm vào giỏ</span>
+                          <span>
+                            {previewActiveTexture ? `Thêm (${previewActiveTexture})` : 'Thêm vào giỏ'}
+                          </span>
                         </>
                       ) : (
                         <>
@@ -957,7 +1119,7 @@ export function CatalogStep({
                     .join(' · ');
 
                   return (
-                    <div key={line.product.id} className="py-3.5 sm:py-4 flex items-center justify-between gap-2.5 sm:gap-3">
+                    <div key={line.cartKey} className="py-3.5 sm:py-4 flex items-center justify-between gap-2.5 sm:gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {line.product.imageUrl && (
                           <img
@@ -973,6 +1135,11 @@ export function CatalogStep({
                             {line.product.name}
                             {line.product.packagingNote ? ` (${line.product.packagingNote})` : ''}
                           </p>
+                          {line.selectedTexture && (
+                            <p className="text-xs font-bold text-[#9E1F4E] truncate">
+                              Chất: {line.selectedTextureDetail || line.selectedTexture}
+                            </p>
+                          )}
                           <p className="text-xs font-mono tabular-nums font-semibold text-[#D43F6B] mt-0.5">
                             {formatVnd(line.product.price)} × {line.qty} = {formatVnd(line.lineTotal)}
                           </p>
@@ -982,8 +1149,8 @@ export function CatalogStep({
                       <div className="inline-flex items-center gap-0.5 bg-[#FFEFF4] border border-[#F5C5D4] rounded-xl p-0.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(line.product.id, line.qty - 1)}
-                          aria-label={`Giảm ${line.product.code}`}
+                          onClick={() => onUpdateQty(line.cartKey, line.qty - 1)}
+                          aria-label={`Giảm ${line.product.code}${line.selectedTexture ? ` ${line.selectedTexture}` : ''}`}
                           className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -993,8 +1160,8 @@ export function CatalogStep({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onUpdateQty(line.product.id, line.qty + 1)}
-                          aria-label={`Tăng ${line.product.code}`}
+                          onClick={() => onUpdateQty(line.cartKey, line.qty + 1)}
+                          aria-label={`Tăng ${line.product.code}${line.selectedTexture ? ` ${line.selectedTexture}` : ''}`}
                           className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" aria-hidden="true" />

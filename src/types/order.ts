@@ -104,6 +104,12 @@ export interface StorefrontBrandPage {
   products: ProductItem[];
 }
 
+export interface ProductTextureOption {
+  name: string;
+  forceRange?: string;
+  note?: string;
+}
+
 export interface ProductItem {
   id: string;
   code: string;
@@ -115,6 +121,8 @@ export interface ProductItem {
   price: number; // VND
   packagingNote?: string; // packaging or variant label
   textureNote?: string;
+  textureOptions?: ProductTextureOption[]; // selectable brand-specific texture options
+  extraNote?: string; // brand-specific extra note (e.g. D53, D90, D91)
   imageUrl?: string;
   inStock?: boolean;
 }
@@ -166,10 +174,14 @@ export interface ShopSettings {
   weightFeePerKg: number;
   paymentMode: PaymentGateMode;
   brandControls?: Record<string, BrandAvailabilityConfig>;
+  brandControlsUpdatedAtMs?: number;
 }
 
 export interface CartLineItem {
+  cartKey: string;
   product: ProductItem;
+  selectedTexture?: string;
+  selectedTextureDetail?: string;
   qty: number;
   lineTotal: number;
   lineWeight: number;

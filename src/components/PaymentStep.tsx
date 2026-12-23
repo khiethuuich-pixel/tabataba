@@ -454,7 +454,8 @@ export function PaymentStep({
       `Mã đơn: ${submittedOrder.orderCode}`,
       `Khách: ${submittedOrder.customer.name} (${submittedOrder.customer.contact})`,
       ...submittedOrder.summary.items.map(
-        (l) => `- ${l.product.code} ${l.product.name} (${l.product.group}) x${l.qty}: ${formatVnd(l.lineTotal)}`
+        (l) =>
+          `- ${l.product.code} ${l.product.name} (${l.selectedTextureDetail || l.selectedTexture || l.product.group}) x${l.qty}: ${formatVnd(l.lineTotal)}`
       ),
       `Tổng SL: ${submittedOrder.summary.totalQty} món (${formatWeight(submittedOrder.summary.totalWeightGram)})`,
       `Tổng tiền hàng: ${formatVnd(submittedOrder.summary.subtotalVnd)}`,
@@ -531,7 +532,7 @@ export function PaymentStep({
               {submittedOrder.summary.items.map((line) => {
                 const weightLabel = formatProductWeightLabel(line.product);
                 return (
-                  <div key={line.product.id} className="py-3 flex items-center justify-between gap-3 text-sm">
+                  <div key={line.cartKey} className="py-3 flex items-center justify-between gap-3 text-sm">
                     <div className="min-w-0">
                       <p className="font-bold text-[#3B2118] truncate">
                         {line.product.code} — {line.product.name}
@@ -539,6 +540,7 @@ export function PaymentStep({
                       </p>
                       <p className="text-xs text-[#7A554A]">
                         {line.product.brandName || line.product.group}
+                        {line.selectedTexture ? ` · Chất: ${line.selectedTextureDetail || line.selectedTexture}` : ''}
                         {weightLabel ? ` · ${weightLabel}` : ''} × {line.qty}
                       </p>
                     </div>
@@ -670,7 +672,7 @@ export function PaymentStep({
 
             <div className="max-h-72 overflow-y-auto divide-y divide-[#FCE6EE] pr-1">
               {cartSummary.items.map((line) => (
-                <div key={line.product.id} className="py-3 flex items-start justify-between gap-3">
+                <div key={line.cartKey} className="py-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-mono text-[#825B50]">
                       {line.product.code} · {line.product.brandName || line.product.group}
@@ -679,6 +681,11 @@ export function PaymentStep({
                       {line.product.name}
                       {line.product.packagingNote ? ` (${line.product.packagingNote})` : ''}
                     </p>
+                    {line.selectedTexture && (
+                      <p className="text-xs font-bold text-[#9E1F4E]">
+                        Chất: {line.selectedTextureDetail || line.selectedTexture}
+                      </p>
+                    )}
                     <p className="text-xs text-[#7A554A] tabular-nums">
                       {formatVnd(line.product.price)} × {line.qty}
                     </p>

@@ -256,6 +256,47 @@ export function filterVisibleStorefrontBrandPages(
   });
 }
 
+export function mergeRemoteStoreSettings(
+  local: ShopSettings,
+  remote: Partial<ShopSettings> | null | undefined,
+  defaultBrandControls?: Record<string, BrandAvailabilityConfig> | null
+): ShopSettings {
+  if (!remote || typeof remote !== 'object') return local;
+  const localTs = Number(local.brandControlsUpdatedAtMs) || 0;
+  const remoteTs = Number(remote.brandControlsUpdatedAtMs) || 0;
+  const remoteHasBrandControls = Boolean(
+    remote.brandControls && typeof remote.brandControls === 'object' && Object.keys(remote.brandControls).length > 0
+  );
+  // Keep local brandControls whenever local has a strictly newer saved timestamp
+  const useRemoteBrandControls =
+    remoteHasBrandControls && (localTs === 0 || remoteTs >= localTs);
+
+  const nextBrandControls = normalizeBrandControls(
+    useRemoteBrandControls ? remote.brandControls : local.brandControls,
+    defaultBrandControls
+  );
+
+  return {
+    ...local,
+    ...remote,
+    brandControls: nextBrandControls,
+    brandControlsUpdatedAtMs: useRemoteBrandControls ? Math.max(remoteTs, localTs) : localTs,
+  };
+}
+
+export function mergeRemoteStoreSchedule(
+  local: StoreSchedule,
+  remote: StoreSchedule | null | undefined
+): StoreSchedule {
+  if (!remote || typeof remote !== 'object') return local;
+  const localTs = Number(local.updatedAtMs) || 0;
+  const remoteTs = Number(remote.updatedAtMs) || 0;
+  if (localTs > 0 && remoteTs < localTs) {
+    return local;
+  }
+  return remote;
+}
+
 export function resolveVisibleBatchLabel(
   settingsBatchLabel: string,
   allPages: StorefrontBrandPage[],
@@ -448,6 +489,52 @@ export function validateCustomerInfo(customer: CustomerInfo): CustomerValidation
   return errors;
 }
 
+export const CART_KEY_SEPARATOR = '::';
+
+export function makeCartKey(productId: string, selectedTexture?: string): string {
+  const cleanId = String(productId || '').trim();
+  const cleanTexture = String(selectedTexture || '').trim();
+  return cleanTexture ? `${cleanId}${CART_KEY_SEPARATOR}${cleanTexture}` : cleanId;
+}
+
+export function parseCartKey(cartKey: string): { productId: string; selectedTexture?: string } {
+  const idx = cartKey.indexOf(CART_KEY_SEPARATOR);
+  if (idx < 0) {
+    return { productId: cartKey };
+  }
+  const productId = cartKey.slice(0, idx);
+  const selectedTexture = cartKey.slice(idx + CART_KEY_SEPARATOR.length).trim() || undefined;
+  return { productId, selectedTexture };
+}
+
+export function getProductTotalQtyInCart(
+  productId: string,
+  cart: Record<string, number>
+): number {
+  let total = 0;
+  for (const [key, rawQty] of Object.entries(cart)) {
+    const qty = Math.floor(Number(rawQty) || 0);
+    if (qty <= 0) continue;
+    if (parseCartKey(key).productId === productId) {
+      total += qty;
+    }
+  }
+  return total;
+}
+
+export function formatTextureOptionLabel(
+  product: ProductItem,
+  textureName?: string
+): string | undefined {
+  if (!textureName) return undefined;
+  const opt = product.textureOptions?.find((t) => t.name === textureName);
+  if (!opt) return textureName;
+  const parts = [opt.name];
+  if (opt.forceRange) parts.push(opt.forceRange);
+  if (opt.note) parts.push(`(${opt.note})`);
+  return parts.join(' · ');
+}
+
 export function getProductTexture(product: ProductItem): string {
   if (product.textureNote && product.textureNote.trim()) {
     return product.textureNote.trim();
@@ -463,6 +550,62 @@ export function getProductGroups(products: ProductItem[]): string[] {
     if (orderA !== orderB) return orderA - orderB;
     return a.localeCompare(b, 'vi');
   });
+}
+
+export interface BrandTextureFilterOption {
+  label: string;
+  count: number;
+  kind: 'texture_option' | 'group';
+}
+
+export function getBrandTextureFilters(products: ProductItem[]): BrandTextureFilterOption[] {
+  const activeProducts = products.filter((p) => p.inStock !== false);
+  const usesTextureOptions = activeProducts.some((p) => Array.isArray(p.textureOptions));
+
+  if (usesTextureOptions) {
+    const counts = new Map<string, number>();
+    let unlistedCount = 0;
+    for (const p of activeProducts) {
+      const opts = p.textureOptions || [];
+      if (opts.length === 0) {
+        unlistedCount += 1;
+        continue;
+      }
+      const seenInItem = new Set<string>();
+      for (const opt of opts) {
+        if (!opt.name || seenInItem.has(opt.name)) continue;
+        seenInItem.add(opt.name);
+        counts.set(opt.name, (counts.get(opt.name) || 0) + 1);
+      }
+    }
+    const result: BrandTextureFilterOption[] = Array.from(counts.entries()).map(([label, count]) => ({
+      label,
+      count,
+      kind: 'texture_option',
+    }));
+    if (unlistedCount > 0) {
+      result.push({ label: 'Chưa nêu chất', count: unlistedCount, kind: 'texture_option' });
+    }
+    return result;
+  }
+
+  const groups = getProductGroups(activeProducts);
+  return groups.map((g) => ({
+    label: g,
+    count: activeProducts.filter((p) => p.group === g).length,
+    kind: 'group',
+  }));
+}
+
+export function productMatchesFilterLabel(product: ProductItem, filterLabel: string): boolean {
+  if (!filterLabel || filterLabel === 'Tất cả') return true;
+  if (Array.isArray(product.textureOptions)) {
+    if (filterLabel === 'Chưa nêu chất') {
+      return product.textureOptions.length === 0;
+    }
+    return product.textureOptions.some((opt) => opt.name === filterLabel);
+  }
+  return product.group === filterLabel;
 }
 
 export interface FilterOptions {
@@ -481,12 +624,13 @@ export function filterAndSortProducts(
 
   const filtered = products.filter((item) => {
     if (item.inStock === false) return false;
-    if (options.group !== 'Tất cả' && item.group !== options.group) return false;
-    if (options.onlySelected && !(options.cart[item.id] > 0)) return false;
+    if (options.group !== 'Tất cả' && !productMatchesFilterLabel(item, options.group)) return false;
+    if (options.onlySelected && !(getProductTotalQtyInCart(item.id, options.cart) > 0)) return false;
     if (q) {
       const texture = getProductTexture(item).toLowerCase();
       const weightText = formatProductWeightLabel(item).toLowerCase();
-      const haystack = `${item.code} ${item.name} ${item.brandName || ''} ${item.group} ${item.packagingNote || ''} ${texture} ${weightText}`.toLowerCase();
+      const optionNames = (item.textureOptions || []).map((o) => `${o.name} ${o.forceRange || ''}`).join(' ');
+      const haystack = `${item.code} ${item.name} ${item.brandName || ''} ${item.group} ${item.packagingNote || ''} ${texture} ${optionNames} ${weightText}`.toLowerCase();
       if (!haystack.includes(q)) return false;
     }
     return true;
@@ -544,15 +688,31 @@ export function calculateCartSummary(
   let totalWeightGram = 0;
   let subtotalVnd = 0;
 
-  for (const [productId, rawQty] of Object.entries(cart)) {
+  for (const [cartKey, rawQty] of Object.entries(cart)) {
     const qty = Math.floor(Number(rawQty) || 0);
     if (qty <= 0) continue;
+    const { productId, selectedTexture: parsedTexture } = parseCartKey(cartKey);
     const product = productMap.get(productId);
     if (!product) continue;
 
+    const selectedTexture =
+      parsedTexture ||
+      (product.textureOptions && product.textureOptions.length === 1
+        ? product.textureOptions[0].name
+        : undefined);
+    const selectedTextureDetail = formatTextureOptionLabel(product, selectedTexture);
+
     const lineTotal = product.price * qty;
     const lineWeight = product.weight * qty;
-    items.push({ product, qty, lineTotal, lineWeight });
+    items.push({
+      cartKey,
+      product,
+      ...(selectedTexture ? { selectedTexture } : {}),
+      ...(selectedTextureDetail ? { selectedTextureDetail } : {}),
+      qty,
+      lineTotal,
+      lineWeight,
+    });
     totalQty += qty;
     totalWeightGram += lineWeight;
     subtotalVnd += lineTotal;
@@ -759,16 +919,24 @@ export function formatOrderRowsForSheet(order: Pick<SubmittedOrder, 'orderCode' 
     const product = line.product;
     const variantSuffix =
       product.brandName && product.packagingNote ? ` (${product.packagingNote})` : '';
-    const textureText = getProductTexture(product);
     const noteParts: string[] = [];
     if (product.brandName && product.brandName !== product.group) {
       noteParts.push(product.brandName);
     }
-    if (product.group) {
-      noteParts.push(product.group);
-    }
-    if (textureText && textureText !== product.group) {
-      noteParts.push(textureText);
+    if (line.selectedTexture) {
+      const detail = line.selectedTextureDetail || line.selectedTexture;
+      noteParts.push(`Chọn chất: ${detail}`);
+      if (product.extraNote && !detail.includes(product.extraNote)) {
+        noteParts.push(product.extraNote);
+      }
+    } else {
+      const textureText = getProductTexture(product);
+      if (product.group) {
+        noteParts.push(product.group);
+      }
+      if (textureText && textureText !== product.group) {
+        noteParts.push(textureText);
+      }
     }
 
     return [

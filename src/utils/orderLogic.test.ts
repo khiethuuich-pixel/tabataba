@@ -32,12 +32,18 @@ import {
   formatOrderRowsForSheet,
   formatProductWeightLabel,
   getAllRulePartIds,
+  getBrandTextureFilters,
+  getProductTotalQtyInCart,
   groupRuleParts,
   hasActiveBrandTimers,
   isRulePageFullyRead,
+  makeCartKey,
   mergeBrandLibrary,
+  mergeRemoteStoreSchedule,
+  mergeRemoteStoreSettings,
   normalizeBrandControls,
   paginateItems,
+  parseCartKey,
   parseCatalogImport,
   resolveStepAccess,
   resolveTrackedProductImage,
@@ -583,6 +589,201 @@ test('resolveStepAccess lets authenticated Admin bypass rule-reading and custome
     canAccessStep4: true,
   });
 });
+
+test('updated DODO PDF catalog reflects D36, D46, D53 changes and structured per-product textureOptions', () => {
+  assert.equal(DODO_CATALOG.length, 91);
+
+  const d05 = DODO_CATALOG.find((p) => p.id === 'D05');
+  assert.deepEqual(
+    d05?.textureOptions?.map((t) => t.name),
+    ['Kem mềm', 'Bùn dính', 'Nougat']
+  );
+
+  // D36 & D46 in the new DODO PDF no longer offer Nougat
+  const d36 = DODO_CATALOG.find((p) => p.id === 'D36');
+  const d46 = DODO_CATALOG.find((p) => p.id === 'D46');
+  assert.deepEqual(
+    d36?.textureOptions?.map((t) => t.name),
+    ['Kem mềm', 'Bùn dính']
+  );
+  assert.deepEqual(
+    d46?.textureOptions?.map((t) => t.name),
+    ['Kem mềm', 'Bùn dính']
+  );
+
+  // D15 has single texture Bùn dính; D44 & D86 have no texture options
+  const d15 = DODO_CATALOG.find((p) => p.id === 'D15');
+  const d44 = DODO_CATALOG.find((p) => p.id === 'D44');
+  const d86 = DODO_CATALOG.find((p) => p.id === 'D86');
+  assert.deepEqual(
+    d15?.textureOptions?.map((t) => t.name),
+    ['Bùn dính']
+  );
+  assert.equal(d44?.textureOptions?.length ?? 0, 0);
+  assert.equal(d86?.textureOptions?.length ?? 0, 0);
+
+  // D53 has 175g ±10g weight and note from new PDF
+  const d53 = DODO_CATALOG.find((p) => p.id === 'D53');
+  assert.equal(d53?.weight, 175);
+  assert.equal(formatProductWeightLabel(d53!), '175g ±10g');
+  assert.ok(d53?.extraNote?.includes('175g'));
+});
+
+test('brand-aware texture filters reflect each brand catalog without inventing fake options', () => {
+  const dodoFilters = getBrandTextureFilters(DODO_CATALOG);
+  assert.equal(dodoFilters[0]?.kind, 'texture_option');
+  assert.deepEqual(
+    dodoFilters.map((o) => o.label),
+    ['Kem mềm', 'Bùn dính', 'Nougat', 'Chưa nêu chất']
+  );
+
+  const qFilters = getBrandTextureFilters(DO_BOP_CUA_BAN_Q_CATALOG);
+  assert.equal(qFilters[0]?.kind, 'group');
+  assert.deepEqual(
+    qFilters.map((o) => o.label),
+    ['Hạt perlite', 'Kem mượt', 'Nhân thuần', 'Vỏ giòn', 'Vỏ sáp']
+  );
+
+  // 0707TOYCLUB catalog has no texture variants -> single group (filter bar stays hidden)
+  const toyFilters = getBrandTextureFilters(TOYCLUB_0707_CATALOG);
+  assert.equal(toyFilters.length, 1);
+  assert.ok(TOYCLUB_0707_CATALOG.every((p) => !p.textureOptions || p.textureOptions.length === 0));
+});
+
+test('multi-texture composite cart keys compute totals, onlySelected filtering, and Sheet Column C texture notes', () => {
+  const k1 = makeCartKey('D01', 'Kem mềm');
+  const k2 = makeCartKey('D01', 'Bùn dính');
+  assert.deepEqual(parseCartKey(k1), { productId: 'D01', selectedTexture: 'Kem mềm' });
+  assert.deepEqual(parseCartKey('T01'), { productId: 'T01' });
+
+  const cart: Record<string, number> = {
+    [k1]: 1,
+    [k2]: 2,
+    D15: 1,
+    T01: 1,
+  };
+
+  assert.equal(getProductTotalQtyInCart('D01', cart), 3);
+  assert.equal(getProductTotalQtyInCart('D15', cart), 1);
+
+  const allProducts = [...TOYCLUB_0707_CATALOG, ...DO_BOP_CUA_BAN_Q_CATALOG, ...DODO_CATALOG];
+  const d01 = DODO_CATALOG.find((p) => p.id === 'D01')!;
+  const d15 = DODO_CATALOG.find((p) => p.id === 'D15')!;
+  const t01 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T01')!;
+  const summary = calculateCartSummary(allProducts, cart, 25000);
+  assert.equal(summary.totalQty, 5);
+  assert.equal(summary.items.length, 4);
+  assert.equal(summary.subtotalVnd, d01.price * 3 + d15.price + t01.price);
+
+  const d01KemLine = summary.items.find((line) => line.cartKey === k1);
+  const d01BunLine = summary.items.find((line) => line.cartKey === k2);
+  const d15Line = summary.items.find((line) => line.cartKey === 'D15');
+  assert.equal(d01KemLine?.selectedTexture, 'Kem mềm');
+  assert.equal(d01BunLine?.selectedTexture, 'Bùn dính');
+  // Single-texture item auto-populates its catalog texture even when keyed by plain ID
+  assert.equal(d15Line?.selectedTexture, 'Bùn dính');
+
+  // Filtering DODO by Nougat excludes D36 & D46 (updated PDF) and includes D05
+  const nougatItems = filterAndSortProducts(DODO_CATALOG, {
+    search: '',
+    group: 'Nougat',
+    sortBy: 'default',
+    onlySelected: false,
+    cart,
+  });
+  assert.ok(nougatItems.some((p) => p.id === 'D05'));
+  assert.ok(!nougatItems.some((p) => p.id === 'D36'));
+  assert.ok(!nougatItems.some((p) => p.id === 'D46'));
+
+  // onlySelected works with composite cart keys
+  const selectedDodo = filterAndSortProducts(DODO_CATALOG, {
+    search: '',
+    group: 'Tất cả',
+    sortBy: 'default',
+    onlySelected: true,
+    cart,
+  });
+  assert.deepEqual(
+    selectedDodo.map((p) => p.id),
+    ['D01', 'D15']
+  );
+
+  // Sheet output includes exact selected texture in Column C
+  const rows = formatOrderRowsForSheet({
+    orderCode: 'BT2212-TX99',
+    customer: { name: 'Ngọc', contact: '0987654321', note: '' },
+    summary,
+  });
+  assert.equal(rows.length, 4);
+  assert.ok(String(rows[0][2]).includes('Chọn chất: Kem mềm'));
+  assert.ok(String(rows[1][2]).includes('Chọn chất: Bùn dính'));
+});
+
+test('mergeRemoteStoreSettings and mergeRemoteStoreSchedule protect newer local saved settings from stale remote responses on reload', () => {
+  const localSettings = {
+    ...DEFAULT_SHOP_SETTINGS,
+    brandControls: {
+      ...DEFAULT_SHOP_SETTINGS.brandControls,
+      brand_dodo: { enabled: true, openAtMs: 1766000000000, closeAtMs: 1766090000000 },
+    },
+    brandControlsUpdatedAtMs: 2000,
+  };
+
+  // Older/unstamped remote response must NOT wipe newer local brandControls
+  const afterStaleRemote = mergeRemoteStoreSettings(
+    localSettings,
+    {
+      brandControls: {
+        brand_dodo: { enabled: true },
+      },
+      brandControlsUpdatedAtMs: 1000,
+    },
+    DEFAULT_SHOP_SETTINGS.brandControls
+  );
+  assert.equal(afterStaleRemote.brandControls?.brand_dodo?.closeAtMs, 1766090000000);
+
+  // Newer remote response updates brandControls cleanly
+  const afterNewerRemote = mergeRemoteStoreSettings(
+    localSettings,
+    {
+      brandControls: {
+        brand_dodo: { enabled: false },
+      },
+      brandControlsUpdatedAtMs: 3000,
+    },
+    DEFAULT_SHOP_SETTINGS.brandControls
+  );
+  assert.equal(afterNewerRemote.brandControls?.brand_dodo?.enabled, false);
+  assert.equal(afterNewerRemote.brandControlsUpdatedAtMs, 3000);
+
+  // Schedule guard works the same way
+  const localSched = {
+    mode: 'timed' as const,
+    closeAtMs: 1766100000000,
+    batchLabel: 'DODO',
+    closedMessage: 'Tạm đóng',
+    updatedAtMs: 5000,
+  };
+  const keptLocal = mergeRemoteStoreSchedule(localSched, {
+    mode: 'always_open',
+    closeAtMs: 0,
+    batchLabel: 'Ăn Khoai Môn',
+    closedMessage: 'Cũ',
+    updatedAtMs: 1000,
+  });
+  assert.equal(keptLocal.mode, 'timed');
+  assert.equal(keptLocal.closeAtMs, 1766100000000);
+
+  const acceptedNewer = mergeRemoteStoreSchedule(localSched, {
+    mode: 'manual_closed',
+    closeAtMs: 0,
+    batchLabel: 'DODO',
+    closedMessage: 'Đã đóng',
+    updatedAtMs: 6000,
+  });
+  assert.equal(acceptedNewer.mode, 'manual_closed');
+});
+
 
 
 

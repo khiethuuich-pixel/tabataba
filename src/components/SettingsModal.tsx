@@ -48,7 +48,7 @@ import type {
   StoreScheduleStatus,
   SubmittedOrder,
 } from '../types/order';
-import { BrandSchedulePanel } from './BrandSchedulePanel';
+import { BrandSchedulePanel, type BrandSchedulePanelHandle } from './BrandSchedulePanel';
 import { GoogleSheetArchivePanel } from './GoogleSheetArchivePanel';
 import { buildGoogleSheetEditUrl, extractGoogleSheetId } from '../utils/googleSheetUrl';
 import {
@@ -88,7 +88,8 @@ interface SettingsModalProps {
     cloudMessage: string;
     loading: boolean;
   };
-  onUpdateBrandControl: (brandId: string, next: BrandAvailabilityConfig) => void;
+  savingBrandControls: boolean;
+  onSaveBrandControls: (next: Record<string, BrandAvailabilityConfig>) => Promise<boolean>;
   onRefreshBrandLibrary: () => Promise<void>;
   onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
   onActivateBrandFromLibrary: (brand: SavedBrandCatalog) => Promise<boolean>;
@@ -148,7 +149,8 @@ export function SettingsModal({
   activeBrandId,
   savingLibrary,
   brandLibrarySync,
-  onUpdateBrandControl,
+  savingBrandControls,
+  onSaveBrandControls,
   onRefreshBrandLibrary,
   onSaveCurrentBrandToLibrary,
   onActivateBrandFromLibrary,
@@ -190,6 +192,8 @@ export function SettingsModal({
   const [closedMessageDraft, setClosedMessageDraft] = useState<string>(
     storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE
   );
+  const [exactCloseTouched, setExactCloseTouched] = useState<boolean>(false);
+  const brandPanelRef = useRef<BrandSchedulePanelHandle | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -232,6 +236,7 @@ export function SettingsModal({
           : Date.now() + 2 * 24 * 60 * 60 * 1000
       )
     );
+    setExactCloseTouched(false);
   }, [open, settings, ruleDeck, storeSchedule]);
 
   useEffect(() => {
@@ -344,6 +349,45 @@ export function SettingsModal({
       batchLabel: scheduleBatchLabel.trim() || settings.batchLabel,
       closedMessage: closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE,
     });
+  };
+
+  const handleSaveScheduleTab = async () => {
+    if (!isAdmin) return;
+    const brandDirty = brandPanelRef.current?.isDirty() ?? false;
+    const nextBatch = scheduleBatchLabel.trim() || settings.batchLabel;
+    const nextClosedMsg = closedMessageDraft.trim() || DEFAULT_CLOSED_MESSAGE;
+    const metaDirty =
+      nextBatch !== (storeSchedule.batchLabel || settings.batchLabel) ||
+      nextClosedMsg !== (storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE);
+
+    if (brandDirty || (!metaDirty && !exactCloseTouched)) {
+      const ok = (await brandPanelRef.current?.saveAll()) ?? true;
+      if (!ok) return;
+    }
+
+    if (exactCloseTouched && exactCloseInput) {
+      const parsedMs = new Date(exactCloseInput).getTime();
+      if (!Number.isFinite(parsedMs) || parsedMs <= Date.now()) {
+        onNotify('Vui lòng chọn thời điểm đóng web ở tương lai nha.');
+        return;
+      }
+      const saved = await onSaveStoreSchedule({
+        mode: 'timed',
+        closeAtMs: Math.round(parsedMs),
+        batchLabel: nextBatch,
+        closedMessage: nextClosedMsg,
+      });
+      if (saved) setExactCloseTouched(false);
+      return;
+    }
+
+    if (metaDirty) {
+      await onSaveStoreSchedule({
+        ...storeSchedule,
+        batchLabel: nextBatch,
+        closedMessage: nextClosedMsg,
+      });
+    }
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -913,10 +957,12 @@ export function SettingsModal({
                 <div className="space-y-5">
                   {/* 0. Per-Brand On/Off Toggles & Individual Open/Close Timers */}
                   <BrandSchedulePanel
+                    ref={brandPanelRef}
                     brandPages={allBrandPages}
                     brandControls={brandControls}
                     nowMs={nowMs}
-                    onUpdateBrandControl={onUpdateBrandControl}
+                    saving={savingBrandControls}
+                    onSaveBrandControls={onSaveBrandControls}
                   />
 
                   {/* 1. Quick Duration Presets + Custom Days/Hours/Minutes */}
@@ -1040,7 +1086,10 @@ export function SettingsModal({
                         type="datetime-local"
                         aria-label="Chọn ngày giờ đóng web cố định"
                         value={exactCloseInput}
-                        onChange={(e) => setExactCloseInput(e.target.value)}
+                        onChange={(e) => {
+                          setExactCloseInput(e.target.value);
+                          setExactCloseTouched(true);
+                        }}
                         className="flex-1 min-w-0 px-3 py-2.5 text-base sm:text-sm font-mono bg-white border-2 border-[#F3D2DC] rounded-xl text-[#3B2118] focus:outline-none focus:border-[#F47A9A]"
                       />
                       <button
@@ -1501,7 +1550,8 @@ export function SettingsModal({
                 brandPages={allBrandPages}
                 brandControls={brandControls}
                 nowMs={nowMs}
-                onUpdateBrandControl={onUpdateBrandControl}
+                saving={savingBrandControls}
+                onSaveBrandControls={onSaveBrandControls}
               />
 
               {/* Saved Brand Catalog Library — Stored strictly in hutiuxaobo@gmail.com Google Drive */}
@@ -1926,6 +1976,18 @@ export function SettingsModal({
           >
             Đóng
           </button>
+          {isAdmin && activeTab === 'schedule' && (
+            <button
+              type="button"
+              data-testid="save-schedule-tab-btn"
+              disabled={savingSchedule || savingBrandControls}
+              onClick={() => void handleSaveScheduleTab()}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] disabled:opacity-60 rounded-xl transition-all cursor-pointer"
+            >
+              <Save className="w-4 h-4" aria-hidden="true" />
+              <span>{savingSchedule || savingBrandControls ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
+            </button>
+          )}
           {isAdmin && activeTab === 'connection' && (
             <button
               type="submit"

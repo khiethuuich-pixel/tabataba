@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  ADMIN_SESSION_TTL_MS,
   createSessionToken,
   hashPassword,
+  parseCookieValue,
   sanitizeBrandInput,
   sanitizeScheduleInput,
   validateAdminCredentialsInput,
@@ -75,3 +77,12 @@ test('schedule and brand sanitizers reject malformed payloads and strip unsafe U
     assert.equal(brandCheck.brand.products[0].imageUrl, undefined);
   }
 });
+
+test('parseCookieValue extracts target cookie safely and default session TTL spans 30 days', () => {
+  assert.equal(ADMIN_SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000);
+  assert.equal(parseCookieValue('foo=bar; buri_admin_session=abc.def; baz=1', 'buri_admin_session'), 'abc.def');
+  assert.equal(parseCookieValue('buri_admin_session=onlytoken', 'buri_admin_session'), 'onlytoken');
+  assert.equal(parseCookieValue('other=123', 'buri_admin_session'), '');
+  assert.equal(parseCookieValue(undefined, 'buri_admin_session'), '');
+});
+
