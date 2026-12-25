@@ -166,50 +166,6 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
-    function isValidChatMessage(data) {
-      return data.keys().hasAll([
-          'messageId',
-          'senderId',
-          'senderName',
-          'isAdmin',
-          'text',
-          'replyToId',
-          'replyToName',
-          'replyToSnippet',
-          'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'messageId',
-          'senderId',
-          'senderName',
-          'isAdmin',
-          'text',
-          'replyToId',
-          'replyToName',
-          'replyToSnippet',
-          'createdAt'
-        ])
-        && isValidId(data.messageId)
-        && isValidId(data.senderId)
-        && data.senderId.size() <= 64
-        && data.senderName is string
-        && data.senderName.size() >= 1
-        && data.senderName.size() <= 40
-        && data.isAdmin is bool
-        && data.text is string
-        && data.text.size() >= 1
-        && data.text.size() <= 600
-        && data.replyToId is string
-        && data.replyToId.size() <= 128
-        && (data.replyToId == '' || isValidId(data.replyToId))
-        && data.replyToName is string
-        && data.replyToName.size() <= 40
-        && data.replyToSnippet is string
-        && data.replyToSnippet.size() <= 120
-        && data.createdAt is timestamp
-        && data.createdAt == request.time;
-    }
-
     // 4. Public Non-PII Storefront Singletons (/storeConfig/schedule & /storeConfig/activeCatalog)
     match /storeConfig/{configId} {
       // Customers may only fetch the two non-PII storefront singletons
@@ -333,21 +289,6 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidId(adminId) && request.auth.uid == adminId;
       allow list: if false;
       allow create, update, delete: if false;
-    }
-
-    // 8. Public Community Chat (/chatMessages/{messageId}) — nickname-based real-time chat
-    match /chatMessages/{messageId} {
-      allow get: if isValidId(messageId);
-      allow list: if request.query.limit != null && request.query.limit <= 100;
-
-      allow create: if isValidId(messageId)
-        && isValidChatMessage(incoming())
-        && incoming().messageId == messageId
-        && (incoming().isAdmin == false || isAdmin());
-
-      allow update: if false;
-
-      allow delete: if isVerifiedUser() && isValidId(messageId) && isAdmin();
     }
   }
 }

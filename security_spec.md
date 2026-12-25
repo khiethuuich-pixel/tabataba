@@ -14,10 +14,6 @@
 5. **Strict Schema & Size Bounds (Anti-Update-Gap / Anti-Shadow-Field)**:
    - Every entity enforces `hasAll` + `hasOnly`, strict `.size()` caps on every string, numeric range checks, and server timestamps (`request.time`).
 6. **Admin Registry Protection**: `/admins/{adminId}` forbids all client writes (`create`, `update`, `delete`) and `list`; only a signed-in verified user may `get` their own `/admins/{uid}` document.
-7. **Public Community Chat (`/chatMessages/{messageId}`)**:
-   - Anyone may `get`, bounded `list` (`request.query.limit <= 100`), and `create` strictly validated plain-text messages using a display nickname (`senderName` 1–40 chars, `text` 1–600 chars, optional reply metadata, `createdAt == request.time`).
-   - Non-admins cannot spoof `isAdmin: true`; only verified admins (`isAdmin()`) may set `isAdmin: true`.
-   - `update` is strictly denied (messages are immutable); `delete` is strictly restricted to verified admins (`isVerifiedUser() && isAdmin()`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Be Denied)
 1. **Unauthenticated Write**: Anonymous client tries to `update` `/storeConfig/schedule` or `create`/`get`/`list` `/adminVault/*`.
@@ -29,6 +25,6 @@
 7. **Timed Mode Without Valid Close Time**: Verified admin sends `mode: "timed"` with `closeAtMs: 0` or negative `-100`.
 8. **Value Poisoning & Unsafe URL Schemes**: Verified admin sends `javascript:alert(1)` or `data:image/png;base64,...` in `imageUrl` / `billDriveUrl`, or wrong types (`closeAtMs: "tomorrow"`).
 9. **Oversized String Resource Exhaustion**: Verified admin sends `closedMessage` > 500 chars or `note` > 1500 chars.
-10. **Identity Spoofing (`updatedBy` / `createdBy` / `isAdmin`)**: Verified admin sets `updatedBy` or `createdBy` to someone else's UID, or a public chat sender sets `isAdmin: true`.
-11. **Client Timestamp Tampering & Immutability Bypass**: Verified admin sends forged `updatedAt != request.time` or tries to mutate immutable `createdAt`/`createdBy`/`itemId`, or anyone attempts to `update` `/chatMessages/{messageId}`.
-12. **Self-Assigned Admin Escalation & Collection Scraping**: Regular user attempts `create` on `/admins/{theirUid}`, `list` on `/storeConfig` / `/admins`, unbounded `list` (`limit > 100`) on `/adminVault` or `/chatMessages`, or non-admin `delete` on `/chatMessages/{messageId}`.
+10. **Identity Spoofing (`updatedBy` / `createdBy`)**: Verified admin sets `updatedBy` or `createdBy` to someone else's UID.
+11. **Client Timestamp Tampering & Immutability Bypass**: Verified admin sends forged `updatedAt != request.time` or tries to mutate immutable `createdAt`/`createdBy`/`itemId`.
+12. **Self-Assigned Admin Escalation & Collection Scraping**: Regular user attempts `create` on `/admins/{theirUid}` or `list` on `/storeConfig` / `/admins` or unbounded `list` (`limit > 100`) on `/adminVault`.

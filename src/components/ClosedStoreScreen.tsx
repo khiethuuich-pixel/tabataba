@@ -1,16 +1,13 @@
-import { Clock, Eye, Lock, MessageCircle, PackageSearch, ShieldCheck } from 'lucide-react';
+import { Clock, Eye, Lock, PackageSearch, ShieldCheck } from 'lucide-react';
 import { BURI_LOGO_IMAGE } from '../data/catalog';
 import type { StoreSchedule, StoreScheduleStatus } from '../types/order';
-import { formatUnreadBadge } from '../utils/chatLogic';
 import { DEFAULT_CLOSED_MESSAGE, formatCloseTimeVi } from '../utils/orderLogic';
 
 interface ClosedStoreScreenProps {
   schedule: StoreSchedule;
   status: StoreScheduleStatus;
   isAdmin: boolean;
-  chatUnreadCount?: number;
   onOpenOrderTracking: () => void;
-  onOpenChat: () => void;
   onOpenAdminSettings: () => void;
   onToggleAdminPreview: () => void;
 }
@@ -19,9 +16,7 @@ export function ClosedStoreScreen({
   schedule,
   status,
   isAdmin,
-  chatUnreadCount = 0,
   onOpenOrderTracking,
-  onOpenChat,
   onOpenAdminSettings,
   onToggleAdminPreview,
 }: ClosedStoreScreenProps) {
@@ -29,7 +24,6 @@ export function ClosedStoreScreen({
     status.reason === 'expired' && schedule.closeAtMs > 0
       ? formatCloseTimeVi(schedule.closeAtMs)
       : '';
-  const unreadBadge = formatUnreadBadge(chatUnreadCount);
 
   return (
     <main className="w-full max-w-xl mx-auto px-3 sm:px-6 py-8 sm:py-16">
@@ -73,27 +67,14 @@ export function ClosedStoreScreen({
           {schedule.closedMessage?.trim() || DEFAULT_CLOSED_MESSAGE}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+        <div>
           <button
             type="button"
             onClick={onOpenOrderTracking}
-            className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border-2 border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
+            className="w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border-2 border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
           >
             <PackageSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Theo dõi đơn (Tab 5)</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenChat}
-            className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-[#5C3B31] bg-white hover:bg-[#FFF8FA] border-2 border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
-          >
-            <MessageCircle className="w-4 h-4 text-[#D43F6B] shrink-0" aria-hidden="true" />
-            <span>Chat cùng mọi người</span>
-            {unreadBadge && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D43F6B] text-white font-mono tabular-nums text-[10px] font-extrabold inline-flex items-center justify-center leading-none">
-                {unreadBadge}
-              </span>
-            )}
+            <span>Theo dõi đơn hàng đã đặt (Tab 5)</span>
           </button>
         </div>
 

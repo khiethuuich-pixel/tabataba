@@ -1,4 +1,4 @@
-export type OrderStep = 1 | 2 | 3 | 4 | 5 | 6;
+export type OrderStep = 1 | 2 | 3 | 4 | 5;
 
 export type TrackedOrderStage =
   | 'pending'
@@ -245,21 +245,3 @@ export interface AdminVaultItem {
   updatedBy?: string;
 }
 
-export interface ChatReplyTarget {
-  messageId: string;
-  senderName: string;
-  snippet: string;
-}
-
-export interface ChatMessage {
-  messageId: string;
-  senderId: string;
-  senderName: string;
-  isAdmin: boolean;
-  text: string;
-  replyToId: string;
-  replyToName: string;
-  replyToSnippet: string;
-  createdAtMs: number;
-  isPending?: boolean;
-}

@@ -17,7 +17,6 @@ import {
   initializeFirestore,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -30,26 +29,11 @@ import type {
   AdminVaultCategory,
   AdminVaultItem,
   AdminVaultStatus,
-  ChatMessage,
-  ChatReplyTarget,
   ProductItem,
   SavedBrandCatalog,
   StoreSchedule,
   StoreScheduleMode,
 } from './types/order';
-import {
-  CHAT_NAME_MAX_LEN,
-  CHAT_QUERY_LIMIT,
-  CHAT_SENDER_ID_MAX_LEN,
-  CHAT_TEXT_MAX_LEN,
-  buildReplySnippet,
-  createChatId,
-  detectChatPermissionError,
-  isValidChatId,
-  normalizeChatName,
-  normalizeChatText,
-  sortChatMessagesAsc,
-} from './utils/chatLogic';
 import { DEFAULT_CLOSED_MESSAGE, slugifyBrandId } from './utils/orderLogic';
 
 const app = initializeApp(firebaseConfig);
@@ -591,137 +575,3 @@ export async function deleteAdminVaultItemFirestore(itemId: string): Promise<voi
   }
 }
 
-export const CHAT_MESSAGES_COLLECTION = 'chatMessages';
-
-function parseChatMessageDoc(
-  data: Record<string, unknown>,
-  fallbackId: string,
-  hasPendingWrites: boolean
-): ChatMessage | null {
-  const messageId = isValidChatId(data.messageId) ? data.messageId : fallbackId;
-  if (!isValidChatId(messageId)) return null;
-  const senderId = isValidChatId(data.senderId, CHAT_SENDER_ID_MAX_LEN) ? data.senderId : '';
-  if (!senderId) return null;
-  const senderName = typeof data.senderName === 'string' ? normalizeChatName(data.senderName) : '';
-  const text = typeof data.text === 'string' ? data.text.trim().slice(0, CHAT_TEXT_MAX_LEN) : '';
-  if (!senderName || !text) return null;
-  const replyToId = isValidChatId(data.replyToId) ? data.replyToId : '';
-  const replyToName =
-    replyToId && typeof data.replyToName === 'string' ? normalizeChatName(data.replyToName) : '';
-  const replyToSnippet =
-    replyToId && typeof data.replyToSnippet === 'string' ? buildReplySnippet(data.replyToSnippet) : '';
-  const createdAtMs =
-    data.createdAt instanceof Timestamp ? data.createdAt.toMillis() : Date.now();
-
-  return {
-    messageId,
-    senderId,
-    senderName,
-    isAdmin: data.isAdmin === true,
-    text,
-    replyToId,
-    replyToName,
-    replyToSnippet,
-    createdAtMs,
-    isPending: hasPendingWrites,
-  };
-}
-
-export function subscribeChatMessages(
-  onData: (messages: ChatMessage[]) => void,
-  onSyncError?: (info: { error: Error; isPermissionDenied: boolean }) => void
-): Unsubscribe {
-  const q = query(
-    collection(db, CHAT_MESSAGES_COLLECTION),
-    orderBy('createdAt', 'desc'),
-    limit(CHAT_QUERY_LIMIT)
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const items: ChatMessage[] = [];
-      snap.forEach((docSnap) => {
-        const parsed = parseChatMessageDoc(
-          docSnap.data(),
-          docSnap.id,
-          docSnap.metadata.hasPendingWrites
-        );
-        if (parsed) items.push(parsed);
-      });
-      onData(sortChatMessagesAsc(items));
-    },
-    (error) => {
-      const errObj = error instanceof Error ? error : new Error(String(error));
-      const isPermissionDenied = detectChatPermissionError(errObj);
-      console.error('Chat Firestore Error:', errObj.message);
-      if (onSyncError) {
-        onSyncError({ error: errObj, isPermissionDenied });
-      }
-    }
-  );
-}
-
-export async function sendChatMessageFirestore(params: {
-  senderId: string;
-  senderName: string;
-  text: string;
-  isGoogleAdmin: boolean;
-  replyTo?: ChatReplyTarget | null;
-}): Promise<string> {
-  const safeSenderId = isValidChatId(params.senderId, CHAT_SENDER_ID_MAX_LEN)
-    ? params.senderId
-    : createChatId('usr').slice(0, CHAT_SENDER_ID_MAX_LEN);
-  const safeSenderName = normalizeChatName(params.senderName).slice(0, CHAT_NAME_MAX_LEN);
-  const safeText = normalizeChatText(params.text);
-
-  if (!safeSenderName) {
-    throw new Error('Bạn nhập tên hiển thị trước khi gửi tin nhắn nha.');
-  }
-  if (!safeText) {
-    throw new Error('Bạn chưa nhập nội dung tin nhắn.');
-  }
-
-  const messageId = createChatId('msg');
-  const replyValid = params.replyTo && isValidChatId(params.replyTo.messageId);
-  // Only set isAdmin: true when backed by a verified Firebase Admin session; rules reject spoofing.
-  const verifiedFirebaseAdmin = Boolean(
-    params.isGoogleAdmin && auth.currentUser && auth.currentUser.emailVerified
-  );
-
-  const payload = {
-    messageId,
-    senderId: safeSenderId,
-    senderName: safeSenderName,
-    isAdmin: verifiedFirebaseAdmin,
-    text: safeText,
-    replyToId: replyValid ? params.replyTo!.messageId : '',
-    replyToName: replyValid ? normalizeChatName(params.replyTo!.senderName) : '',
-    replyToSnippet: replyValid ? buildReplySnippet(params.replyTo!.snippet) : '',
-    createdAt: serverTimestamp(),
-  };
-
-  try {
-    await setDoc(doc(db, CHAT_MESSAGES_COLLECTION, messageId), payload);
-    return messageId;
-  } catch (error) {
-    const errObj = error instanceof Error ? error : new Error(String(error));
-    if (detectChatPermissionError(errObj)) {
-      const friendly = new Error(
-        'PERMISSION_DENIED: Phòng chat chưa được cấp quyền trên Firebase Console (cần publish firestore.rules mới).'
-      );
-      throw friendly;
-    }
-    throw errObj;
-  }
-}
-
-export async function deleteChatMessageFirestore(messageId: string): Promise<void> {
-  const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.emailVerified) {
-    throw new Error('Bạn cần đăng nhập Google Admin để xóa tin nhắn.');
-  }
-  if (!isValidChatId(messageId)) {
-    throw new Error('Mã tin nhắn không hợp lệ.');
-  }
-  await deleteDoc(doc(db, CHAT_MESSAGES_COLLECTION, messageId));
-}
