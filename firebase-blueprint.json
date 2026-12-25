@@ -222,6 +222,74 @@
         }
       },
       "required": ["role"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Public real-time community chat message using a display nickname (no login required). Immutable after creation; deletion restricted to verified admins.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable document identifier matching the Firestore path ID."
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Client-generated browser participant identifier for message alignment and avatar color."
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public display nickname chosen by the sender."
+        },
+        "isAdmin": {
+          "type": "boolean",
+          "description": "True only when authored by a verified Firebase admin; rules reject spoofing by non-admins."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Plain-text chat message body."
+        },
+        "replyToId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional messageId being replied to, or empty string."
+        },
+        "replyToName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional quoted sender nickname, or empty string."
+        },
+        "replyToSnippet": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional truncated snippet of the quoted message, or empty string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp of message creation."
+        }
+      },
+      "required": [
+        "messageId",
+        "senderId",
+        "senderName",
+        "isAdmin",
+        "text",
+        "replyToId",
+        "replyToName",
+        "replyToSnippet",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -240,6 +308,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Authorized admin UID documents (read-only self-check, no client writes)."
+    },
+    "/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Public community chat messages. Anyone may get, bounded list (limit <= 100), and create validated non-admin messages; no update; verified admin-only delete."
     }
   }
 }

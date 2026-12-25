@@ -115,21 +115,27 @@ test('firestore.rules and firebase-blueprint.json exist and enforce Eight Pillar
   assert.ok(rulesText.includes('isValidStoreScheduleConfig(incoming())'));
   assert.ok(rulesText.includes('isValidCatalogBrandConfig(incoming())'));
   assert.ok(rulesText.includes('isValidAdminVaultItem(incoming())'));
+  assert.ok(rulesText.includes('isValidChatMessage(incoming())'));
   assert.ok(rulesText.includes('isOptionalHttpsUrl(data.imageUrl, 1000)'));
   assert.ok(rulesText.includes('match /catalogLibrary/{brandId}'));
   assert.ok(rulesText.includes('match /adminVault/{itemId}'));
+  assert.ok(rulesText.includes('match /chatMessages/{messageId}'));
   assert.ok(rulesText.includes("configId == 'activeCatalog'"));
   assert.ok(rulesText.includes('request.auth.token.email_verified == true'));
   assert.ok(rulesText.includes("'myduyenn.0202@gmail.com'"));
   assert.ok(rulesText.includes("'khiethuuich@gmail.com'"));
   assert.ok(rulesText.includes('data.updatedAt == request.time'));
+  assert.ok(rulesText.includes('data.createdAt == request.time'));
+  assert.ok(rulesText.includes('(incoming().isAdmin == false || isAdmin())'));
   assert.ok(rulesText.includes('allow list: if false;'));
   assert.ok(blueprint.entities.StoreScheduleConfig);
   assert.ok(blueprint.entities.CatalogBrandConfig);
   assert.ok(blueprint.entities.AdminVaultItem);
+  assert.ok(blueprint.entities.ChatMessage);
   assert.ok(blueprint.firestore['/storeConfig/{configId}']);
   assert.ok(blueprint.firestore['/catalogLibrary/{brandId}']);
   assert.ok(blueprint.firestore['/adminVault/{itemId}']);
+  assert.ok(blueprint.firestore['/chatMessages/{messageId}']);
 });
 
 test('Dirty Dozen adversarial payloads all return PERMISSION_DENIED', () => {
@@ -317,5 +323,154 @@ test('Dirty Dozen adversarial payloads all return PERMISSION_DENIED', () => {
       serverTime: VALID_SERVER_TIME,
     }),
     'ALLOW'
+  );
+});
+
+const CHAT_KEYS = [
+  'messageId',
+  'senderId',
+  'senderName',
+  'isAdmin',
+  'text',
+  'replyToId',
+  'replyToName',
+  'replyToSnippet',
+  'createdAt',
+];
+
+function evaluateChatRulesSimulation(req: {
+  op: 'get' | 'list' | 'create' | 'update' | 'delete';
+  docId?: string;
+  auth: SimulatedAuth | null;
+  limit?: number | null;
+  data?: Record<string, unknown>;
+  serverTime?: number;
+}): 'ALLOW' | 'PERMISSION_DENIED' {
+  const isVerified = Boolean(req.auth && req.auth.emailVerified === true);
+  const isAdmin =
+    isVerified &&
+    Boolean(req.auth && (ADMIN_EMAILS.includes(req.auth.email) || req.auth.isInAdminsCollection === true));
+
+  if (req.op === 'get') {
+    return isValidId(req.docId) ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+  if (req.op === 'list') {
+    return typeof req.limit === 'number' && req.limit <= 100 ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+  if (req.op === 'update') {
+    return 'PERMISSION_DENIED';
+  }
+  if (req.op === 'delete') {
+    return isVerified && isValidId(req.docId) && isAdmin ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+  if (!isValidId(req.docId) || !req.data) return 'PERMISSION_DENIED';
+  const keys = Object.keys(req.data);
+  if (!CHAT_KEYS.every((k) => keys.includes(k)) || !keys.every((k) => CHAT_KEYS.includes(k))) {
+    return 'PERMISSION_DENIED';
+  }
+  const { messageId, senderId, senderName, isAdmin: msgIsAdmin, text, replyToId, replyToName, replyToSnippet, createdAt } = req.data;
+  if (!isValidId(messageId) || messageId !== req.docId) return 'PERMISSION_DENIED';
+  if (!isValidId(senderId) || senderId.length > 64) return 'PERMISSION_DENIED';
+  if (typeof senderName !== 'string' || senderName.length < 1 || senderName.length > 40) return 'PERMISSION_DENIED';
+  if (typeof msgIsAdmin !== 'boolean') return 'PERMISSION_DENIED';
+  if (msgIsAdmin && !isAdmin) return 'PERMISSION_DENIED';
+  if (typeof text !== 'string' || text.length < 1 || text.length > 600) return 'PERMISSION_DENIED';
+  if (typeof replyToId !== 'string' || replyToId.length > 128 || (replyToId !== '' && !isValidId(replyToId))) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof replyToName !== 'string' || replyToName.length > 40) return 'PERMISSION_DENIED';
+  if (typeof replyToSnippet !== 'string' || replyToSnippet.length > 120) return 'PERMISSION_DENIED';
+  if (typeof createdAt !== 'number' || createdAt !== req.serverTime) return 'PERMISSION_DENIED';
+  return 'ALLOW';
+}
+
+test('chatMessages security rules allow validated public nickname chat and block spoofing/abuse', () => {
+  const validMsg: Record<string, unknown> = {
+    messageId: 'msg_abc123',
+    senderId: 'usr_xyz789',
+    senderName: 'Minh Anh',
+    isAdmin: false,
+    text: 'Có ai gom mẫu sữa bò không ạ?',
+    replyToId: '',
+    replyToName: '',
+    replyToSnippet: '',
+    createdAt: VALID_SERVER_TIME,
+  };
+
+  // Legitimate public create & bounded list
+  assert.equal(
+    evaluateChatRulesSimulation({
+      op: 'create',
+      docId: 'msg_abc123',
+      auth: null,
+      data: validMsg,
+      serverTime: VALID_SERVER_TIME,
+    }),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateChatRulesSimulation({ op: 'list', auth: null, limit: 80 }),
+    'ALLOW'
+  );
+
+  // Admin spoof rejected for non-admin
+  assert.equal(
+    evaluateChatRulesSimulation({
+      op: 'create',
+      docId: 'msg_abc123',
+      auth: null,
+      data: { ...validMsg, isAdmin: true },
+      serverTime: VALID_SERVER_TIME,
+    }),
+    'PERMISSION_DENIED'
+  );
+  // Verified admin may send isAdmin: true and delete
+  assert.equal(
+    evaluateChatRulesSimulation({
+      op: 'create',
+      docId: 'msg_abc123',
+      auth: VERIFIED_ADMIN,
+      data: { ...validMsg, isAdmin: true },
+      serverTime: VALID_SERVER_TIME,
+    }),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateChatRulesSimulation({ op: 'delete', docId: 'msg_abc123', auth: VERIFIED_ADMIN }),
+    'ALLOW'
+  );
+
+  // Update, non-admin delete, unbounded list, oversized text, and shadow fields denied
+  assert.equal(
+    evaluateChatRulesSimulation({ op: 'update', docId: 'msg_abc123', auth: VERIFIED_ADMIN, data: validMsg, serverTime: VALID_SERVER_TIME }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateChatRulesSimulation({ op: 'delete', docId: 'msg_abc123', auth: null }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateChatRulesSimulation({ op: 'list', auth: null, limit: 250 }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateChatRulesSimulation({
+      op: 'create',
+      docId: 'msg_abc123',
+      auth: null,
+      data: { ...validMsg, text: 'a'.repeat(601) },
+      serverTime: VALID_SERVER_TIME,
+    }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateChatRulesSimulation({
+      op: 'create',
+      docId: 'msg_abc123',
+      auth: null,
+      data: { ...validMsg, extraRole: 'owner' },
+      serverTime: VALID_SERVER_TIME,
+    }),
+    'PERMISSION_DENIED'
   );
 });
