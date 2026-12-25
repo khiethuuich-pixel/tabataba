@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { User } from 'firebase/auth';
 import { Clock, EyeOff } from 'lucide-react';
 import { CatalogStep } from './components/CatalogStep';
+import { ChatLauncher } from './components/ChatLauncher';
+import { ChatStep } from './components/ChatStep';
 import { ClosedStoreScreen } from './components/ClosedStoreScreen';
 import { CustomerInfoStep } from './components/CustomerInfoStep';
 import { OrderGuideModal } from './components/OrderGuideModal';
@@ -38,17 +40,22 @@ import {
   STOREFRONT_BRAND_PAGES,
 } from './data/catalog';
 import {
+  deleteChatMessageFirestore,
   publishActiveCatalogFirestore,
   saveStoreScheduleToFirestore,
+  sendChatMessageFirestore,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeActiveCatalog,
   subscribeAuth,
+  subscribeChatMessages,
   subscribeStoreSchedule,
   verifyAdminUser,
 } from './firebase';
 import type {
   BrandAvailabilityConfig,
+  ChatMessage,
+  ChatReplyTarget,
   CustomerInfo,
   OrderStep,
   ProductItem,
@@ -58,6 +65,13 @@ import type {
   StoreSchedule,
   SubmittedOrder,
 } from './types/order';
+import {
+  CHAT_SENDER_ID_MAX_LEN,
+  countUnreadChatMessages,
+  createChatId,
+  isValidChatId,
+  normalizeChatName,
+} from './utils/chatLogic';
 import {
   buildStorefrontBrandPages,
   calculateCartSummary,
@@ -87,6 +101,56 @@ import {
 } from './utils/orderLogic';
 
 const STORAGE_KEY = 'buri_tabadi_storefront_v10';
+const CHAT_PROFILE_STORAGE_KEY = 'buri_tabadi_chat_profile_v1';
+const CHAT_LAST_SEEN_STORAGE_KEY = 'buri_tabadi_chat_last_seen_v1';
+
+function readInitialChatProfile(): { senderId: string; senderName: string } {
+  const freshId = () => createChatId('usr').slice(0, CHAT_SENDER_ID_MAX_LEN);
+  if (typeof window === 'undefined') {
+    return { senderId: freshId(), senderName: '' };
+  }
+  try {
+    const raw = window.localStorage.getItem(CHAT_PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { senderId?: unknown; senderName?: unknown };
+      const senderId = isValidChatId(parsed.senderId, CHAT_SENDER_ID_MAX_LEN)
+        ? parsed.senderId
+        : freshId();
+      const senderName =
+        typeof parsed.senderName === 'string' ? normalizeChatName(parsed.senderName) : '';
+      return { senderId, senderName };
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  const created = { senderId: freshId(), senderName: '' };
+  try {
+    window.localStorage.setItem(CHAT_PROFILE_STORAGE_KEY, JSON.stringify(created));
+  } catch {
+    // Ignore storage write error
+  }
+  return created;
+}
+
+function readInitialChatLastSeenMs(): number {
+  if (typeof window === 'undefined') return Date.now();
+  try {
+    const raw = window.localStorage.getItem(CHAT_LAST_SEEN_STORAGE_KEY);
+    if (raw !== null) {
+      const val = Number(raw);
+      if (Number.isFinite(val) && val > 0) return val;
+    }
+  } catch {
+    // Ignore storage error
+  }
+  const now = Date.now();
+  try {
+    window.localStorage.setItem(CHAT_LAST_SEEN_STORAGE_KEY, String(now));
+  } catch {
+    // Ignore storage error
+  }
+  return now;
+}
 
 interface PersistedState {
   settings: ShopSettings;
@@ -220,6 +284,25 @@ export default function App() {
   const [orderGuideOpen, setOrderGuideOpen] = useState(false);
   const [hasSeenOrderGuide, setHasSeenOrderGuide] = useState(isAutostart);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Community real-time Chat state (Firebase Firestore /chatMessages)
+  const initialChatProfile = useMemo(() => readInitialChatProfile(), []);
+  const [chatSenderId] = useState<string>(initialChatProfile.senderId);
+  const [chatSenderName, setChatSenderName] = useState<string>(initialChatProfile.senderName);
+  const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatLoading, setChatLoading] = useState(true);
+  const [chatSyncError, setChatSyncError] = useState<string | null>(null);
+  const [chatPermissionDenied, setChatPermissionDenied] = useState(false);
+  const [chatLastSeenMs, setChatLastSeenMs] = useState<number>(() => readInitialChatLastSeenMs());
+
+  const chatUnreadCount = useMemo(
+    () =>
+      step === 6 || chatDrawerOpen
+        ? 0
+        : countUnreadChatMessages(chatMessages, chatLastSeenMs, chatSenderId),
+    [step, chatDrawerOpen, chatMessages, chatLastSeenMs, chatSenderId]
+  );
 
   // Admin Auth (Server ID+Password Bearer session in memory ONLY + optional Google Auth)
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -499,6 +582,74 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const unsubChat = subscribeChatMessages(
+      (items) => {
+        setChatMessages(items);
+        setChatLoading(false);
+        setChatSyncError(null);
+        setChatPermissionDenied(false);
+      },
+      ({ error, isPermissionDenied }) => {
+        setChatLoading(false);
+        setChatPermissionDenied(isPermissionDenied);
+        setChatSyncError(
+          isPermissionDenied
+            ? 'Phòng chat chưa được cấp quyền trên Firebase Console.'
+            : error.message || 'Không thể đồng bộ phòng chat lúc này.'
+        );
+      }
+    );
+    return unsubChat;
+  }, []);
+
+  useEffect(() => {
+    if (step !== 6 && !chatDrawerOpen) return;
+    const latestMs =
+      chatMessages.length > 0
+        ? Math.max(Date.now(), chatMessages[chatMessages.length - 1].createdAtMs)
+        : Date.now();
+    setChatLastSeenMs((prev) => (latestMs > prev ? latestMs : prev));
+    try {
+      window.localStorage.setItem(CHAT_LAST_SEEN_STORAGE_KEY, String(latestMs));
+    } catch {
+      // Ignore storage write error
+    }
+  }, [step, chatDrawerOpen, chatMessages]);
+
+  const handleChangeChatName = useCallback(
+    (name: string) => {
+      const normalized = normalizeChatName(name);
+      setChatSenderName(normalized);
+      try {
+        window.localStorage.setItem(
+          CHAT_PROFILE_STORAGE_KEY,
+          JSON.stringify({ senderId: chatSenderId, senderName: normalized })
+        );
+      } catch {
+        // Ignore storage write error
+      }
+    },
+    [chatSenderId]
+  );
+
+  const handleSendChatMessage = useCallback(
+    async (params: { senderName: string; text: string; replyTo: ChatReplyTarget | null }) => {
+      await sendChatMessageFirestore({
+        senderId: chatSenderId,
+        senderName: params.senderName,
+        text: params.text,
+        isGoogleAdmin,
+        replyTo: params.replyTo,
+      });
+    },
+    [chatSenderId, isGoogleAdmin]
+  );
+
+  const handleDeleteChatMessage = useCallback(async (messageId: string) => {
+    await deleteChatMessageFirestore(messageId);
+  }, []);
+
+  useEffect(() => {
     if (!isAdmin) {
       setRemoteBrandLibrary([]);
       setAdminPreviewBypass(false);
@@ -706,6 +857,12 @@ export default function App() {
   };
 
   const handleSelectStep = (target: OrderStep) => {
+    if (target === 6) {
+      setChatDrawerOpen(false);
+      setStep(6);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (target === 5) {
       setStep(5);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1225,6 +1382,7 @@ export default function App() {
         canAccessStep3={canAccessStep3}
         canAccessStep4={canAccessStep4 || Boolean(submittedOrder)}
         cartQty={cartSummary.totalQty}
+        chatUnreadCount={chatUnreadCount}
         isStoreClosed={effectiveStoreClosed}
         onSelectStep={handleSelectStep}
       />
@@ -1267,7 +1425,28 @@ export default function App() {
       )}
 
       <div className="flex-1 w-full min-w-0">
-        {step === 5 ? (
+        {step === 6 ? (
+          <ChatStep
+            messages={chatMessages}
+            loading={chatLoading}
+            syncError={chatSyncError}
+            isPermissionDenied={chatPermissionDenied}
+            senderId={chatSenderId}
+            senderName={chatSenderName}
+            suggestedName={customer.name}
+            isStoreClosed={effectiveStoreClosed}
+            isAdmin={isAdmin}
+            isGoogleAdmin={isGoogleAdmin}
+            onChangeSenderName={handleChangeChatName}
+            onSendMessage={handleSendChatMessage}
+            onDeleteMessage={handleDeleteChatMessage}
+            onBack={() => {
+              setStep(effectiveStoreClosed ? 5 : canAccessStep3 ? 3 : 1);
+              scrollToPageTop();
+            }}
+            onNotify={showToast}
+          />
+        ) : step === 5 ? (
           <OrderTrackingStep
             batchLabel={visibleBatchLabel}
             sheetTab={effectiveSheetTab}
@@ -1289,8 +1468,14 @@ export default function App() {
             schedule={storeSchedule}
             status={scheduleStatus}
             isAdmin={isAdmin}
+            chatUnreadCount={chatUnreadCount}
             onOpenOrderTracking={() => {
               setStep(5);
+              scrollToPageTop();
+            }}
+            onOpenChat={() => {
+              setChatDrawerOpen(false);
+              setStep(6);
               scrollToPageTop();
             }}
             onOpenAdminSettings={() => setSettingsOpen(true)}
@@ -1531,6 +1716,34 @@ export default function App() {
           setHasSeenOrderGuide(true);
         }}
       />
+
+      {step !== 6 && (
+        <ChatLauncher
+          open={chatDrawerOpen}
+          onOpen={() => setChatDrawerOpen(true)}
+          onClose={() => setChatDrawerOpen(false)}
+          onExpandToTab={() => {
+            setChatDrawerOpen(false);
+            setStep(6);
+            scrollToPageTop();
+          }}
+          unreadCount={chatUnreadCount}
+          liftAboveCartBar={!effectiveStoreClosed && step === 3}
+          messages={chatMessages}
+          loading={chatLoading}
+          syncError={chatSyncError}
+          isPermissionDenied={chatPermissionDenied}
+          senderId={chatSenderId}
+          senderName={chatSenderName}
+          suggestedName={customer.name}
+          isAdmin={isAdmin}
+          isGoogleAdmin={isGoogleAdmin}
+          onChangeSenderName={handleChangeChatName}
+          onSendMessage={handleSendChatMessage}
+          onDeleteMessage={handleDeleteChatMessage}
+          onNotify={showToast}
+        />
+      )}
 
       {/* Accessible Non-Blocking Toast */}
       {toast && (
