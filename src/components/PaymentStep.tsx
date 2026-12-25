@@ -37,6 +37,14 @@ interface PaymentStepProps {
   cartSummary: CartSummary;
   settings: ShopSettings;
   submittedOrder: SubmittedOrder | null;
+  unavailableItems?: Array<{
+    cartKey: string;
+    productCode: string;
+    productName: string;
+    brandName: string;
+    reason: 'hidden' | 'scheduled_upcoming' | 'expired';
+  }>;
+  isStoreClosed?: boolean;
   onBackToCatalog: () => void;
   onBackToInfo: () => void;
   onOpenSettings: () => void;
@@ -52,6 +60,8 @@ export function PaymentStep({
   cartSummary,
   settings,
   submittedOrder,
+  unavailableItems = [],
+  isStoreClosed = false,
   onBackToCatalog,
   onBackToInfo,
   onOpenSettings,
@@ -342,8 +352,24 @@ export function PaymentStep({
     setSubmitError('');
   };
 
+  const hasUnavailableItems = unavailableItems.length > 0;
+  const checkoutBlocked = isStoreClosed || hasUnavailableItems;
+  const unavailableBrandsText = Array.from(new Set(unavailableItems.map((i) => i.brandName))).join(', ');
+  const checkoutBlockedMessage = isStoreClosed
+    ? 'Cửa hàng hiện đã đóng nhận order nên không thể gửi đơn mới.'
+    : unavailableItems[0]?.reason === 'scheduled_upcoming'
+      ? `Hãng ${unavailableBrandsText} chưa đến giờ mở nhận order. Vui lòng quay lại giỏ và bỏ sản phẩm của hãng này.`
+      : unavailableItems[0]?.reason === 'hidden'
+        ? `Hãng ${unavailableBrandsText} hiện chưa mở nhận order. Vui lòng quay lại giỏ và bỏ sản phẩm của hãng này.`
+        : `Hãng ${unavailableBrandsText} đã đóng nhận order. Vui lòng quay lại giỏ và bỏ sản phẩm của hãng này.`;
+
   const handleSubmitOrder = async () => {
     setSubmitError('');
+
+    if (checkoutBlocked) {
+      setSubmitError(checkoutBlockedMessage);
+      return;
+    }
 
     if (!gateResult.unlocked || !paymentProofToken) {
       setSubmitError('Đơn hàng chưa vượt qua bước xác thực ảnh bill chuyển khoản hợp lệ.');
@@ -853,18 +879,53 @@ export function PaymentStep({
                 </p>
               </div>
 
+              {checkoutBlocked && (
+                <div
+                  data-testid="payment-brand-blocked-alert"
+                  role="alert"
+                  className="rounded-2xl bg-[#FEF2F2] border-2 border-[#F5C6C6] px-4 py-3.5 text-xs sm:text-sm text-[#991B1B] space-y-2"
+                >
+                  <p className="font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Không thể thanh toán đơn này</span>
+                  </p>
+                  <p className="leading-relaxed">{checkoutBlockedMessage}</p>
+                  {!isStoreClosed && (
+                    <button
+                      type="button"
+                      onClick={onBackToCatalog}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#C82838] hover:bg-[#A61E2C] rounded-xl cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Quay lại giỏ để bỏ sản phẩm</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* AI-Verified Bill Upload */}
               <div>
                 <span className="block text-xs font-bold text-[#4A2E25] mb-1.5">
                   Tải lên ảnh chụp bill chuyển khoản thành công <span className="text-[#D43F6B]">*</span>
                 </span>
                 {!billFileName ? (
-                  <label className="min-h-[60px] flex items-center justify-center gap-2.5 px-4 py-4 rounded-2xl border-2 border-dashed border-[#F4AFC3] bg-[#FFF8FA] hover:border-[#D43F6B] hover:bg-[#FFEFF4] active:scale-[0.99] text-xs sm:text-sm font-bold text-[#5C3B31] cursor-pointer transition-all">
+                  <label
+                    className={`min-h-[60px] flex items-center justify-center gap-2.5 px-4 py-4 rounded-2xl border-2 border-dashed text-xs sm:text-sm font-bold transition-all ${
+                      checkoutBlocked
+                        ? 'border-[#E8D5DC] bg-[#F7F1F3] text-[#9C7D85] cursor-not-allowed'
+                        : 'border-[#F4AFC3] bg-[#FFF8FA] hover:border-[#D43F6B] hover:bg-[#FFEFF4] active:scale-[0.99] text-[#5C3B31] cursor-pointer'
+                    }`}
+                  >
                     <Upload className="w-4 h-4 text-[#D43F6B] shrink-0" aria-hidden="true" />
-                    <span>Chọn ảnh bill chuyển khoản từ điện thoại / máy tính</span>
+                    <span>
+                      {checkoutBlocked
+                        ? 'Đang khóa tải bill do có hãng chưa mở / đã đóng'
+                        : 'Chọn ảnh bill chuyển khoản từ điện thoại / máy tính'}
+                    </span>
                     <input
                       data-testid="bill-upload-input"
                       type="file"
+                      disabled={checkoutBlocked}
                       accept="image/jpeg,image/png,image/webp"
                       onChange={(e) => void handleBillFileChange(e)}
                       className="sr-only"
@@ -931,16 +992,20 @@ export function PaymentStep({
             {/* Gate Status Callout (Icon + Explicit Text — Never Hue-Only) */}
             <div
               data-testid="payment-gate-status"
-              role={gateResult.status === 'underpaid' ? 'alert' : 'status'}
+              role={gateResult.status === 'underpaid' || checkoutBlocked ? 'alert' : 'status'}
               className={`rounded-2xl px-4 py-3.5 text-xs sm:text-sm flex items-start gap-3 border ${
-                gateResult.unlocked
-                  ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
-                  : gateResult.status === 'underpaid'
-                    ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
-                    : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
+                checkoutBlocked
+                  ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
+                  : gateResult.unlocked
+                    ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
+                    : gateResult.status === 'underpaid'
+                      ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
+                      : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
               }`}
             >
-              {gateResult.unlocked ? (
+              {checkoutBlocked ? (
+                <Lock className="w-4 h-4 text-[#C82838] shrink-0 mt-0.5" aria-hidden="true" />
+              ) : gateResult.unlocked ? (
                 <ShieldCheck className="w-5 h-5 text-[#18804E] shrink-0 mt-0.5" aria-hidden="true" />
               ) : gateResult.status === 'underpaid' ? (
                 <AlertTriangle className="w-5 h-5 text-[#C82838] shrink-0 mt-0.5" aria-hidden="true" />
@@ -949,17 +1014,21 @@ export function PaymentStep({
               )}
               <div className="space-y-0.5">
                 <p className="font-bold">
-                  {gateResult.unlocked
-                    ? 'Đủ điều kiện ghi đơn vào Google Sheet'
-                    : billAiChecking
-                      ? 'Đang kiểm duyệt ảnh bill...'
-                      : gateResult.status === 'underpaid'
-                        ? billFileName && billAiAmount === 0
-                          ? 'Ảnh bill không hợp lệ — Bị từ chối'
-                          : `Chưa đủ tiền — Còn thiếu ${formatVnd(gateResult.shortfallVnd)}`
-                        : 'Cổng gửi đơn đang khóa'}
+                  {checkoutBlocked
+                    ? 'Cổng gửi đơn đang khóa do hãng chưa mở / đã đóng'
+                    : gateResult.unlocked
+                      ? 'Đủ điều kiện ghi đơn vào Google Sheet'
+                      : billAiChecking
+                        ? 'Đang kiểm duyệt ảnh bill...'
+                        : gateResult.status === 'underpaid'
+                          ? billFileName && billAiAmount === 0
+                            ? 'Ảnh bill không hợp lệ — Bị từ chối'
+                            : `Chưa đủ tiền — Còn thiếu ${formatVnd(gateResult.shortfallVnd)}`
+                          : 'Cổng gửi đơn đang khóa'}
                 </p>
-                <p className="leading-relaxed opacity-95">{gateResult.message}</p>
+                <p className="leading-relaxed opacity-95">
+                  {checkoutBlocked ? checkoutBlockedMessage : gateResult.message}
+                </p>
               </div>
             </div>
 
@@ -973,11 +1042,16 @@ export function PaymentStep({
             <button
               type="button"
               data-testid="submit-order-btn"
-              disabled={!gateResult.unlocked || submitting || billAiChecking}
+              disabled={!gateResult.unlocked || submitting || billAiChecking || checkoutBlocked}
               onClick={() => void handleSubmitOrder()}
               className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] active:scale-[0.99] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
             >
-              {gateResult.unlocked ? (
+              {checkoutBlocked ? (
+                <>
+                  <Lock className="w-4 h-4" aria-hidden="true" />
+                  <span>Không thể gửi đơn — Hãng chưa mở hoặc đã đóng</span>
+                </>
+              ) : gateResult.unlocked ? (
                 <>
                   <Send className="w-4 h-4" aria-hidden="true" />
                   <span>

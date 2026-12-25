@@ -69,6 +69,7 @@ import {
   evaluateBrandAvailability,
   evaluateStoreSchedule,
   filterVisibleStorefrontBrandPages,
+  findUnavailableCartItems,
   formatCloseTimeVi,
   formatCountdownVi,
   getAllRulePartIds,
@@ -79,6 +80,7 @@ import {
   mergeRemoteStoreSettings,
   normalizeBrandControls,
   parseCartKey,
+  pruneHiddenBrandItemsFromCart,
   resolveEffectiveSheetTab,
   resolveStepAccess,
   resolveVisibleBatchLabel,
@@ -130,8 +132,11 @@ function readInitialState(): PersistedState {
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     const savedGasUrl = parsed.settings?.gasUrl?.trim() || '';
     const savedSheetId = parsed.settings?.sheetId?.trim() || '';
+    // Only trust persisted brandControls when Admin explicitly saved them (timestamp > 0);
+    // otherwise stale copies of older app defaults would override updated catalog defaults.
+    const savedBrandTs = Number(parsed.settings?.brandControlsUpdatedAtMs) || 0;
     const normalizedBrandControls = normalizeBrandControls(
-      parsed.settings?.brandControls,
+      savedBrandTs > 0 ? parsed.settings?.brandControls : undefined,
       DEFAULT_SHOP_SETTINGS.brandControls
     );
     const mergedSettings: ShopSettings = {
@@ -151,6 +156,7 @@ function readInitialState(): PersistedState {
           ? savedGasUrl
           : DEFAULT_SHOP_SETTINGS.gasUrl,
       brandControls: normalizedBrandControls,
+      ...(savedBrandTs > 0 ? { brandControlsUpdatedAtMs: savedBrandTs } : { brandControlsUpdatedAtMs: 0 }),
     };
     const rawSched = parsed.storeSchedule;
     const validMode =
@@ -172,6 +178,12 @@ function readInitialState(): PersistedState {
           ...DEFAULT_STORE_SCHEDULE,
           batchLabel: mergedSettings.batchLabel,
         };
+    const restoredCart = parsed.cart && typeof parsed.cart === 'object' ? parsed.cart : {};
+    const { nextCart: safeCart } = pruneHiddenBrandItemsFromCart(
+      restoredCart,
+      STOREFRONT_BRAND_PAGES,
+      normalizedBrandControls
+    );
     return {
       settings: mergedSettings,
       storeSchedule: restoredSchedule,
@@ -181,7 +193,7 @@ function readInitialState(): PersistedState {
           : AI_CHI_YU_YUAN_NIE_CATALOG,
       ruleDeck: BURI_RULE_DECK,
       customer: { name: '', contact: '', note: '' },
-      cart: parsed.cart && typeof parsed.cart === 'object' ? parsed.cart : {},
+      cart: safeCart,
       readRuleIndices: [],
       orderHistory: Array.isArray(parsed.orderHistory) ? parsed.orderHistory : [],
     };
@@ -577,6 +589,30 @@ export default function App() {
     [allStoreProducts, cart, settings.weightFeePerKg]
   );
 
+  const unavailableCartItems = useMemo(
+    () =>
+      findUnavailableCartItems(
+        cartSummary.items,
+        allManagedBrandPages,
+        effectiveBrandControls,
+        nowMs
+      ),
+    [cartSummary.items, allManagedBrandPages, effectiveBrandControls, nowMs]
+  );
+
+  useEffect(() => {
+    const { nextCart, removedKeys, removedBrandNames } = pruneHiddenBrandItemsFromCart(
+      cart,
+      allManagedBrandPages,
+      effectiveBrandControls
+    );
+    if (removedKeys.length === 0) return;
+    setCart(nextCart);
+    setToast(
+      `Đã tự bỏ ${removedKeys.length} mục thuộc hãng ${removedBrandNames.join(', ')} vì hãng hiện chưa mở nhận order.`
+    );
+  }, [cart, allManagedBrandPages, effectiveBrandControls]);
+
   const customerValid = Object.keys(validateCustomerInfo(customer)).length === 0;
   const { canAccessStep2, canAccessStep3, canAccessStep4 } = resolveStepAccess({
     isAdmin,
@@ -754,6 +790,11 @@ export default function App() {
         showToast('Hãy chọn ít nhất 1 mẫu sản phẩm trước khi sang thanh toán QR.');
         return;
       }
+      if (!submittedOrder && unavailableCartItems.length > 0) {
+        const names = Array.from(new Set(unavailableCartItems.map((i) => i.brandName))).join(', ');
+        showToast(`Giỏ đang có sản phẩm thuộc hãng chưa mở hoặc đã đóng (${names}). Vui lòng bỏ ra trước khi thanh toán.`);
+        return;
+      }
       setStep(4);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -779,7 +820,9 @@ export default function App() {
           showToast(
             status.reason === 'scheduled_upcoming'
               ? `Hãng ${ownerBrand.brandName} chưa đến giờ mở nhận order.`
-              : `Hãng ${ownerBrand.brandName} hiện đã đóng nhận order.`
+              : status.reason === 'hidden'
+                ? `Hãng ${ownerBrand.brandName} hiện chưa mở nhận order.`
+                : `Hãng ${ownerBrand.brandName} hiện đã đóng nhận order.`
           );
           return;
         }
@@ -817,11 +860,11 @@ export default function App() {
       brandControls: normalizedControls,
       brandControlsUpdatedAtMs: updatedAtMs,
     };
-    setSettings(nextSettings);
-    setNowMs(updatedAtMs);
 
     if (!adminToken) {
-      showToast('Đã lưu cài đặt đóng/mở từng hãng!');
+      setSettings(nextSettings);
+      setNowMs(updatedAtMs);
+      showToast('Đã lưu cài đặt đóng/mở từng hãng trên máy này (đăng nhập ID & Mật khẩu Admin để đồng bộ toàn bộ khách).');
       return true;
     }
 
@@ -838,7 +881,15 @@ export default function App() {
         ),
         brandControlsUpdatedAtMs: savedTs,
       }));
-      showToast('Đã lưu cài đặt đóng/mở từng hãng & đồng bộ!');
+      setNowMs(updatedAtMs);
+      if (saved.__cloudSync && saved.__cloudSync.cloudSynced === false) {
+        showToast(
+          saved.__cloudSync.cloudMessage ||
+            'Đã lưu tạm trên máy chủ. Hãy cập nhật Mã Apps Script v4 (New version) để lưu vĩnh viễn trên Vercel!'
+        );
+      } else {
+        showToast('Đã lưu cài đặt đóng/mở từng hãng & đồng bộ!');
+      }
       return true;
     } catch (err) {
       if (isAdminUnauthorizedError(err)) {
@@ -847,10 +898,10 @@ export default function App() {
       }
       showToast(
         err instanceof Error
-          ? `${err.message} (đã giữ cài đặt trên máy này)`
-          : 'Đã lưu cài đặt trên máy này (chưa đồng bộ được máy chủ lúc này).'
+          ? `${err.message} (chưa lưu lên máy chủ, vui lòng thử lại)`
+          : 'Không thể lưu cài đặt đóng/mở hãng lên máy chủ lúc này.'
       );
-      return true;
+      return false;
     } finally {
       setSavingBrandControls(false);
     }
@@ -1173,7 +1224,7 @@ export default function App() {
       updatedAtMs: stampedAtMs,
     };
     try {
-      let savedSchedule: StoreSchedule = stampedNext;
+      let savedSchedule: StoreSchedule & { __cloudSync?: { cloudSynced?: boolean; cloudMessage?: string } } = stampedNext;
       if (adminToken) {
         savedSchedule = await saveScheduleViaApi(adminToken, stampedNext);
       }
@@ -1195,7 +1246,12 @@ export default function App() {
       if (finalizedSchedule.batchLabel && finalizedSchedule.batchLabel !== settings.batchLabel) {
         setSettings((prev) => ({ ...prev, batchLabel: finalizedSchedule.batchLabel }));
       }
-      if (finalizedSchedule.mode === 'timed') {
+      if (savedSchedule.__cloudSync && savedSchedule.__cloudSync.cloudSynced === false) {
+        showToast(
+          savedSchedule.__cloudSync.cloudMessage ||
+            'Đã lưu tạm trên máy chủ. Hãy cập nhật Mã Apps Script v4 (New version) để lưu vĩnh viễn trên Vercel!'
+        );
+      } else if (finalizedSchedule.mode === 'timed') {
         showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(finalizedSchedule.closeAtMs)}.`);
       } else if (finalizedSchedule.mode === 'manual_closed') {
         showToast('Đã đóng web ngay lập tức cho tất cả khách hàng.');
@@ -1351,6 +1407,11 @@ export default function App() {
                 onUpdateQty={handleUpdateQty}
                 onClearCart={handleClearCart}
                 onProceedToPayment={() => {
+                  if (unavailableCartItems.length > 0) {
+                    const names = Array.from(new Set(unavailableCartItems.map((i) => i.brandName))).join(', ');
+                    showToast(`Giỏ đang có sản phẩm thuộc hãng chưa mở hoặc đã đóng (${names}). Vui lòng bỏ ra trước khi thanh toán.`);
+                    return;
+                  }
                   setStep(4);
                   scrollToPageTop();
                 }}
@@ -1368,6 +1429,8 @@ export default function App() {
                 cartSummary={cartSummary}
                 settings={effectiveSettings}
                 submittedOrder={submittedOrder}
+                unavailableItems={unavailableCartItems}
+                isStoreClosed={effectiveStoreClosed}
                 onBackToCatalog={() => {
                   setStep(3);
                   scrollToPageTop();

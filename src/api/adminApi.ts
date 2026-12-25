@@ -183,10 +183,16 @@ export async function logoutAdminSession(token: string | null): Promise<void> {
   }
 }
 
+export interface StoreStateCloudSyncMeta {
+  cloudSynced?: boolean;
+  cloudStorageMode?: string;
+  cloudMessage?: string;
+}
+
 export async function saveShopSettingsViaApi(
   token: string,
   settings: ShopSettings
-): Promise<Partial<ShopSettings>> {
+): Promise<Partial<ShopSettings> & { __cloudSync?: StoreStateCloudSyncMeta }> {
   const res = await fetch('/api/admin/settings', {
     method: 'PUT',
     headers: authHeaders(token),
@@ -199,10 +205,26 @@ export async function saveShopSettingsViaApi(
       res.status
     );
   }
-  return data.shopSettings as Partial<ShopSettings>;
+  const result = { ...(data.shopSettings as Partial<ShopSettings>) } as Partial<ShopSettings> & {
+    __cloudSync?: StoreStateCloudSyncMeta;
+  };
+  if (typeof data.cloudSynced === 'boolean') {
+    Object.defineProperty(result, '__cloudSync', {
+      value: {
+        cloudSynced: data.cloudSynced,
+        cloudStorageMode: typeof data.cloudStorageMode === 'string' ? data.cloudStorageMode : undefined,
+        cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : undefined,
+      },
+      enumerable: false,
+    });
+  }
+  return result;
 }
 
-export async function saveRuleDeckViaApi(token: string, ruleDeck: RulePage[]): Promise<RulePage[]> {
+export async function saveRuleDeckViaApi(
+  token: string,
+  ruleDeck: RulePage[]
+): Promise<RulePage[] & { __cloudSync?: StoreStateCloudSyncMeta }> {
   const res = await fetch('/api/admin/rules', {
     method: 'PUT',
     headers: authHeaders(token),
@@ -215,13 +237,26 @@ export async function saveRuleDeckViaApi(token: string, ruleDeck: RulePage[]): P
       res.status
     );
   }
-  return data.ruleDeck as RulePage[];
+  const result = [...(data.ruleDeck as RulePage[])] as RulePage[] & {
+    __cloudSync?: StoreStateCloudSyncMeta;
+  };
+  if (typeof data.cloudSynced === 'boolean') {
+    Object.defineProperty(result, '__cloudSync', {
+      value: {
+        cloudSynced: data.cloudSynced,
+        cloudStorageMode: typeof data.cloudStorageMode === 'string' ? data.cloudStorageMode : undefined,
+        cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : undefined,
+      },
+      enumerable: false,
+    });
+  }
+  return result;
 }
 
 export async function saveScheduleViaApi(
   token: string,
   schedule: StoreSchedule
-): Promise<StoreSchedule> {
+): Promise<StoreSchedule & { __cloudSync?: StoreStateCloudSyncMeta }> {
   const res = await fetch('/api/admin/schedule', {
     method: 'PUT',
     headers: authHeaders(token),
@@ -231,7 +266,20 @@ export async function saveScheduleViaApi(
   if (!res.ok || !data.schedule) {
     throw new AdminApiError(String(data.error || 'Không thể lưu lịch mở web.'), res.status);
   }
-  return data.schedule as StoreSchedule;
+  const result = { ...(data.schedule as StoreSchedule) } as StoreSchedule & {
+    __cloudSync?: StoreStateCloudSyncMeta;
+  };
+  if (typeof data.cloudSynced === 'boolean') {
+    Object.defineProperty(result, '__cloudSync', {
+      value: {
+        cloudSynced: data.cloudSynced,
+        cloudStorageMode: typeof data.cloudStorageMode === 'string' ? data.cloudStorageMode : undefined,
+        cloudMessage: typeof data.cloudMessage === 'string' ? data.cloudMessage : undefined,
+      },
+      enumerable: false,
+    });
+  }
+  return result;
 }
 
 export type BrandLibraryStorageMode =

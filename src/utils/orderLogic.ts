@@ -256,6 +256,82 @@ export function filterVisibleStorefrontBrandPages(
   });
 }
 
+export function resolveBrandPageForProductId(
+  productId: string,
+  allPages: StorefrontBrandPage[]
+): StorefrontBrandPage | undefined {
+  return allPages.find((bp) => bp.products.some((p) => p.id === productId));
+}
+
+export interface UnavailableCartItemInfo {
+  cartKey: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  brandId: string;
+  brandName: string;
+  reason: 'hidden' | 'scheduled_upcoming' | 'expired';
+}
+
+export function findUnavailableCartItems(
+  items: CartLineItem[],
+  allPages: StorefrontBrandPage[],
+  brandControls?: Record<string, BrandAvailabilityConfig> | null,
+  nowMs: number = Date.now()
+): UnavailableCartItemInfo[] {
+  const unavailable: UnavailableCartItemInfo[] = [];
+  for (const line of items) {
+    const ownerBrand = resolveBrandPageForProductId(line.product.id, allPages);
+    if (!ownerBrand) continue;
+    const status = evaluateBrandAvailability(brandControls?.[ownerBrand.brandId], nowMs);
+    if (!status.isOpen) {
+      unavailable.push({
+        cartKey: line.cartKey,
+        productId: line.product.id,
+        productCode: line.product.code,
+        productName: line.product.name,
+        brandId: ownerBrand.brandId,
+        brandName: ownerBrand.brandName,
+        reason:
+          status.reason === 'hidden' ||
+          status.reason === 'scheduled_upcoming' ||
+          status.reason === 'expired'
+            ? status.reason
+            : 'hidden',
+      });
+    }
+  }
+  return unavailable;
+}
+
+export function pruneHiddenBrandItemsFromCart(
+  cart: Record<string, number>,
+  allPages: StorefrontBrandPage[],
+  brandControls?: Record<string, BrandAvailabilityConfig> | null
+): { nextCart: Record<string, number>; removedKeys: string[]; removedBrandNames: string[] } {
+  const nextCart: Record<string, number> = {};
+  const removedKeys: string[] = [];
+  const removedBrands = new Set<string>();
+
+  for (const [cartKey, qty] of Object.entries(cart)) {
+    if (!qty || qty <= 0) continue;
+    const { productId } = parseCartKey(cartKey);
+    const ownerBrand = resolveBrandPageForProductId(productId, allPages);
+    if (ownerBrand && brandControls?.[ownerBrand.brandId]?.enabled === false) {
+      removedKeys.push(cartKey);
+      removedBrands.add(ownerBrand.brandName);
+      continue;
+    }
+    nextCart[cartKey] = qty;
+  }
+
+  return {
+    nextCart,
+    removedKeys,
+    removedBrandNames: Array.from(removedBrands),
+  };
+}
+
 export function mergeRemoteStoreSettings(
   local: ShopSettings,
   remote: Partial<ShopSettings> | null | undefined,

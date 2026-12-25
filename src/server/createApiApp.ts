@@ -42,6 +42,12 @@ import {
   sanitizeTrackedOrdersFromApi,
 } from './orderTracking.ts';
 import {
+  mergeServerStoreStates,
+  normalizeServerBrandControls,
+  validateOrderAvailability,
+  type ServerStoreStateSnapshot,
+} from './storeGuard.ts';
+import {
   BURI_APPS_SCRIPT_CODE,
   DEFAULT_SHOP_SETTINGS,
   LEGACY_RETIRED_GAS_URLS,
@@ -230,9 +236,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     return requested || savedGasUrl || parseAllowedGasUrl(fallbackGasUrl);
   }
 
-  function resolveOrderSyncSheetTab(rawTab: unknown): string {
+  function resolveOrderSyncSheetTab(
+    rawTab: unknown,
+    explicitBrandControls?: ShopSettings['brandControls']
+  ): string {
     const trimmed = typeof rawTab === 'string' ? rawTab.trim().slice(0, 80) : '';
-    const savedControls = readStoreState().shopSettings?.brandControls;
+    const savedControls = explicitBrandControls ?? readStoreState().shopSettings?.brandControls;
     const defaultControls = DEFAULT_SHOP_SETTINGS.brandControls || {};
     const anKhoaiMonEnabled =
       savedControls && savedControls.brand_an_khoai_mon
@@ -246,6 +255,170 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       return DEFAULT_SHOP_SETTINGS.sheetTab;
     }
     return trimmed;
+  }
+
+  const STORE_STATE_CACHE_TTL_MS = 8_000;
+  let storeStateCache: {
+    gasUrl: string;
+    fetchedAtMs: number;
+    supported: boolean;
+    state: Partial<ServerStoreStateSnapshot> | null;
+  } | null = null;
+
+  interface GasStoreStateCallResult {
+    ok: boolean;
+    supported: boolean;
+    storageMode: 'apps_script' | 'needs_script_update' | 'key_mismatch' | 'error';
+    state: Partial<ServerStoreStateSnapshot> | null;
+    message: string;
+  }
+
+  async function callGasStoreState(
+    rawGasUrl: unknown,
+    action: 'store_state_get' | 'store_state_save',
+    payload: Record<string, unknown> = {}
+  ): Promise<GasStoreStateCallResult> {
+    const allowedUrl = resolveEffectiveGasUrl(rawGasUrl);
+    if (!allowedUrl) {
+      return {
+        ok: false,
+        supported: false,
+        storageMode: 'error',
+        state: null,
+        message: 'Chưa cấu hình link Google Apps Script hợp lệ.',
+      };
+    }
+
+    try {
+      const response = await fetchImpl(allowedUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action,
+          ...(action === 'store_state_save' ? { vault_key: gasVaultKey } : {}),
+          ...payload,
+        }),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok || !parsed) {
+        return {
+          ok: false,
+          supported: false,
+          storageMode: 'error',
+          state: null,
+          message: 'Google Apps Script chưa phản hồi JSON hợp lệ khi đồng bộ cài đặt đóng/mở hãng.',
+        };
+      }
+
+      if (parsed.code === 'UNAUTHORIZED_VAULT_KEY') {
+        return {
+          ok: false,
+          supported: true,
+          storageMode: 'key_mismatch',
+          state: null,
+          message: String(
+            parsed.message ||
+              'Khóa bảo mật Google Drive trong Apps Script chưa khớp. Hãy copy lại Mã Apps Script v4 trong tab Admin và bấm Deploy phiên bản mới.'
+          ),
+        };
+      }
+
+      if (parsed.store_state_supported !== true) {
+        return {
+          ok: false,
+          supported: false,
+          storageMode: 'needs_script_update',
+          state: null,
+          message:
+            'Bản Google Apps Script đang chạy chưa bật đồng bộ bền vững trạng thái đóng/mở hãng trên Vercel. Hãy copy Mã Apps Script v4 mới nhất → Deploy → Manage deployments → Edit → Version: New version → Deploy.',
+        };
+      }
+
+      if (parsed.ok === false) {
+        return {
+          ok: false,
+          supported: true,
+          storageMode: 'error',
+          state: null,
+          message: String(parsed.message || 'Không thể lưu trạng thái đóng/mở hãng lên Apps Script.'),
+        };
+      }
+
+      const remoteState: Partial<ServerStoreStateSnapshot> = {
+        shopSettings:
+          parsed.shopSettings && typeof parsed.shopSettings === 'object' && !Array.isArray(parsed.shopSettings)
+            ? (parsed.shopSettings as Partial<ShopSettings>)
+            : null,
+        schedule:
+          parsed.schedule && typeof parsed.schedule === 'object' && !Array.isArray(parsed.schedule)
+            ? (parsed.schedule as StoreSchedule)
+            : null,
+        ruleDeck:
+          Array.isArray(parsed.ruleDeck) && parsed.ruleDeck.length > 0
+            ? (parsed.ruleDeck as RulePage[])
+            : null,
+      };
+      return {
+        ok: true,
+        supported: true,
+        storageMode: 'apps_script',
+        state: remoteState,
+        message: 'Đã lưu bền vững trên Google Apps Script.',
+      };
+    } catch {
+      return {
+        ok: false,
+        supported: false,
+        storageMode: 'error',
+        state: null,
+        message: 'Không thể kết nối Google Apps Script để đồng bộ trạng thái đóng/mở hãng.',
+      };
+    }
+  }
+
+  async function getEffectiveStoreState(rawGasUrl?: unknown): Promise<StoredServerState> {
+    const localState = readStoreState();
+    const effectiveGasUrl = resolveEffectiveGasUrl(rawGasUrl);
+    if (!effectiveGasUrl) {
+      return localState;
+    }
+
+    const now = Date.now();
+    if (
+      storeStateCache &&
+      storeStateCache.gasUrl === effectiveGasUrl &&
+      now - storeStateCache.fetchedAtMs < STORE_STATE_CACHE_TTL_MS
+    ) {
+      return mergeServerStoreStates(localState, storeStateCache.state);
+    }
+
+    const remoteRes = await callGasStoreState(effectiveGasUrl, 'store_state_get');
+    storeStateCache = {
+      gasUrl: effectiveGasUrl,
+      fetchedAtMs: now,
+      supported: remoteRes.supported,
+      state: remoteRes.ok ? remoteRes.state : null,
+    };
+
+    if (!remoteRes.ok || !remoteRes.state) {
+      return localState;
+    }
+
+    const merged = mergeServerStoreStates(localState, remoteRes.state);
+    try {
+      writeStoreState(merged);
+    } catch {
+      // Ignore ephemeral cache write errors
+    }
+    return merged;
   }
 
   async function callGasVault(
@@ -806,8 +979,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   }
 
   // ==================== PUBLIC STOREFRONT STATE (ZERO PII) ====================
-  app.get('/api/store/state', (_req, res) => {
-    const state = readStoreState();
+  app.get('/api/store/state', async (_req, res) => {
+    const state = await getEffectiveStoreState();
     let safeShopSettings = state.shopSettings;
     if (safeShopSettings) {
       const nextGasUrl =
@@ -941,11 +1114,37 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       return;
     }
 
+    // Server-side enforcement: reject orders for closed store or hidden/upcoming/expired brands
+    const effectiveState = await getEffectiveStoreState(effectiveGasUrl);
+    const availabilityCheck = validateOrderAvailability({
+      rows,
+      schedule: effectiveState.schedule,
+      shopSettings: effectiveState.shopSettings,
+      activeCatalog: effectiveState.activeCatalog,
+      nowMs: Date.now(),
+    });
+    if (!availabilityCheck.ok) {
+      res.status(409).json({
+        ok: false,
+        code: availabilityCheck.code || 'BRAND_UNAVAILABLE',
+        message:
+          availabilityCheck.message ||
+          'Đơn hàng chứa sản phẩm thuộc hãng chưa mở hoặc đã đóng nhận order.',
+      });
+      return;
+    }
+
     const safeFileExt =
       validatedBillMime === 'image/png' ? 'png' : validatedBillMime === 'image/webp' ? 'webp' : 'jpg';
     const safeOrderCodeFile = orderCode.replace(/[^A-Za-z0-9_-]/g, '') || 'ORDER';
 
-    const effectiveSheetTab = resolveOrderSyncSheetTab(orderPayload.sheet_tab);
+    const effectiveSheetTab = resolveOrderSyncSheetTab(
+      orderPayload.sheet_tab,
+      normalizeServerBrandControls(
+        effectiveState.shopSettings?.brandControls,
+        DEFAULT_SHOP_SETTINGS.brandControls
+      )
+    );
 
     // Bind server-verified amount, transaction reference & verified bill image before forwarding to Google Sheet
     const verifiedOrderPayload: Record<string, unknown> = {
@@ -1177,6 +1376,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
       const sheetLayoutV2 = json.sheet_layout === 'v2_formatted';
       const brandLibrarySupported = json.brand_library_supported === true;
+      const storeStateSupported = json.store_state_supported === true;
       const brandLibraryDriveFolder =
         typeof json.brand_library_drive_folder === 'string' ? json.brand_library_drive_folder.trim() : '';
 
@@ -1187,6 +1387,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           vaultSupported: true,
           trackerSupported: true,
           brandLibrarySupported,
+          storeStateSupported,
           sheetLayoutV2: false,
           ownerEmail,
           expectedOwnerEmail,
@@ -1208,12 +1409,16 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         const driveLibNote = brandLibrarySupported
           ? ` + Thư viện hãng lưu trực tiếp trên Google Drive (${brandLibraryDriveFolder || 'Buri Tabadi - Thu Vien Hang'}).`
           : ' (Lưu ý: muốn bật lưu Thư viện hãng trực tiếp lên Google Drive, hãy copy lại Mã Apps Script v4 mới nhất và bấm Deploy -> New version).';
+        const storeStateNote = storeStateSupported
+          ? ' + Đồng bộ bền vững trạng thái đóng/mở hãng trên Vercel.'
+          : ' (Lưu ý: hãy copy lại Mã Apps Script v4 mới nhất và Deploy → New version để lưu vĩnh viễn trạng thái đóng/mở hãng trên Vercel.)';
         res.json({
           ok: true,
           billImageSupported: true,
           vaultSupported: true,
           trackerSupported: true,
           brandLibrarySupported,
+          storeStateSupported,
           sheetLayoutV2: true,
           ownerEmail,
           expectedOwnerEmail,
@@ -1222,7 +1427,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           spreadsheetId,
           spreadsheetName,
           version,
-          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.${driveLibNote}`,
+          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.${driveLibNote}${storeStateNote}`,
         });
         return;
       }
@@ -1688,7 +1893,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   });
 
   // ==================== PROTECTED ADMIN MUTATIONS ====================
-  app.put('/api/admin/settings', requireAdminAuth, (req: AuthedRequest, res) => {
+  app.put('/api/admin/settings', requireAdminAuth, async (req: AuthedRequest, res) => {
     const raw = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : null;
     if (!raw) {
       res.status(400).json({ error: 'Dữ liệu cài đặt shop không hợp lệ.' });
@@ -1791,15 +1996,33 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         : {}),
     };
 
-    writeStoreState({
+    const nextState: StoredServerState = {
       ...state,
       shopSettings: nextShopSettings,
+    };
+    writeStoreState(nextState);
+    const cloud = await callGasStoreState(nextShopSettings.gasUrl, 'store_state_save', {
+      shopSettings: nextShopSettings,
     });
+    const resolvedGasUrl = resolveEffectiveGasUrl(nextShopSettings.gasUrl);
+    if (resolvedGasUrl) {
+      storeStateCache = {
+        gasUrl: resolvedGasUrl,
+        fetchedAtMs: Date.now(),
+        supported: cloud.supported,
+        state: cloud.ok && cloud.state ? cloud.state : { ...storeStateCache?.state, shopSettings: nextShopSettings },
+      };
+    }
 
-    res.json({ shopSettings: nextShopSettings });
+    res.json({
+      shopSettings: nextShopSettings,
+      cloudSynced: cloud.ok,
+      cloudStorageMode: cloud.storageMode,
+      cloudMessage: cloud.message,
+    });
   });
 
-  app.put('/api/admin/rules', requireAdminAuth, (req: AuthedRequest, res) => {
+  app.put('/api/admin/rules', requireAdminAuth, async (req: AuthedRequest, res) => {
     const rawPages = Array.isArray(req.body?.ruleDeck)
       ? req.body.ruleDeck
       : Array.isArray(req.body)
@@ -1873,11 +2096,28 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       ...state,
       ruleDeck: sanitizedPages,
     });
+    const cloud = await callGasStoreState(state.shopSettings?.gasUrl, 'store_state_save', {
+      ruleDeck: sanitizedPages,
+    });
+    const resolvedGasUrl = resolveEffectiveGasUrl(state.shopSettings?.gasUrl);
+    if (resolvedGasUrl) {
+      storeStateCache = {
+        gasUrl: resolvedGasUrl,
+        fetchedAtMs: Date.now(),
+        supported: cloud.supported,
+        state: cloud.ok && cloud.state ? cloud.state : { ...storeStateCache?.state, ruleDeck: sanitizedPages },
+      };
+    }
 
-    res.json({ ruleDeck: sanitizedPages });
+    res.json({
+      ruleDeck: sanitizedPages,
+      cloudSynced: cloud.ok,
+      cloudStorageMode: cloud.storageMode,
+      cloudMessage: cloud.message,
+    });
   });
 
-  app.put('/api/admin/schedule', requireAdminAuth, (req: AuthedRequest, res) => {
+  app.put('/api/admin/schedule', requireAdminAuth, async (req: AuthedRequest, res) => {
     const result = sanitizeScheduleInput(req.body, req.adminUsername || 'admin');
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -1889,7 +2129,24 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       schedule: result.schedule,
     };
     writeStoreState(nextState);
-    res.json({ schedule: result.schedule });
+    const cloud = await callGasStoreState(state.shopSettings?.gasUrl, 'store_state_save', {
+      schedule: result.schedule,
+    });
+    const resolvedGasUrl = resolveEffectiveGasUrl(state.shopSettings?.gasUrl);
+    if (resolvedGasUrl) {
+      storeStateCache = {
+        gasUrl: resolvedGasUrl,
+        fetchedAtMs: Date.now(),
+        supported: cloud.supported,
+        state: cloud.ok && cloud.state ? cloud.state : { ...storeStateCache?.state, schedule: result.schedule },
+      };
+    }
+    res.json({
+      schedule: result.schedule,
+      cloudSynced: cloud.ok,
+      cloudStorageMode: cloud.storageMode,
+      cloudMessage: cloud.message,
+    });
   });
 
   app.get('/api/admin/library', requireAdminAuth, async (req, res) => {

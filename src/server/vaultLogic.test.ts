@@ -1332,6 +1332,12 @@ test('POST /api/orders/sync normalizes legacy hidden Ăn Khoai Môn sheet_tab to
   const mockGasUrl = 'https://script.google.com/macros/s/AKfycbTestSheetTabNormalization123456/exec';
   const mockFetch = (async (_url: unknown, init?: RequestInit) => {
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    if (body.action === 'store_state_get') {
+      return new Response(JSON.stringify({ ok: false, store_state_supported: false }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
     forwardedTabs.push(String(body.sheet_tab || ''));
     return new Response(
       JSON.stringify({

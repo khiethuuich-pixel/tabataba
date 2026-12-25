@@ -245,7 +245,7 @@ export const BrandSchedulePanel = forwardRef<BrandSchedulePanelHandle, BrandSche
         return;
       }
       built.next[brandId] = {
-        enabled: true,
+        enabled: built.next[brandId].enabled !== false,
         ...(openAtMs > 0 ? { openAtMs } : {}),
         ...(closeAtMs > 0 ? { closeAtMs } : {}),
       };

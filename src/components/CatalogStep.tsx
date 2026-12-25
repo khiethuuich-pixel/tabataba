@@ -1117,6 +1117,8 @@ export function CatalogStep({
                   ]
                     .filter(Boolean)
                     .join(' · ');
+                  const lineBrandStatus = getProductBrandStatus(line.product.id);
+                  const lineCanOrder = lineBrandStatus.isOpen;
 
                   return (
                     <div key={line.cartKey} className="py-3.5 sm:py-4 flex items-center justify-between gap-2.5 sm:gap-3">
@@ -1140,6 +1142,18 @@ export function CatalogStep({
                               Chất: {line.selectedTextureDetail || line.selectedTexture}
                             </p>
                           )}
+                          {!lineCanOrder && (
+                            <p className="text-[11px] font-bold text-[#B42318] inline-flex items-center gap-1 mt-0.5">
+                              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>
+                                {lineBrandStatus.reason === 'scheduled_upcoming'
+                                  ? 'Hãng chưa đến giờ mở — hãy bỏ khỏi giỏ'
+                                  : lineBrandStatus.reason === 'hidden'
+                                    ? 'Hãng chưa mở nhận order — hãy bỏ khỏi giỏ'
+                                    : 'Hãng đã đóng nhận order — hãy bỏ khỏi giỏ'}
+                              </span>
+                            </p>
+                          )}
                           <p className="text-xs font-mono tabular-nums font-semibold text-[#D43F6B] mt-0.5">
                             {formatVnd(line.product.price)} × {line.qty} = {formatVnd(line.lineTotal)}
                           </p>
@@ -1160,9 +1174,10 @@ export function CatalogStep({
                         </span>
                         <button
                           type="button"
+                          disabled={!lineCanOrder}
                           onClick={() => onUpdateQty(line.cartKey, line.qty + 1)}
                           aria-label={`Tăng ${line.product.code}${line.selectedTexture ? ` ${line.selectedTexture}` : ''}`}
-                          className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 cursor-pointer"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-[#D43F6B] hover:bg-white active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -1173,38 +1188,53 @@ export function CatalogStep({
               )}
             </div>
 
-            <div className="p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-dashed border-[#F5CBD8] bg-[#FFF8FA] space-y-3 shrink-0">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-[#5C3B31] font-semibold">Tổng tiền hàng (chưa gồm cân/ship)</span>
-                <span className="font-mono tabular-nums text-base font-bold text-[#D43F6B]">
-                  {formatVnd(cartSummary.subtotalVnd)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                {cartSummary.totalQty > 0 && (
-                  <button
-                    type="button"
-                    onClick={onClearCart}
-                    className="min-h-[48px] inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold text-[#7A554A] bg-white border-2 border-[#F5CBD8] hover:text-[#C82838] hover:border-[#F0A5B0] rounded-2xl transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Xóa hết</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={cartSummary.totalQty === 0}
-                  onClick={() => {
-                    setCartDrawerOpen(false);
-                    onProceedToPayment();
-                  }}
-                  className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] active:scale-[0.99] disabled:bg-[#E7CFD6] disabled:shadow-none rounded-2xl transition-all cursor-pointer"
-                >
-                  <span>Tới thanh toán QR</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+            {(() => {
+              const hasUnavailableInCart = cartSummary.items.some(
+                (line) => !getProductBrandStatus(line.product.id).isOpen
+              );
+              return (
+                <div className="p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-dashed border-[#F5CBD8] bg-[#FFF8FA] space-y-3 shrink-0">
+                  {hasUnavailableInCart && (
+                    <p
+                      role="alert"
+                      className="text-xs font-semibold text-[#991B1B] bg-[#FEF2F2] border border-[#F5C6C6] rounded-xl px-3 py-2"
+                    >
+                      Giỏ có sản phẩm thuộc hãng chưa mở hoặc đã đóng. Vui lòng bấm giảm về 0 để bỏ khỏi giỏ trước khi thanh toán.
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-[#5C3B31] font-semibold">Tổng tiền hàng (chưa gồm cân/ship)</span>
+                    <span className="font-mono tabular-nums text-base font-bold text-[#D43F6B]">
+                      {formatVnd(cartSummary.subtotalVnd)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    {cartSummary.totalQty > 0 && (
+                      <button
+                        type="button"
+                        onClick={onClearCart}
+                        className="min-h-[48px] inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-bold text-[#7A554A] bg-white border-2 border-[#F5CBD8] hover:text-[#C82838] hover:border-[#F0A5B0] rounded-2xl transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Xóa hết</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={cartSummary.totalQty === 0 || hasUnavailableInCart}
+                      onClick={() => {
+                        setCartDrawerOpen(false);
+                        onProceedToPayment();
+                      }}
+                      className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] active:scale-[0.99] disabled:bg-[#E7CFD6] disabled:text-[#927068] disabled:shadow-none disabled:cursor-not-allowed rounded-2xl transition-all cursor-pointer"
+                    >
+                      <span>Tới thanh toán QR</span>
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

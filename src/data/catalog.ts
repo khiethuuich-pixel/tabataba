@@ -73,7 +73,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   paymentMode: 'strict_manual',
   brandControls: {
     brand_0707toyclub: { enabled: true },
-    brand_do_bop_cua_ban_q: { enabled: true },
+    brand_do_bop_cua_ban_q: { enabled: false },
     brand_dodo: { enabled: true },
     brand_an_khoai_mon: { enabled: false },
   },
@@ -379,6 +379,9 @@ var BILL_DRIVE_FOLDER_NAME = 'Buri Tabadi - Bill Chuyen Khoan';
 var VAULT_DRIVE_FOLDER_NAME = 'Buri Tabadi - Kho Admin';
 var BRAND_LIBRARY_DRIVE_FOLDER_NAME = 'Buri Tabadi - Thu Vien Hang';
 var VAULT_TAB_NAME = 'KhoAdmin';
+var STORE_SETTINGS_PROP_KEY = 'BURI_STORE_SETTINGS_V1';
+var STORE_SCHEDULE_PROP_KEY = 'BURI_STORE_SCHEDULE_V1';
+var STORE_RULE_DECK_PROP_KEY = 'BURI_STORE_RULE_DECK_V1';
 
 var HEADERS = [
   'Tên khách',
@@ -2161,6 +2164,99 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
   });
 }
 
+function readJsonPropSafe(props, key) {
+  try {
+    var raw = props.getProperty(key);
+    if (!raw) return null;
+    var parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function readStoredStateFromProps() {
+  var props = PropertiesService.getScriptProperties();
+  var ruleDeckRaw = null;
+  try {
+    var rawDeck = props.getProperty(STORE_RULE_DECK_PROP_KEY);
+    if (rawDeck) {
+      var parsedDeck = JSON.parse(rawDeck);
+      if (Array.isArray(parsedDeck) && parsedDeck.length > 0) {
+        ruleDeckRaw = parsedDeck;
+      }
+    }
+  } catch (deckErr) {
+    ruleDeckRaw = null;
+  }
+  return {
+    shopSettings: readJsonPropSafe(props, STORE_SETTINGS_PROP_KEY),
+    schedule: readJsonPropSafe(props, STORE_SCHEDULE_PROP_KEY),
+    ruleDeck: ruleDeckRaw
+  };
+}
+
+function handleStoreStateAction(action, data) {
+  if (action === 'store_state_get') {
+    var currentState = readStoredStateFromProps();
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      store_state_supported: true,
+      shopSettings: currentState.shopSettings,
+      schedule: currentState.schedule,
+      ruleDeck: currentState.ruleDeck
+    });
+  }
+
+  if (!isValidVaultKey(data.vault_key)) {
+    return jsonResponse({
+      ok: false,
+      code: 'UNAUTHORIZED_VAULT_KEY',
+      store_state_supported: true,
+      message: 'Khóa bảo mật Google Drive không khớp. Hãy copy lại Mã Apps Script v4 trong tab Admin và bấm Deploy phiên bản mới.'
+    });
+  }
+
+  var runningEmail = getRunningOwnerEmail();
+  if (runningEmail && !isExpectedOwnerEmail(runningEmail)) {
+    return jsonResponse({
+      ok: false,
+      code: 'OWNER_MISMATCH',
+      store_state_supported: true,
+      message: 'Apps Script đang chạy bằng ' + runningEmail + ', chưa phải ' + EXPECTED_OWNER_EMAIL + '.'
+    });
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var skippedRuleDeck = false;
+  if (data.shopSettings && typeof data.shopSettings === 'object' && !Array.isArray(data.shopSettings)) {
+    props.setProperty(STORE_SETTINGS_PROP_KEY, JSON.stringify(data.shopSettings));
+  }
+  if (data.schedule && typeof data.schedule === 'object' && !Array.isArray(data.schedule)) {
+    props.setProperty(STORE_SCHEDULE_PROP_KEY, JSON.stringify(data.schedule));
+  }
+  if (Array.isArray(data.ruleDeck) && data.ruleDeck.length > 0) {
+    var serializedDeck = JSON.stringify(data.ruleDeck);
+    if (Utilities.newBlob(serializedDeck).getBytes().length <= 8800) {
+      props.setProperty(STORE_RULE_DECK_PROP_KEY, serializedDeck);
+    } else {
+      skippedRuleDeck = true;
+    }
+  }
+
+  var nextState = readStoredStateFromProps();
+  return jsonResponse({
+    ok: true,
+    version: SCRIPT_VERSION,
+    store_state_supported: true,
+    shopSettings: nextState.shopSettings,
+    schedule: nextState.schedule,
+    ruleDeck: nextState.ruleDeck,
+    skipped_rule_deck: skippedRuleDeck
+  });
+}
+
 function doPost(e) {
   try {
     var data = JSON.parse((e && e.postData && e.postData.contents) || '{}');
@@ -2168,6 +2264,10 @@ function doPost(e) {
 
     if (action === 'public_order_tracker') {
       return buildPublicOrderTrackerResponse(getTargetSpreadsheet(), data.sheet_tab);
+    }
+
+    if (action === 'store_state_get' || action === 'store_state_save') {
+      return handleStoreStateAction(action, data);
     }
 
     if (action.indexOf('vault_') === 0) {
@@ -2284,6 +2384,7 @@ function doPost(e) {
       version: SCRIPT_VERSION,
       vault_supported: true,
       tracker_supported: true,
+      store_state_supported: true,
       sheet_layout: 'v2_formatted',
       order_code: data.order_code || '',
       rows_written: normalized.length,
@@ -2326,6 +2427,17 @@ function doGet(e) {
     var reqTab = e && e.parameter && e.parameter.sheetTab ? String(e.parameter.sheetTab).trim() : '';
     return buildPublicOrderTrackerResponse(getTargetSpreadsheet(), reqTab);
   }
+  if (action === 'store_state') {
+    var pubState = readStoredStateFromProps();
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      store_state_supported: true,
+      shopSettings: pubState.shopSettings,
+      schedule: pubState.schedule,
+      ruleDeck: pubState.ruleDeck
+    });
+  }
   var ownerEmail = getRunningOwnerEmail();
   var ownerMatched = isExpectedOwnerEmail(ownerEmail);
   var ss = null;
@@ -2349,10 +2461,11 @@ function doGet(e) {
     bill_image_supported: true,
     vault_supported: true,
     tracker_supported: true,
+    store_state_supported: true,
     brand_library_supported: true,
     brand_library_drive_folder: BRAND_LIBRARY_DRIVE_FOLDER_NAME,
     sheet_layout: 'v2_formatted',
-    status: 'Buri Tabadi Order, Bill Image, Tracker, Drive Brand Library & Admin Vault v4 ready (' + EXPECTED_OWNER_EMAIL + ')'
+    status: 'Buri Tabadi Order, Bill Image, Tracker, Store State Sync, Drive Brand Library & Admin Vault v4 ready (' + EXPECTED_OWNER_EMAIL + ')'
   });
 }
 `;

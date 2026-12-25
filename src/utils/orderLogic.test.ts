@@ -28,6 +28,7 @@ import {
   evaluateStoreSchedule,
   filterAndSortProducts,
   filterVisibleStorefrontBrandPages,
+  findUnavailableCartItems,
   formatCountdownVi,
   formatOrderRowsForSheet,
   formatProductWeightLabel,
@@ -45,6 +46,7 @@ import {
   paginateItems,
   parseCartKey,
   parseCatalogImport,
+  pruneHiddenBrandItemsFromCart,
   resolveEffectiveSheetTab,
   resolveStepAccess,
   resolveTrackedOrderTotalAmount,
@@ -483,36 +485,43 @@ test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly acr
   );
 });
 
-test('brandControls hide An Khoai Mon by default, keep 3 new brands visible, and update visible batch label', () => {
+test('brandControls hide An Khoai Mon and Do bop cua ban Q by default, keep 0707TOYCLUB and DODO visible, and update visible batch label', () => {
   const normalized = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
   assert.equal(normalized.brand_an_khoai_mon?.enabled, false);
+  assert.equal(normalized.brand_do_bop_cua_ban_q?.enabled, false);
   assert.equal(normalized.brand_0707toyclub?.enabled, true);
-  assert.equal(normalized.brand_do_bop_cua_ban_q?.enabled, true);
   assert.equal(normalized.brand_dodo?.enabled, true);
 
   const visiblePages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, normalized);
   assert.deepEqual(
     visiblePages.map((p) => p.brandId),
-    ['brand_0707toyclub', 'brand_do_bop_cua_ban_q', 'brand_dodo']
+    ['brand_0707toyclub', 'brand_dodo']
   );
 
   // Batch label replaces hidden "Ăn Khoai Môn" with the currently visible brands
   assert.equal(
     resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, normalized),
-    '0707TOYCLUB · Đồ bóp của bạn Q · DODO'
+    '0707TOYCLUB · DODO'
   );
 
-  // Turning An Khoai Mon back ON immediately restores it as the 4th brand page
+  // Turning An Khoai Mon back ON immediately restores it as the 3rd visible brand page
   const restoredControls = {
     ...normalized,
     brand_an_khoai_mon: { enabled: true },
   };
   const restoredPages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, restoredControls);
-  assert.equal(restoredPages.length, 4);
+  assert.equal(restoredPages.length, 3);
   assert.equal(
     resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, restoredControls),
     'Ăn Khoai Môn'
   );
+
+  // Turning Do bop cua ban Q ON restores all 4 brand pages
+  const allOpenControls = {
+    ...restoredControls,
+    brand_do_bop_cua_ban_q: { enabled: true },
+  };
+  assert.equal(filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, allOpenControls).length, 4);
 });
 
 test('evaluateBrandAvailability accurately handles hidden, always open, scheduled upcoming, timed open, and expired brands', () => {
@@ -881,6 +890,40 @@ test('resolveTrackedOrderTotalAmount uses direct Sheet totalAmount and falls bac
     0
   );
 });
+
+test('pruneHiddenBrandItemsFromCart and findUnavailableCartItems block hidden, upcoming, and expired brands', () => {
+  const now = 1_770_000_000_000;
+  const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
+  const controls = {
+    brand_0707toyclub: { enabled: true, openAtMs: now + 60_000 }, // upcoming
+    brand_do_bop_cua_ban_q: { enabled: false }, // hidden
+    brand_dodo: { enabled: true }, // open
+    brand_an_khoai_mon: { enabled: true, closeAtMs: now - 1000 }, // expired
+  };
+
+  const cart = {
+    Q03: 1,
+    T01: 1,
+    M04: 2,
+    [makeCartKey('D16', 'Nougat')]: 1,
+  };
+
+  const pruned = pruneHiddenBrandItemsFromCart(cart, STOREFRONT_BRAND_PAGES, controls);
+  assert.deepEqual(pruned.removedKeys, ['Q03']);
+  assert.deepEqual(pruned.removedBrandNames, ['Đồ bóp của bạn Q']);
+  assert.equal(pruned.nextCart.Q03, undefined);
+  assert.equal(pruned.nextCart.T01, 1);
+  assert.equal(pruned.nextCart.M04, 2);
+  assert.equal(pruned.nextCart[makeCartKey('D16', 'Nougat')], 1);
+
+  const summary = calculateCartSummary(allProducts, cart, 25000);
+  const unavailable = findUnavailableCartItems(summary.items, STOREFRONT_BRAND_PAGES, controls, now);
+  assert.equal(unavailable.length, 3);
+  assert.equal(unavailable.find((u) => u.productId === 'Q03')?.reason, 'hidden');
+  assert.equal(unavailable.find((u) => u.productId === 'T01')?.reason, 'scheduled_upcoming');
+  assert.equal(unavailable.find((u) => u.productId === 'M04')?.reason, 'expired');
+});
+
 
 
 
