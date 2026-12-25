@@ -26,6 +26,7 @@ import {
   saveShopSettingsViaApi,
   type AdminAuthMode,
   type BrandLibraryStorageMode,
+  type StoreStateBackend,
 } from './api/adminApi';
 import {
   AI_CHI_YU_YUAN_NIE_CATALOG,
@@ -237,6 +238,7 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminUsername, setAdminUsername] = useState<string | null>(null);
   const [adminAuthMode, setAdminAuthMode] = useState<AdminAuthMode>('loading');
+  const [storeStateBackend, setStoreStateBackend] = useState<StoreStateBackend | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isGoogleAdmin, setIsGoogleAdmin] = useState(false);
@@ -353,6 +355,9 @@ export default function App() {
     void fetchAdminStatus(tokenAtCheck).then((status) => {
       if (!active) return;
       setAdminAuthMode(status ? status.mode : 'claimed');
+      if (status?.storeStateBackend) {
+        setStoreStateBackend(status.storeStateBackend);
+      }
       setAuthReady(true);
       if (status?.authenticated && status.username) {
         if (!adminTokenRef.current && status.token) {
@@ -885,8 +890,10 @@ export default function App() {
       if (saved.__cloudSync && saved.__cloudSync.cloudSynced === false) {
         showToast(
           saved.__cloudSync.cloudMessage ||
-            'Đã lưu tạm trên máy chủ. Hãy cập nhật Mã Apps Script v4 (New version) để lưu vĩnh viễn trên Vercel!'
+            'Đã lưu tạm trên máy chủ. Hãy gắn Upstash Redis trong Vercel → Storage để lưu vĩnh viễn (không cần copy Apps Script).'
         );
+      } else if (saved.__cloudSync?.cloudStorageMode === 'redis') {
+        showToast('Đã lưu vĩnh viễn trên Vercel Redis & đồng bộ ngay cho mọi khách!');
       } else {
         showToast('Đã lưu cài đặt đóng/mở từng hãng & đồng bộ!');
       }
@@ -1249,7 +1256,7 @@ export default function App() {
       if (savedSchedule.__cloudSync && savedSchedule.__cloudSync.cloudSynced === false) {
         showToast(
           savedSchedule.__cloudSync.cloudMessage ||
-            'Đã lưu tạm trên máy chủ. Hãy cập nhật Mã Apps Script v4 (New version) để lưu vĩnh viễn trên Vercel!'
+            'Đã lưu tạm trên máy chủ. Hãy gắn Upstash Redis trong Vercel → Storage để lưu vĩnh viễn (không cần copy Apps Script).'
         );
       } else if (finalizedSchedule.mode === 'timed') {
         showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(finalizedSchedule.closeAtMs)}.`);
@@ -1499,6 +1506,7 @@ export default function App() {
         savingLibrary={savingLibrary}
         brandLibrarySync={brandLibrarySync}
         savingBrandControls={savingBrandControls}
+        storeStateBackend={storeStateBackend}
         onSaveBrandControls={handleSaveBrandControls}
         onRefreshBrandLibrary={handleRefreshBrandLibrary}
         onSaveCurrentBrandToLibrary={handleSaveCurrentBrandToLibrary}

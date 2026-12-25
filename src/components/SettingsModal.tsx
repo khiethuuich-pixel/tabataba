@@ -26,7 +26,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import type { AdminAuthMode, BrandLibraryStorageMode } from '../api/adminApi';
+import type { AdminAuthMode, BrandLibraryStorageMode, StoreStateBackend } from '../api/adminApi';
 import {
   fetchAdminGasScriptViaApi,
   fetchBrandLibraryViaApi,
@@ -89,6 +89,7 @@ interface SettingsModalProps {
     loading: boolean;
   };
   savingBrandControls: boolean;
+  storeStateBackend?: StoreStateBackend | null;
   onSaveBrandControls: (next: Record<string, BrandAvailabilityConfig>) => Promise<boolean>;
   onRefreshBrandLibrary: () => Promise<void>;
   onSaveCurrentBrandToLibrary: (brandName?: string, sheetTab?: string) => Promise<boolean>;
@@ -150,6 +151,7 @@ export function SettingsModal({
   savingLibrary,
   brandLibrarySync,
   savingBrandControls,
+  storeStateBackend,
   onSaveBrandControls,
   onRefreshBrandLibrary,
   onSaveCurrentBrandToLibrary,
@@ -955,6 +957,22 @@ export function SettingsModal({
               ) : (
                 /* Verified Admin Schedule Controls */
                 <div className="space-y-5">
+                  {storeStateBackend === 'redis' ? (
+                    <div
+                      data-testid="redis-status-connected"
+                      className="rounded-xl border border-[#BFE6D0] bg-[#EEF9F3] px-3.5 py-2.5 text-xs font-semibold text-[#145C39]"
+                    >
+                      Đã kết nối <strong>Vercel Redis</strong> — mọi thay đổi bật/tắt &amp; hẹn giờ hãng sẽ lưu vĩnh viễn và đồng bộ ngay cho mọi khách (không cần copy Google Apps Script).
+                    </div>
+                  ) : storeStateBackend === 'fallback' ? (
+                    <div
+                      data-testid="redis-status-fallback"
+                      className="rounded-xl border border-[#F2DC9B] bg-[#FFF9E6] px-3.5 py-2.5 text-xs font-semibold text-[#7A4B11] leading-relaxed"
+                    >
+                      Chưa gắn <strong>Vercel Redis</strong> nên trạng thái đang lưu tạm. Vào <strong>Vercel → Storage → Create / Connect Database → Upstash Redis (Free)</strong> để lưu vĩnh viễn (không cần copy Apps Script).
+                    </div>
+                  ) : null}
+
                   {/* 0. Per-Brand On/Off Toggles & Individual Open/Close Timers */}
                   <BrandSchedulePanel
                     ref={brandPanelRef}

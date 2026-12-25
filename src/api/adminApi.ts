@@ -2,11 +2,14 @@ import type { RulePage, SavedBrandCatalog, ShopSettings, StoreSchedule } from '.
 
 export type AdminAuthMode = 'loading' | 'needs_claim' | 'claimed' | 'env_configured';
 
+export type StoreStateBackend = 'redis' | 'fallback';
+
 export interface AdminStatusResponse {
   mode: 'needs_claim' | 'claimed' | 'env_configured';
   authenticated: boolean;
   username: string | null;
   token: string | null;
+  storeStateBackend?: StoreStateBackend;
 }
 
 export interface StoreStateResponse {
@@ -97,11 +100,16 @@ export async function fetchAdminStatus(token: string | null): Promise<AdminStatu
       data.mode === 'env_configured' || data.mode === 'claimed' || data.mode === 'needs_claim'
         ? data.mode
         : 'needs_claim';
+    const storeStateBackend: StoreStateBackend | undefined =
+      data.storeStateBackend === 'redis' || data.storeStateBackend === 'fallback'
+        ? data.storeStateBackend
+        : undefined;
     return {
       mode,
       authenticated: Boolean(data.authenticated),
       username: typeof data.username === 'string' ? data.username : null,
       token: typeof data.token === 'string' && data.token.trim() ? data.token.trim() : null,
+      ...(storeStateBackend ? { storeStateBackend } : {}),
     };
   } catch {
     return null;

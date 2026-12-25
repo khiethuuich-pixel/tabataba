@@ -48,6 +48,12 @@ import {
   type ServerStoreStateSnapshot,
 } from './storeGuard.ts';
 import {
+  readStoreStateFromRedis,
+  resolveRedisConfigFromEnv,
+  saveStoreStateToRedis,
+  type RedisRestConfig,
+} from './redisStore.ts';
+import {
   BURI_APPS_SCRIPT_CODE,
   DEFAULT_SHOP_SETTINGS,
   LEGACY_RETIRED_GAS_URLS,
@@ -91,6 +97,8 @@ export interface CreateApiAppOptions {
   rootDir?: string;
   defaultGasUrl?: string;
   gasFetch?: typeof fetch;
+  redisConfig?: RedisRestConfig | null;
+  redisFetch?: typeof fetch;
 }
 
 function normalizeEnvValue(raw: string | undefined): string {
@@ -207,6 +215,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const sessionSecret = resolveSessionSecret(dataDir);
   const gasVaultKey = resolveGasVaultKey(sessionSecret, normalizeEnvValue(process.env.GAS_VAULT_KEY));
   const fetchImpl = options.gasFetch || fetch;
+  const redisConfig =
+    options.redisConfig !== undefined ? options.redisConfig : resolveRedisConfigFromEnv();
+  const redisFetchImpl = options.redisFetch || fetch;
   const rawFallbackGas = parseAllowedGasUrl(
     options.defaultGasUrl || normalizeEnvValue(process.env.GOOGLE_APPS_SCRIPT_URL)
   );
@@ -338,7 +349,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           storageMode: 'needs_script_update',
           state: null,
           message:
-            'Bản Google Apps Script đang chạy chưa bật đồng bộ bền vững trạng thái đóng/mở hãng trên Vercel. Hãy copy Mã Apps Script v4 mới nhất → Deploy → Manage deployments → Edit → Version: New version → Deploy.',
+            'Chưa gắn Vercel Redis nên chưa lưu bền vững trên Vercel. Vào Vercel → Storage → Upstash Redis (Free) để tự lưu vĩnh viễn (khỏi cần copy Apps Script).',
         };
       }
 
@@ -384,8 +395,49 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
   }
 
-  async function getEffectiveStoreState(rawGasUrl?: unknown): Promise<StoredServerState> {
+  let redisStateCache: {
+    fetchedAtMs: number;
+    state: Partial<ServerStoreStateSnapshot> | null;
+  } | null = null;
+  const REDIS_CACHE_TTL_MS = 3_000;
+
+  async function getEffectiveStoreState(
+    rawGasUrl?: unknown,
+    opts?: { forceFresh?: boolean }
+  ): Promise<StoredServerState> {
     const localState = readStoreState();
+
+    // 1. Primary durable backend: Upstash Redis / Vercel KV (zero Apps Script copy/paste needed)
+    if (redisConfig) {
+      const now = Date.now();
+      if (
+        !opts?.forceFresh &&
+        redisStateCache &&
+        now - redisStateCache.fetchedAtMs < REDIS_CACHE_TTL_MS
+      ) {
+        return mergeServerStoreStates(localState, redisStateCache.state);
+      }
+
+      const redisRes = await readStoreStateFromRedis(redisConfig, redisFetchImpl);
+      if (redisRes.ok) {
+        redisStateCache = {
+          fetchedAtMs: now,
+          state: redisRes.state,
+        };
+        if (redisRes.state) {
+          const merged = mergeServerStoreStates(localState, redisRes.state);
+          try {
+            writeStoreState(merged);
+          } catch {
+            // Ignore ephemeral cache write errors
+          }
+          return merged;
+        }
+      }
+      return localState;
+    }
+
+    // 2. Fallback backend: Google Apps Script v4 PropertiesService + local cache
     const effectiveGasUrl = resolveEffectiveGasUrl(rawGasUrl);
     if (!effectiveGasUrl) {
       return localState;
@@ -393,6 +445,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
     const now = Date.now();
     if (
+      !opts?.forceFresh &&
       storeStateCache &&
       storeStateCache.gasUrl === effectiveGasUrl &&
       now - storeStateCache.fetchedAtMs < STORE_STATE_CACHE_TTL_MS
@@ -419,6 +472,60 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       // Ignore ephemeral cache write errors
     }
     return merged;
+  }
+
+  async function persistStoreState(
+    partial: {
+      shopSettings?: Partial<ShopSettings>;
+      schedule?: StoreSchedule;
+      ruleDeck?: RulePage[];
+    },
+    gasUrlHint?: string
+  ): Promise<{ cloudSynced: boolean; cloudStorageMode: string; cloudMessage: string }> {
+    const now = Date.now();
+    if (redisConfig) {
+      const redisWrite = await saveStoreStateToRedis(redisConfig, partial, redisFetchImpl);
+      if (redisWrite.ok) {
+        redisStateCache = {
+          fetchedAtMs: now,
+          state: {
+            ...redisStateCache?.state,
+            ...(partial.shopSettings ? { shopSettings: partial.shopSettings } : {}),
+            ...(partial.schedule ? { schedule: partial.schedule } : {}),
+            ...(partial.ruleDeck ? { ruleDeck: partial.ruleDeck } : {}),
+          },
+        };
+      }
+      return {
+        cloudSynced: redisWrite.ok,
+        cloudStorageMode: redisWrite.storageMode,
+        cloudMessage: redisWrite.message,
+      };
+    }
+
+    const cloud = await callGasStoreState(gasUrlHint, 'store_state_save', partial);
+    const resolvedGasUrl = resolveEffectiveGasUrl(gasUrlHint);
+    if (resolvedGasUrl) {
+      storeStateCache = {
+        gasUrl: resolvedGasUrl,
+        fetchedAtMs: now,
+        supported: cloud.supported,
+        state:
+          cloud.ok && cloud.state
+            ? cloud.state
+            : {
+                ...storeStateCache?.state,
+                ...(partial.shopSettings ? { shopSettings: partial.shopSettings } : {}),
+                ...(partial.schedule ? { schedule: partial.schedule } : {}),
+                ...(partial.ruleDeck ? { ruleDeck: partial.ruleDeck } : {}),
+              },
+      };
+    }
+    return {
+      cloudSynced: cloud.ok,
+      cloudStorageMode: cloud.storageMode,
+      cloudMessage: cloud.message,
+    };
   }
 
   async function callGasVault(
@@ -1115,7 +1222,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     }
 
     // Server-side enforcement: reject orders for closed store or hidden/upcoming/expired brands
-    const effectiveState = await getEffectiveStoreState(effectiveGasUrl);
+    const effectiveState = await getEffectiveStoreState(effectiveGasUrl, {
+      forceFresh: Boolean(redisConfig),
+    });
     const availabilityCheck = validateOrderAvailability({
       rows,
       schedule: effectiveState.schedule,
@@ -1409,9 +1518,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         const driveLibNote = brandLibrarySupported
           ? ` + Thư viện hãng lưu trực tiếp trên Google Drive (${brandLibraryDriveFolder || 'Buri Tabadi - Thu Vien Hang'}).`
           : ' (Lưu ý: muốn bật lưu Thư viện hãng trực tiếp lên Google Drive, hãy copy lại Mã Apps Script v4 mới nhất và bấm Deploy -> New version).';
-        const storeStateNote = storeStateSupported
-          ? ' + Đồng bộ bền vững trạng thái đóng/mở hãng trên Vercel.'
-          : ' (Lưu ý: hãy copy lại Mã Apps Script v4 mới nhất và Deploy → New version để lưu vĩnh viễn trạng thái đóng/mở hãng trên Vercel.)';
+        const storeStateNote = redisConfig
+          ? ' + Đang lưu trạng thái đóng/mở hãng bền vững trên Vercel Redis (không cần cập nhật Apps Script).'
+          : storeStateSupported
+            ? ' + Đồng bộ bền vững trạng thái đóng/mở hãng trên Apps Script.'
+            : ' (Lưu ý: gắn Upstash Redis trong Vercel → Storage để lưu vĩnh viễn trạng thái đóng/mở hãng mà không cần copy Apps Script.)';
         res.json({
           ok: true,
           billImageSupported: true,
@@ -1767,6 +1878,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       mode,
       authenticated: verified.valid,
       username: verified.valid ? verified.username : null,
+      storeStateBackend: redisConfig ? 'redis' : 'fallback',
       ...(restoredToken ? { token: restoredToken } : {}),
     });
   });
@@ -2001,24 +2113,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       shopSettings: nextShopSettings,
     };
     writeStoreState(nextState);
-    const cloud = await callGasStoreState(nextShopSettings.gasUrl, 'store_state_save', {
-      shopSettings: nextShopSettings,
-    });
-    const resolvedGasUrl = resolveEffectiveGasUrl(nextShopSettings.gasUrl);
-    if (resolvedGasUrl) {
-      storeStateCache = {
-        gasUrl: resolvedGasUrl,
-        fetchedAtMs: Date.now(),
-        supported: cloud.supported,
-        state: cloud.ok && cloud.state ? cloud.state : { ...storeStateCache?.state, shopSettings: nextShopSettings },
-      };
-    }
+    const persisted = await persistStoreState(
+      { shopSettings: nextShopSettings },
+      nextShopSettings.gasUrl
+    );
 
     res.json({
       shopSettings: nextShopSettings,
-      cloudSynced: cloud.ok,
-      cloudStorageMode: cloud.storageMode,
-      cloudMessage: cloud.message,
+      ...persisted,
     });
   });
 
@@ -2096,24 +2198,14 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       ...state,
       ruleDeck: sanitizedPages,
     });
-    const cloud = await callGasStoreState(state.shopSettings?.gasUrl, 'store_state_save', {
-      ruleDeck: sanitizedPages,
-    });
-    const resolvedGasUrl = resolveEffectiveGasUrl(state.shopSettings?.gasUrl);
-    if (resolvedGasUrl) {
-      storeStateCache = {
-        gasUrl: resolvedGasUrl,
-        fetchedAtMs: Date.now(),
-        supported: cloud.supported,
-        state: cloud.ok && cloud.state ? cloud.state : { ...storeStateCache?.state, ruleDeck: sanitizedPages },
-      };
-    }
+    const persisted = await persistStoreState(
+      { ruleDeck: sanitizedPages },
+      state.shopSettings?.gasUrl
+    );
 
     res.json({
       ruleDeck: sanitizedPages,
-      cloudSynced: cloud.ok,
-      cloudStorageMode: cloud.storageMode,
-      cloudMessage: cloud.message,
+      ...persisted,
     });
   });
 
@@ -2129,23 +2221,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       schedule: result.schedule,
     };
     writeStoreState(nextState);
-    const cloud = await callGasStoreState(state.shopSettings?.gasUrl, 'store_state_save', {
-      schedule: result.schedule,
-    });
-    const resolvedGasUrl = resolveEffectiveGasUrl(state.shopSettings?.gasUrl);
-    if (resolvedGasUrl) {
-      storeStateCache = {
-        gasUrl: resolvedGasUrl,
-        fetchedAtMs: Date.now(),
-        supported: cloud.supported,
-        state: cloud.ok && cloud.state ? cloud.state : { ...storeStateCache?.state, schedule: result.schedule },
-      };
-    }
+    const persisted = await persistStoreState(
+      { schedule: result.schedule },
+      state.shopSettings?.gasUrl
+    );
     res.json({
       schedule: result.schedule,
-      cloudSynced: cloud.ok,
-      cloudStorageMode: cloud.storageMode,
-      cloudMessage: cloud.message,
+      ...persisted,
     });
   });
 
