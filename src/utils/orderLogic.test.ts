@@ -71,7 +71,7 @@ test('catalog contains all 58 An Khoai Mon products across 5 groups with real ph
   const m42 = AI_CHI_YU_YUAN_NIE_CATALOG.find((p) => p.id === 'M42');
   assert.equal(m03?.packagingNote, 'Túi nhám');
   assert.equal(m10?.weight, 185);
-  assert.equal(m10?.price, 137000);
+  assert.equal(m10?.price, 142000);
   assert.equal(m13?.name, 'Bánh kem dừa');
   assert.equal(m14?.name, 'Cuộn kem đôi');
   assert.equal(m14?.packagingNote, 'Túi nhám');
@@ -80,7 +80,7 @@ test('catalog contains all 58 An Khoai Mon products across 5 groups with real ph
   assert.equal(m30?.group, 'Sữa lạnh rượu gạo');
   assert.equal(m30?.name, 'Miếng sữa lạnh');
   assert.equal(m42?.group, 'Sữa bò');
-  assert.equal(m42?.price, 132000);
+  assert.equal(m42?.price, 137000);
 });
 
 test('sequential rule gate unlocks only after reading pages 1/3, 2/3, and 3/3', () => {
@@ -146,7 +146,7 @@ test('cart summary computes quantities, weights, subtotal, and estimated weight 
   assert.equal(summary.totalQty, 3);
   assert.equal(summary.totalWeightGram, 320); // 100*2 + 120
   assert.equal(summary.totalWeightKg, 0.32);
-  assert.equal(summary.subtotalVnd, 283000); // 91000*2 + 101000
+  assert.equal(summary.subtotalVnd, 298000); // 96000*2 + 106000
   assert.equal(summary.estimatedWeightFeeVnd, 8000);
 });
 
@@ -238,7 +238,7 @@ test('formatOrderRowsForSheet matches Buri Tabadi 13-column live sheet layout (A
   assert.equal(rows.length, 2);
   assert.equal(rows[0].length, 13);
   assert.ok(String(rows[0][0]).includes('Minh Anh'));
-  assert.equal(rows[0][4], '101.000'); // E: Giá ord formatted like live sheet
+  assert.equal(rows[0][4], '106.000'); // E: Giá ord formatted like live sheet
   assert.equal(rows[0][5], summary.subtotalVnd.toLocaleString('vi-VN')); // F: Tổng tiền/khách on row 1
   assert.equal(rows[0][6], true); // G: Đã CK = TRUE
   assert.equal(rows[0][10], 3); // K: Tổng số món/khách on row 1
@@ -485,9 +485,9 @@ test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly acr
   );
 });
 
-test('brandControls hide An Khoai Mon and Do bop cua ban Q by default, keep 0707TOYCLUB and DODO visible, and update visible batch label', () => {
+test('brandControls hide Do bop cua ban Q by default, keep 0707TOYCLUB, DODO, and An Khoai Mon visible, and update visible batch label when a brand is hidden', () => {
   const normalized = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
-  assert.equal(normalized.brand_an_khoai_mon?.enabled, false);
+  assert.equal(normalized.brand_an_khoai_mon?.enabled, true);
   assert.equal(normalized.brand_do_bop_cua_ban_q?.enabled, false);
   assert.equal(normalized.brand_0707toyclub?.enabled, true);
   assert.equal(normalized.brand_dodo?.enabled, true);
@@ -495,30 +495,33 @@ test('brandControls hide An Khoai Mon and Do bop cua ban Q by default, keep 0707
   const visiblePages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, normalized);
   assert.deepEqual(
     visiblePages.map((p) => p.brandId),
-    ['brand_0707toyclub', 'brand_dodo']
+    ['brand_0707toyclub', 'brand_dodo', 'brand_an_khoai_mon']
   );
 
-  // Batch label replaces hidden "Ăn Khoai Môn" with the currently visible brands
+  // Batch label stays "Ăn Khoai Môn" while it is visible by default
   assert.equal(
     resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, normalized),
-    '0707TOYCLUB · DODO'
+    'Ăn Khoai Môn'
   );
 
-  // Turning An Khoai Mon back ON immediately restores it as the 3rd visible brand page
-  const restoredControls = {
+  // Hiding Ăn Khoai Môn replaces its batch label with the remaining visible brands
+  const hiddenControls = {
     ...normalized,
-    brand_an_khoai_mon: { enabled: true },
+    brand_an_khoai_mon: { enabled: false },
   };
-  const restoredPages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, restoredControls);
-  assert.equal(restoredPages.length, 3);
+  const hiddenPages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, hiddenControls);
+  assert.deepEqual(
+    hiddenPages.map((p) => p.brandId),
+    ['brand_0707toyclub', 'brand_dodo']
+  );
   assert.equal(
-    resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, restoredControls),
-    'Ăn Khoai Môn'
+    resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, hiddenControls),
+    '0707TOYCLUB · DODO'
   );
 
   // Turning Do bop cua ban Q ON restores all 4 brand pages
   const allOpenControls = {
-    ...restoredControls,
+    ...normalized,
     brand_do_bop_cua_ban_q: { enabled: true },
   };
   assert.equal(filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, allOpenControls).length, 4);
@@ -795,13 +798,17 @@ test('mergeRemoteStoreSettings and mergeRemoteStoreSchedule protect newer local 
   assert.equal(acceptedNewer.mode, 'manual_closed');
 });
 
-test('resolveEffectiveSheetTab routes legacy hidden Ăn Khoai Môn to ORDER while keeping explicit tabs', () => {
+test('resolveEffectiveSheetTab routes hidden brands to ORDER while keeping explicit and enabled tabs', () => {
   assert.equal(DEFAULT_SHOP_SETTINGS.sheetTab, 'ORDER');
   const defaultControls = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
+  const hiddenAnKhoaiMonControls = {
+    ...defaultControls,
+    brand_an_khoai_mon: { enabled: false },
+  };
 
-  // Legacy hidden brand name must never auto-create a new tab
+  // Hidden brand name must never auto-create a new tab
   assert.equal(
-    resolveEffectiveSheetTab('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, defaultControls),
+    resolveEffectiveSheetTab('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, hiddenAnKhoaiMonControls),
     'ORDER'
   );
   assert.equal(
@@ -823,13 +830,9 @@ test('resolveEffectiveSheetTab routes legacy hidden Ăn Khoai Môn to ORDER whil
     'Đợt tháng 12'
   );
 
-  // If Admin re-enables Ăn Khoai Môn, using that tab name is allowed again
-  const enabledControls = {
-    ...defaultControls,
-    brand_an_khoai_mon: { enabled: true },
-  };
+  // With Ăn Khoai Môn enabled by default, using that tab name is allowed
   assert.equal(
-    resolveEffectiveSheetTab('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, enabledControls),
+    resolveEffectiveSheetTab('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, defaultControls),
     'Ăn Khoai Môn'
   );
 });

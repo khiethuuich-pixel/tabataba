@@ -1333,10 +1333,24 @@ test('POST /api/orders/sync normalizes legacy hidden Ăn Khoai Môn sheet_tab to
   const mockFetch = (async (_url: unknown, init?: RequestInit) => {
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     if (body.action === 'store_state_get') {
-      return new Response(JSON.stringify({ ok: false, store_state_supported: false }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          store_state_supported: true,
+          shopSettings: {
+            brandControls: {
+              brand_0707toyclub: { enabled: true },
+              brand_do_bop_cua_ban_q: { enabled: false },
+              brand_dodo: { enabled: true },
+              brand_an_khoai_mon: { enabled: false },
+            },
+          },
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }
+      );
     }
     forwardedTabs.push(String(body.sheet_tab || ''));
     return new Response(

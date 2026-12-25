@@ -54,7 +54,7 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q, 
   const qRow = ['Nguyễn Trần Bảo Ngọc', 'Q03 - Hoa mộc tháng 10 (Túi cảm giác da)', 'Đồ bóp của bạn Q · Vỏ giòn', 1, '131.000'];
   const dRow = ['Khách A', 'D16 - Daifuku chuột', 'DODO · Chọn chất: Nougat', 1, '142.000'];
 
-  // Default controls hide Đồ bóp của bạn Q and Ăn Khoai Môn, keep DODO open
+  // Default controls hide Đồ bóp của bạn Q, keep 0707TOYCLUB, DODO, and Ăn Khoai Môn open
   const qDefaultBlocked = validateOrderAvailability({
     rows: [qRow],
     schedule: null,
