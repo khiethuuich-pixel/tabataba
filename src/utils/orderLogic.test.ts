@@ -525,9 +525,9 @@ test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly acr
   );
 });
 
-test('brandControls hide Do bop cua ban Q and DODO by default, keep Lộ Lạc Lạc, 0707TOYCLUB, and An Khoai Mon visible, and update visible batch label when a brand is hidden', () => {
+test('brandControls hide Lộ Lạc Lạc, Do bop cua ban Q, and DODO by default, keep 0707TOYCLUB and An Khoai Mon visible, and update visible batch label when a brand is hidden', () => {
   const normalized = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
-  assert.equal(normalized.brand_lo_lac_lac?.enabled, true);
+  assert.equal(normalized.brand_lo_lac_lac?.enabled, false);
   assert.equal(normalized.brand_an_khoai_mon?.enabled, true);
   assert.equal(normalized.brand_do_bop_cua_ban_q?.enabled, false);
   assert.equal(normalized.brand_0707toyclub?.enabled, true);
@@ -536,7 +536,7 @@ test('brandControls hide Do bop cua ban Q and DODO by default, keep Lộ Lạc L
   const visiblePages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, normalized);
   assert.deepEqual(
     visiblePages.map((p) => p.brandId),
-    ['brand_lo_lac_lac', 'brand_0707toyclub', 'brand_an_khoai_mon']
+    ['brand_0707toyclub', 'brand_an_khoai_mon']
   );
 
   // Batch label stays "Ăn Khoai Môn" while it is visible by default
@@ -553,16 +553,17 @@ test('brandControls hide Do bop cua ban Q and DODO by default, keep Lộ Lạc L
   const hiddenPages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, hiddenControls);
   assert.deepEqual(
     hiddenPages.map((p) => p.brandId),
-    ['brand_lo_lac_lac', 'brand_0707toyclub']
+    ['brand_0707toyclub']
   );
   assert.equal(
     resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, hiddenControls),
-    'Lộ Lạc Lạc · 0707TOYCLUB'
+    '0707TOYCLUB'
   );
 
-  // Turning Do bop cua ban Q and DODO ON restores all 5 brand pages
+  // Turning Lộ Lạc Lạc, Do bop cua ban Q, and DODO ON restores all 5 brand pages
   const allOpenControls = {
     ...normalized,
+    brand_lo_lac_lac: { enabled: true },
     brand_do_bop_cua_ban_q: { enabled: true },
     brand_dodo: { enabled: true },
   };

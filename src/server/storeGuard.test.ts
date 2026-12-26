@@ -70,7 +70,7 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q a
   const tRow = ['Khách T', 'T01 - Mèo hồng', '0707TOYCLUB', 1, '120.000'];
   const lRow = ['Khách B', 'L01 - Mèo bưởi hồng', 'Lộ Lạc Lạc · Bùn kem sữa', 1, '177.000'];
 
-  // Default controls hide Đồ bóp của bạn Q and DODO, keep Lộ Lạc Lạc, 0707TOYCLUB, and Ăn Khoai Môn open
+  // Default controls hide Lộ Lạc Lạc, Đồ bóp của bạn Q, and DODO; keep 0707TOYCLUB and Ăn Khoai Môn open
   const qDefaultBlocked = validateOrderAvailability({
     rows: [qRow],
     schedule: null,
@@ -101,13 +101,16 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q a
   });
   assert.equal(tDefaultAllowed.ok, true);
 
-  const lDefaultAllowed = validateOrderAvailability({
+  const lDefaultBlocked = validateOrderAvailability({
     rows: [lRow],
     schedule: null,
     shopSettings: null,
     nowMs: now,
   });
-  assert.equal(lDefaultAllowed.ok, true);
+  assert.equal(lDefaultBlocked.ok, false);
+  assert.equal(lDefaultBlocked.code, 'BRAND_UNAVAILABLE');
+  assert.equal(lDefaultBlocked.brandId, 'brand_lo_lac_lac');
+  assert.equal(lDefaultBlocked.reason, 'hidden');
 
   // Scheduled upcoming brand is blocked
   const upcomingBlocked = validateOrderAvailability({

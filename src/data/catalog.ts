@@ -74,7 +74,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   weightFeePerKg: 25000,
   paymentMode: 'strict_manual',
   brandControls: {
-    brand_lo_lac_lac: { enabled: true },
+    brand_lo_lac_lac: { enabled: false },
     brand_0707toyclub: { enabled: true },
     brand_do_bop_cua_ban_q: { enabled: false },
     brand_dodo: { enabled: false },
