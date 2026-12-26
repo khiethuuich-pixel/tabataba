@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   BookmarkCheck,
   Check,
+  ClipboardEdit,
   Clock,
   Code2,
   Copy,
@@ -48,6 +49,7 @@ import type {
   StoreScheduleStatus,
   SubmittedOrder,
 } from '../types/order';
+import { AdminOrdersPanel, type AdminOrderFocusTarget } from './AdminOrdersPanel';
 import { BrandSchedulePanel, type BrandSchedulePanelHandle } from './BrandSchedulePanel';
 import { GoogleSheetArchivePanel } from './GoogleSheetArchivePanel';
 import { buildGoogleSheetEditUrl, extractGoogleSheetId } from '../utils/googleSheetUrl';
@@ -60,8 +62,15 @@ import {
   parseCatalogImport,
 } from '../utils/orderLogic';
 
+export type ModalTab = 'schedule' | 'orders' | 'sheet_archive' | 'connection' | 'rules' | 'catalog' | 'script';
+
 interface SettingsModalProps {
   open: boolean;
+  initialTab?: ModalTab;
+  initialOrderFocus?: AdminOrderFocusTarget | null;
+  onConsumeOrderFocus?: () => void;
+  onOrderUpdated?: () => void;
+  allCatalogProducts?: ProductItem[];
   settings: ShopSettings;
   ruleDeck: RulePage[];
   productsCount: number;
@@ -108,8 +117,6 @@ interface SettingsModalProps {
   onNotify: (message: string) => void;
 }
 
-type ModalTab = 'schedule' | 'sheet_archive' | 'connection' | 'rules' | 'catalog' | 'script';
-
 const DURATION_PRESETS: { label: string; days: number; hours: number; minutes: number }[] = [
   { label: '30 phút', days: 0, hours: 0, minutes: 30 },
   { label: '2 tiếng', days: 0, hours: 2, minutes: 0 },
@@ -138,6 +145,11 @@ function formatDurationSummaryVi(days: number, hours: number, minutes: number): 
 
 export function SettingsModal({
   open,
+  initialTab,
+  initialOrderFocus,
+  onConsumeOrderFocus,
+  onOrderUpdated,
+  allCatalogProducts = [],
   settings,
   ruleDeck,
   productsCount,
@@ -177,7 +189,7 @@ export function SettingsModal({
   onReplaceCatalog,
   onNotify,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<ModalTab>('schedule');
+  const [activeTab, setActiveTab] = useState<ModalTab>(initialTab || 'schedule');
   const [sheetArchiveExpanded, setSheetArchiveExpanded] = useState(false);
   const [draft, setDraft] = useState<ShopSettings>(settings);
   const [draftRules, setDraftRules] = useState<RulePage[]>(ruleDeck);
@@ -233,6 +245,9 @@ export function SettingsModal({
     }
     if (wasOpenRef.current) return;
     wasOpenRef.current = true;
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
     setDraft(settings);
     setDraftRules(ruleDeck);
     setLoginError('');
@@ -247,7 +262,7 @@ export function SettingsModal({
       )
     );
     setExactCloseTouched(false);
-  }, [open, settings, ruleDeck, storeSchedule]);
+  }, [open, initialTab, settings, ruleDeck, storeSchedule]);
 
   useEffect(() => {
     if (!open || !isAdmin || !adminToken) {
@@ -557,6 +572,8 @@ export function SettingsModal({
         billImageSupported?: boolean;
         vaultSupported?: boolean;
         trackerSupported?: boolean;
+        orderEditSupported?: boolean;
+        shopNoteSupported?: boolean;
         sheetLayoutV2?: boolean;
         ownerEmailMatched?: boolean;
         sheetAccessible?: boolean;
@@ -649,7 +666,9 @@ export function SettingsModal({
               ? sheetArchiveExpanded
                 ? 'max-w-[96vw]'
                 : 'max-w-6xl'
-              : 'max-w-4xl'
+              : activeTab === 'orders'
+                ? 'max-w-6xl'
+                : 'max-w-4xl'
         } ${
           isAdmin && activeTab === 'sheet_archive' && sheetArchiveExpanded
             ? 'max-h-[96dvh]'
@@ -670,7 +689,7 @@ export function SettingsModal({
             </h2>
             <p className="text-xs text-[#7A554A] line-clamp-1 sm:line-clamp-none">
               {isAdmin
-                ? 'Hẹn giờ mở/đóng web, kết nối Google Sheet, sửa nội dung lưu ý, cấu hình VietQR và đổi danh mục hãng'
+                ? 'Hẹn giờ mở/đóng web, sửa đơn & ghi chú shop, kết nối Google Sheet, VietQR và danh mục hãng'
                 : 'Chỉ chủ shop sau khi đăng nhập Admin mới xem và chỉnh sửa được cài đặt'}
             </p>
           </div>
@@ -698,6 +717,20 @@ export function SettingsModal({
             >
               <Clock className="w-4 h-4" aria-hidden="true" />
               <span>Hẹn giờ mở web</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              data-testid="admin-tab-orders"
+              className={`min-h-[44px] py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 snap-start cursor-pointer ${
+                activeTab === 'orders'
+                  ? 'border-[#D43F6B] text-[#D43F6B]'
+                  : 'border-transparent text-[#7A554A] hover:text-[#3B2118]'
+              }`}
+            >
+              <ClipboardEdit className="w-4 h-4" aria-hidden="true" />
+              <span>Sửa đơn</span>
             </button>
 
             <button
@@ -1257,6 +1290,22 @@ export function SettingsModal({
                 </div>
               )}
             </div>
+          )}
+
+          {isAdmin && activeTab === 'orders' && (
+            <AdminOrdersPanel
+              adminToken={adminToken}
+              defaultSheetTab={draft.sheetTab || settings.sheetTab}
+              gasUrl={draft.gasUrl || settings.gasUrl}
+              allBrandPages={allBrandPages}
+              products={allCatalogProducts}
+              focusTarget={initialOrderFocus}
+              onConsumeFocus={onConsumeOrderFocus}
+              onSessionExpired={onSessionExpired}
+              onOrderUpdated={onOrderUpdated}
+              onOpenScriptTab={() => setActiveTab('script')}
+              onNotify={onNotify}
+            />
           )}
 
           {isAdmin && activeTab === 'sheet_archive' && (

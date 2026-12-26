@@ -36,10 +36,20 @@ import {
   sanitizeVaultPatchInput,
 } from './vaultLogic.ts';
 import {
+  applyOrderOverrideToAdminOrder,
+  applyOrderOverrideToTrackedOrder,
+  buildAdminOrderItemsSummary,
+  buildOrderOverrideKey,
+  extractMaskedCustomerIdentity,
+  findMatchingOrderOverride,
   parseAllowedGoogleSheetId,
   parseCsvMatrix,
   parseSheetRowsToTrackedOrders,
+  sanitizeAdminOrdersFromApi,
+  sanitizeAdminOrderUpdateInput,
+  sanitizeOrderOverridesList,
   sanitizeTrackedOrdersFromApi,
+  type OrderOverrideRecord,
 } from './orderTracking.ts';
 import {
   mergeServerStoreStates,
@@ -48,8 +58,10 @@ import {
   type ServerStoreStateSnapshot,
 } from './storeGuard.ts';
 import {
+  readOrderOverridesFromRedis,
   readStoreStateFromRedis,
   resolveRedisConfigFromEnv,
+  saveOrderOverridesToRedis,
   saveStoreStateToRedis,
   type RedisRestConfig,
 } from './redisStore.ts';
@@ -211,7 +223,66 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
   const adminCredFile = path.resolve(dataDir, 'admin-auth.json');
   const storeStateFile = path.resolve(dataDir, 'store-state.json');
   const vaultFile = path.resolve(dataDir, 'admin-vault.json');
+  const orderOverridesFile = path.resolve(dataDir, 'order-overrides.json');
   const vaultImagesDir = path.resolve(dataDir, 'vault-images');
+
+  function readLocalOrderOverrides(): OrderOverrideRecord[] {
+    try {
+      if (!fs.existsSync(orderOverridesFile)) return [];
+      const raw = JSON.parse(fs.readFileSync(orderOverridesFile, 'utf8'));
+      return sanitizeOrderOverridesList(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLocalOrderOverrides(overrides: OrderOverrideRecord[]): void {
+    try {
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+      }
+      fs.writeFileSync(orderOverridesFile, JSON.stringify(overrides.slice(0, 500)), { mode: 0o600 });
+    } catch {
+      // Ignore ephemeral cache write failures
+    }
+  }
+
+  async function readEffectiveOrderOverrides(): Promise<{
+    overrides: OrderOverrideRecord[];
+    backend: 'redis' | 'local';
+  }> {
+    const local = readLocalOrderOverrides();
+    if (redisConfig) {
+      const remote = await readOrderOverridesFromRedis(redisConfig, redisFetchImpl);
+      if (remote.ok) {
+        const cleanRemote = sanitizeOrderOverridesList(remote.overrides);
+        return { overrides: cleanRemote, backend: 'redis' };
+      }
+    }
+    return { overrides: local, backend: 'local' };
+  }
+
+  async function saveEffectiveOrderOverrides(
+    overrides: OrderOverrideRecord[]
+  ): Promise<{ ok: boolean; storageMode: 'redis_overlay' | 'local_overlay'; message: string }> {
+    const clean = sanitizeOrderOverridesList(overrides);
+    writeLocalOrderOverrides(clean);
+    if (redisConfig) {
+      const remoteRes = await saveOrderOverridesToRedis(redisConfig, clean, redisFetchImpl);
+      return {
+        ok: remoteRes.ok,
+        storageMode: 'redis_overlay',
+        message: remoteRes.message,
+      };
+    }
+    return {
+      ok: true,
+      storageMode: 'local_overlay',
+      message: process.env.VERCEL
+        ? 'Đã lưu tạm trên server web (khuyên gắn Upstash Redis miễn phí trên Vercel hoặc cập nhật Apps Script khi có máy tính để lưu vĩnh viễn).'
+        : 'Đã lưu thay đổi đơn hàng trên máy chủ web (chưa cần deploy lại Apps Script).',
+    };
+  }
   const sessionSecret = resolveSessionSecret(dataDir);
   const gasVaultKey = resolveGasVaultKey(sessionSecret, normalizeEnvValue(process.env.GAS_VAULT_KEY));
   const fetchImpl = options.gasFetch || fetch;
@@ -1486,6 +1557,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       const sheetLayoutV2 = json.sheet_layout === 'v2_formatted';
       const brandLibrarySupported = json.brand_library_supported === true;
       const storeStateSupported = json.store_state_supported === true;
+      const shopNoteSupported = json.shop_note_supported === true;
+      const orderEditSupported = json.order_edit_supported === true;
       const brandLibraryDriveFolder =
         typeof json.brand_library_drive_folder === 'string' ? json.brand_library_drive_folder.trim() : '';
 
@@ -1497,6 +1570,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           trackerSupported: true,
           brandLibrarySupported,
           storeStateSupported,
+          shopNoteSupported,
+          orderEditSupported,
           sheetLayoutV2: false,
           ownerEmail,
           expectedOwnerEmail,
@@ -1518,6 +1593,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         const driveLibNote = brandLibrarySupported
           ? ` + Thư viện hãng lưu trực tiếp trên Google Drive (${brandLibraryDriveFolder || 'Buri Tabadi - Thu Vien Hang'}).`
           : ' (Lưu ý: muốn bật lưu Thư viện hãng trực tiếp lên Google Drive, hãy copy lại Mã Apps Script v4 mới nhất và bấm Deploy -> New version).';
+        const orderEditNote = orderEditSupported && shopNoteSupported
+          ? ' + Đã bật Sửa đơn Admin & cột P Ghi chú shop.'
+          : ' (Lưu ý: copy lại Mã Apps Script v4 mới nhất và bấm Deploy -> New version để bật Sửa đơn trực tiếp & cột P Ghi chú shop.)';
         const storeStateNote = redisConfig
           ? ' + Đang lưu trạng thái đóng/mở hãng bền vững trên Vercel Redis (không cần cập nhật Apps Script).'
           : storeStateSupported
@@ -1530,6 +1608,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           trackerSupported: true,
           brandLibrarySupported,
           storeStateSupported,
+          shopNoteSupported,
+          orderEditSupported,
           sheetLayoutV2: true,
           ownerEmail,
           expectedOwnerEmail,
@@ -1538,7 +1618,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           spreadsheetId,
           spreadsheetName,
           version,
-          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.${driveLibNote}${storeStateNote}`,
+          message: `Đã kết nối chuẩn bản v4 mới nhất${accountNote}! Đơn mới tự ghi nối tiếp phía trên dòng Tổng số món + Ảnh bill hiện cột N + Tab 5 Theo dõi đơn đồng bộ trực tiếp.${orderEditNote}${driveLibNote}${storeStateNote}`,
         });
         return;
       }
@@ -1609,6 +1689,19 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       parseAllowedGoogleSheetId(DEFAULT_SHOP_SETTINGS.sheetId);
 
     res.setHeader('Cache-Control', 'no-store');
+    const { overrides: activeOverrides } = await readEffectiveOrderOverrides();
+    const applyPublicOverrides = (orders: ReturnType<typeof sanitizeTrackedOrdersFromApi>) => {
+      if (activeOverrides.length === 0) return orders;
+      return orders.map((ord) => {
+        const matched = findMatchingOrderOverride(activeOverrides, {
+          sheetTab: ord.sheetTab,
+          trackedId: ord.id,
+          maskedCustomerLabel: ord.maskedCustomerLabel,
+          firstItemName: ord.items[0]?.productName || '',
+        });
+        return matched ? applyOrderOverrideToTrackedOrder(ord, matched) : ord;
+      });
+    };
 
     // 1. Primary path: Apps Script v4 privacy-safe public_order_tracker (works even when Google Sheet is Private)
     if (allowedGasUrl) {
@@ -1634,7 +1727,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
             typeof parsed.sheet_tab === 'string' && parsed.sheet_tab.trim()
               ? parsed.sheet_tab.trim().slice(0, 80)
               : sheetTab;
-          const safeOrders = sanitizeTrackedOrdersFromApi(parsed.orders, resolvedTab);
+          const safeOrders = applyPublicOverrides(sanitizeTrackedOrdersFromApi(parsed.orders, resolvedTab));
           res.json({
             ok: true,
             source: 'apps_script',
@@ -1662,7 +1755,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
         const looksLikeHtml = /^\s*<!doctype|^\s*<html/i.test(csvText);
         if (csvRes.ok && !looksLikeHtml && (contentType.includes('csv') || contentType.includes('text/plain') || csvText.includes(','))) {
           const matrix = parseCsvMatrix(csvText);
-          const safeOrders = parseSheetRowsToTrackedOrders(matrix, sheetTab);
+          const safeOrders = applyPublicOverrides(parseSheetRowsToTrackedOrders(matrix, sheetTab));
           res.json({
             ok: true,
             source: 'google_sheet_csv',
@@ -2610,6 +2703,526 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       items: mergedItems,
       storageMode: cloud.ok ? 'google_cloud' : cloud.unauthorized ? 'key_mismatch' : 'local_fallback',
     });
+  });
+
+  // ==================== ADMIN ORDER MANAGEMENT & SYNC (SHEET + KHOADMIN + REDIS OVERLAY) ====================
+  app.get('/api/admin/orders', requireAdminAuth, async (req, res) => {
+    const rawTab = typeof req.query.sheetTab === 'string' ? req.query.sheetTab.trim().slice(0, 80) : '';
+    const sheetTab =
+      !rawTab || rawTab.toLowerCase() === 'khoadmin' ? DEFAULT_SHOP_SETTINGS.sheetTab : rawTab;
+    const allowedGasUrl = resolveEffectiveGasUrl(req.query.gasUrl);
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    const localEntries = readVaultEntries();
+    const localVaultNoteByCode = new Map<string, { note: string; itemId: string }>();
+    for (const entry of localEntries) {
+      if (entry.orderCode) {
+        localVaultNoteByCode.set(entry.orderCode.toUpperCase(), {
+          note: entry.note || '',
+          itemId: entry.itemId,
+        });
+      }
+    }
+    const { overrides: savedOverrides } = await readEffectiveOrderOverrides();
+
+    if (allowedGasUrl) {
+      const cloud = await callGasVault(allowedGasUrl, 'admin_orders_list', {
+        sheet_tab: sheetTab,
+      });
+      if (cloud.unauthorized) {
+        res.status(403).json({
+          ok: false,
+          editSupported: false,
+          storageMode: 'unavailable',
+          source: 'unavailable',
+          sheetTab,
+          availableTabs: [],
+          orders: [],
+          error:
+            cloud.message ||
+            'Khóa bảo mật Google Drive trong Apps Script chưa khớp. Hãy copy lại Mã Apps Script v4 trong tab Mã Apps Script và bấm Deploy phiên bản mới.',
+        });
+        return;
+      }
+
+      if (cloud.json && cloud.json.order_edit_supported === true && cloud.json.ok === true) {
+        const resolvedTab =
+          typeof cloud.json.sheet_tab === 'string' && cloud.json.sheet_tab.trim()
+            ? cloud.json.sheet_tab.trim().slice(0, 80)
+            : sheetTab;
+        const availableTabs = Array.isArray(cloud.json.available_tabs)
+          ? cloud.json.available_tabs
+              .filter((t): t is string => typeof t === 'string' && t.trim().length > 0 && t.toLowerCase() !== 'khoadmin')
+              .slice(0, 40)
+          : [resolvedTab];
+        const orders = sanitizeAdminOrdersFromApi(cloud.json.orders, resolvedTab).map((ord) => {
+          const localMatch = ord.orderCode ? localVaultNoteByCode.get(ord.orderCode.toUpperCase()) : undefined;
+          const baseOrd = {
+            ...ord,
+            trackedId: `trk_${ord.startRow}_${ord.phoneLast3 || 'x'}`,
+            originalFirstItem: ord.items[0]?.productName || '',
+            ...(localMatch && !ord.vaultNote && localMatch.note
+              ? { vaultNote: localMatch.note, vaultItemId: ord.vaultItemId || localMatch.itemId }
+              : {}),
+          };
+          const identity = extractMaskedCustomerIdentity(baseOrd.customerLabel || baseOrd.customerName);
+          const matchedOv = findMatchingOrderOverride(savedOverrides, {
+            sheetTab: baseOrd.sheetTab,
+            orderCode: baseOrd.orderCode,
+            trackedId: baseOrd.trackedId,
+            maskedCustomerLabel: identity.maskedCustomerLabel,
+            firstItemName: baseOrd.originalFirstItem,
+          });
+          return matchedOv ? applyOrderOverrideToAdminOrder(baseOrd, matchedOv) : baseOrd;
+        });
+        res.json({
+          ok: true,
+          editSupported: true,
+          storageMode: 'apps_script',
+          source: 'apps_script',
+          sheetTab: resolvedTab,
+          availableTabs,
+          orders,
+        });
+        return;
+      }
+
+      // Fallback mode for existing deployed Apps Script v4 (NO re-deploy needed!):
+      // Read orders via public_order_tracker, overlay saved Redis/local edits, and pull KhoAdmin notes via vault_list.
+      try {
+        const gasRes = await fetchImpl(allowedGasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'public_order_tracker',
+            sheet_tab: sheetTab,
+          }),
+          redirect: 'follow',
+        });
+        const text = await gasRes.text();
+        let parsed: Record<string, unknown> | null = null;
+        try {
+          parsed = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          parsed = null;
+        }
+        if (gasRes.ok && parsed && parsed.ok === true && parsed.tracker_supported === true) {
+          const resolvedTab =
+            typeof parsed.sheet_tab === 'string' && parsed.sheet_tab.trim()
+              ? parsed.sheet_tab.trim().slice(0, 80)
+              : sheetTab;
+          const tracked = sanitizeTrackedOrdersFromApi(parsed.orders, resolvedTab);
+
+          // Best-effort pull of existing KhoAdmin notes via legacy v4 vault_list
+          const vaultListRes = await callGasVault(allowedGasUrl, 'vault_list', {});
+          const cloudVaultItems =
+            vaultListRes.ok && vaultListRes.json ? sanitizeCloudVaultItems(vaultListRes.json.items) : [];
+
+          const storageMode = redisConfig ? 'redis_overlay' : 'local_overlay';
+          const editableOverlayOrders = tracked.map((o) => {
+            const firstItemName = o.items[0]?.productName || '';
+            // Match vault item by name + phoneLast3 when old tracker doesn't expose orderCode
+            const matchedVault = cloudVaultItems.find((v) => {
+              const nameMatch =
+                v.customerName.trim().toLowerCase() === o.customerName.trim().toLowerCase();
+              if (!nameMatch) return false;
+              if (!o.phoneLast3) return true;
+              const digits = v.customerContact.replace(/\D/g, '');
+              return digits.endsWith(o.phoneLast3);
+            });
+            const baseOrder = {
+              id: o.id,
+              sheetTab: o.sheetTab,
+              startRow: 0,
+              rowCount: o.items.length,
+              orderCode: matchedVault?.orderCode || '',
+              customerLabel: o.maskedCustomerLabel,
+              customerName: o.customerName,
+              phoneLast3: o.phoneLast3,
+              totalAmount: o.totalAmount || 0,
+              totalActiveQty: o.totalQty,
+              totalActiveAmount: o.totalAmount || 0,
+              excludedQty: o.excludedQty || 0,
+              billUrl: matchedVault?.billDriveUrl || '',
+              auditNote: '',
+              shopNote: o.shopNote || '',
+              vaultNote: matchedVault?.note || '',
+              ...(matchedVault?.itemId ? { vaultItemId: matchedVault.itemId } : {}),
+              trackedId: o.id,
+              originalFirstItem: firstItemName,
+              items: o.items.map((it) => ({
+                productName: it.productName,
+                textureNote: it.textureNote,
+                qty: it.qty,
+                unitPrice: it.unitPrice || 0,
+                paid: it.paid,
+                ordered: it.ordered,
+                shipped: it.shipped,
+                arrived: it.arrived,
+                cancelled: it.cancelled,
+                refunded: it.refunded,
+                shopNote: it.shopNote || '',
+              })),
+            };
+            const matchedOv = findMatchingOrderOverride(savedOverrides, {
+              sheetTab: baseOrder.sheetTab,
+              orderCode: baseOrder.orderCode,
+              trackedId: baseOrder.trackedId,
+              maskedCustomerLabel: o.maskedCustomerLabel,
+              firstItemName,
+            });
+            return matchedOv ? applyOrderOverrideToAdminOrder(baseOrder, matchedOv) : baseOrder;
+          });
+
+          res.json({
+            ok: true,
+            editSupported: true,
+            storageMode,
+            source: 'public_tracker',
+            sheetTab: resolvedTab,
+            availableTabs: [resolvedTab],
+            orders: editableOverlayOrders,
+            message:
+              storageMode === 'redis_overlay'
+                ? 'Đang bật chế độ chỉnh sửa trực tiếp trên web (lưu vĩnh viễn trên Vercel Redis + đồng bộ KhoAdmin) — KHÔNG cần deploy lại Apps Script. Khi nào tiện dùng máy tính, bạn có thể cập nhật Apps Script sau để ghi thẳng vào ô Google Sheet.'
+                : process.env.VERCEL
+                  ? 'Đang chạy chế độ web không cần deploy Apps Script (lưu tạm trên server web). Để lưu vĩnh viễn không cần Apps Script, gắn Upstash Redis miễn phí trong Vercel → Storage.'
+                  : 'Đang bật chế độ chỉnh sửa trên máy chủ web (chưa cần deploy lại Apps Script).',
+          });
+          return;
+        }
+      } catch {
+        // Fall through to unavailable
+      }
+    }
+
+    res.json({
+      ok: false,
+      editSupported: false,
+      storageMode: 'unavailable',
+      source: 'unavailable',
+      sheetTab,
+      availableTabs: [sheetTab],
+      orders: [],
+      message:
+        'Chưa tải được danh sách đơn từ Google Apps Script. Hãy kiểm tra link Web App (/exec) hoặc thử tải lại.',
+    });
+  });
+
+  app.put('/api/admin/orders', requireAdminAuth, async (req: AuthedRequest, res) => {
+    const validated = sanitizeAdminOrderUpdateInput(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ ok: false, error: validated.error });
+      return;
+    }
+
+    const { payload } = validated;
+    const allowedGasUrl = resolveEffectiveGasUrl(payload.gasUrl);
+    if (!allowedGasUrl) {
+      res.status(400).json({
+        ok: false,
+        error: 'Chưa cấu hình link Google Apps Script (/exec) hợp lệ để lưu đơn hàng.',
+      });
+      return;
+    }
+
+    const saveOverrideFallback = async () => {
+      const identity = extractMaskedCustomerIdentity(payload.expectedCustomerLabel);
+      const trackedId = payload.trackedId || (payload.startRow >= 2 ? `trk_${payload.startRow}_${identity.phoneLast3 || 'x'}` : '');
+      const overrideKey = buildOrderOverrideKey({
+        sheetTab: payload.sheetTab,
+        orderCode: payload.orderCode,
+        trackedId,
+        maskedCustomerLabel: identity.maskedCustomerLabel,
+      });
+
+      const { overrides: current } = await readEffectiveOrderOverrides();
+      const nextOverride: OrderOverrideRecord = {
+        overrideKey,
+        sheetTab: payload.sheetTab,
+        trackedId,
+        orderCode: payload.orderCode,
+        maskedCustomerLabel: identity.maskedCustomerLabel,
+        originalFirstItem: payload.originalFirstItem || payload.items[0]?.productName || '',
+        totalAmountOverride:
+          payload.totalAmountOverride !== undefined ? payload.totalAmountOverride : null,
+        shopNote: payload.shopNote,
+        vaultNote: payload.vaultNote ?? '',
+        items: payload.items,
+        updatedAtMs: Date.now(),
+        updatedBy: req.adminUsername || 'admin',
+      };
+      const merged = [nextOverride, ...current.filter((ov) => ov.overrideKey !== overrideKey)];
+      const savedRes = await saveEffectiveOrderOverrides(merged);
+      if (!savedRes.ok) {
+        res.status(502).json({ ok: false, error: savedRes.message });
+        return;
+      }
+
+      // Best-effort sync to existing KhoAdmin tab via legacy v4 vault_update/vault_list (zero re-deploy needed!)
+      let vaultSynced = false;
+      const itemsSummary = buildAdminOrderItemsSummary(payload.items, payload.shopNote);
+      const activeItems = payload.items.filter((it) => !it.cancelled && !it.refunded);
+      const nextStatus =
+        activeItems.length > 0 && activeItems.every((it) => it.arrived)
+          ? 'delivered'
+          : activeItems.some((it) => it.ordered || it.shipped)
+            ? 'ordered'
+            : 'verified';
+      try {
+        const listRes = await callGasVault(allowedGasUrl, 'vault_list', {});
+        if (listRes.ok && listRes.json) {
+          const cloudItems = sanitizeCloudVaultItems(listRes.json.items);
+          const matchedVault = cloudItems.find((v) => {
+            if (payload.orderCode && v.orderCode && v.orderCode.toUpperCase() === payload.orderCode.toUpperCase()) {
+              return true;
+            }
+            const nameMatch =
+              v.customerName.trim().toLowerCase() === identity.customerName.trim().toLowerCase();
+            if (!nameMatch) return false;
+            if (!identity.phoneLast3) return true;
+            return v.customerContact.replace(/\D/g, '').endsWith(identity.phoneLast3);
+          });
+          if (matchedVault) {
+            const patchRes = await callGasVault(allowedGasUrl, 'vault_update', {
+              itemId: matchedVault.itemId,
+              item: {
+                itemsSummary,
+                status: nextStatus,
+                updatedAtMs: Date.now(),
+                ...(payload.vaultNote !== undefined ? { note: payload.vaultNote } : {}),
+              },
+            });
+            vaultSynced = patchRes.ok;
+          }
+        }
+      } catch {
+        // Keep web override saved even if vault sync fails
+      }
+
+      // Also sync local server vault cache
+      try {
+        const existingEntries = readVaultEntries();
+        const matchIdx = existingEntries.findIndex(
+          (entry) =>
+            payload.orderCode && entry.orderCode && entry.orderCode.toUpperCase() === payload.orderCode.toUpperCase()
+        );
+        if (matchIdx !== -1) {
+          existingEntries[matchIdx] = {
+            ...existingEntries[matchIdx],
+            itemsSummary,
+            ...(payload.vaultNote !== undefined ? { note: payload.vaultNote } : {}),
+            status: nextStatus,
+            updatedAtMs: Date.now(),
+            updatedBy: req.adminUsername || 'admin',
+          };
+          writeVaultEntries(existingEntries);
+        }
+      } catch {
+        // Ignore cache error
+      }
+
+      const activeQty = activeItems.reduce((s, it) => s + it.qty, 0);
+      const excludedQty = payload.items
+        .filter((it) => it.cancelled || it.refunded)
+        .reduce((s, it) => s + it.qty, 0);
+      const activeAmount = activeItems.reduce((s, it) => s + it.unitPrice * it.qty, 0);
+      const syntheticOrder = {
+        id: trackedId || overrideKey,
+        sheetTab: payload.sheetTab,
+        startRow: payload.startRow,
+        rowCount: payload.items.length,
+        orderCode: payload.orderCode,
+        customerLabel: payload.expectedCustomerLabel || identity.maskedCustomerLabel,
+        customerName: identity.customerName,
+        phoneLast3: identity.phoneLast3,
+        totalAmount:
+          payload.totalAmountOverride !== null && payload.totalAmountOverride !== undefined
+            ? payload.totalAmountOverride
+            : activeAmount,
+        totalActiveQty: activeQty,
+        totalActiveAmount: activeAmount,
+        excludedQty,
+        billUrl: '',
+        auditNote: '',
+        shopNote: payload.shopNote,
+        vaultNote: payload.vaultNote ?? '',
+        trackedId,
+        originalFirstItem: nextOverride.originalFirstItem,
+        hasOverlay: true,
+        items: payload.items,
+      };
+
+      res.json({
+        ok: true,
+        storageMode: savedRes.storageMode,
+        sheetTab: payload.sheetTab,
+        availableTabs: [payload.sheetTab],
+        order: syntheticOrder,
+        orders: [],
+        vaultSynced,
+        message: `${savedRes.message}${vaultSynced ? ' Đã đồng bộ luôn tab KhoAdmin!' : ''}`,
+      });
+    };
+
+    // If order came from old Apps Script v4 fallback (startRow === 0), save directly to Redis/local + KhoAdmin
+    if (payload.startRow < 2) {
+      await saveOverrideFallback();
+      return;
+    }
+
+    try {
+      const response = await fetchImpl(allowedGasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'admin_order_update',
+          vault_key: gasVaultKey,
+          sheet_tab: payload.sheetTab,
+          start_row: payload.startRow,
+          original_row_count: payload.originalRowCount,
+          order_code: payload.orderCode,
+          expected_customer_label: payload.expectedCustomerLabel,
+          ...(payload.totalAmountOverride !== undefined
+            ? { total_amount_override: payload.totalAmountOverride }
+            : {}),
+          shop_note: payload.shopNote,
+          ...(payload.vaultNote !== undefined ? { vault_note: payload.vaultNote } : {}),
+          items: payload.items,
+        }),
+        redirect: 'follow',
+      });
+      const text = await response.text();
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+
+      if (!response.ok || !parsed) {
+        await saveOverrideFallback();
+        return;
+      }
+
+      if (parsed.code === 'UNAUTHORIZED_VAULT_KEY') {
+        res.status(403).json({
+          ok: false,
+          error: String(
+            parsed.message ||
+              'Khóa bảo mật Google Drive trong Apps Script chưa khớp. Hãy copy lại Mã Apps Script v4 trong tab Mã Apps Script và bấm Deploy phiên bản mới.'
+          ),
+        });
+        return;
+      }
+
+      // If old Apps Script v4 doesn't implement admin_order_update yet, seamlessly persist via Redis/local + KhoAdmin
+      if (parsed.order_edit_supported !== true) {
+        await saveOverrideFallback();
+        return;
+      }
+
+      if (parsed.ok !== true) {
+        res.status(400).json({
+          ok: false,
+          error: String(parsed.message || 'Không thể lưu chỉnh sửa đơn hàng lên Google Sheet.'),
+        });
+        return;
+      }
+
+      // Clear any previous web override now that Google Sheet itself holds the canonical update
+      try {
+        const { overrides: existingOv } = await readEffectiveOrderOverrides();
+        if (existingOv.length > 0) {
+          const identity = extractMaskedCustomerIdentity(payload.expectedCustomerLabel);
+          const cleanedOv = existingOv.filter(
+            (ov) =>
+              !(payload.orderCode && ov.orderCode && ov.orderCode.toUpperCase() === payload.orderCode.toUpperCase()) &&
+              !(
+                ov.sheetTab.toLowerCase() === payload.sheetTab.toLowerCase() &&
+                ov.maskedCustomerLabel === identity.maskedCustomerLabel &&
+                ov.trackedId === (payload.trackedId || `trk_${payload.startRow}_${identity.phoneLast3 || 'x'}`)
+              )
+          );
+          if (cleanedOv.length !== existingOv.length) {
+            await saveEffectiveOrderOverrides(cleanedOv);
+          }
+        }
+      } catch {
+        // Ignore cleanup failure
+      }
+
+      const resolvedTab =
+        typeof parsed.sheet_tab === 'string' && parsed.sheet_tab.trim()
+          ? parsed.sheet_tab.trim().slice(0, 80)
+          : payload.sheetTab;
+      const availableTabs = Array.isArray(parsed.available_tabs)
+        ? parsed.available_tabs
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0 && t.toLowerCase() !== 'khoadmin')
+            .slice(0, 40)
+        : [resolvedTab];
+      const orders = sanitizeAdminOrdersFromApi(parsed.orders, resolvedTab);
+      const updatedOrder = parsed.order
+        ? sanitizeAdminOrdersFromApi([parsed.order], resolvedTab)[0] || null
+        : orders.find((o) => payload.orderCode && o.orderCode === payload.orderCode) || null;
+
+      // Sync local server vault cache as well so Admin vault stays consistent even offline
+      try {
+        const existingEntries = readVaultEntries();
+        const itemsSummary = buildAdminOrderItemsSummary(payload.items, payload.shopNote);
+        const matchIdx = existingEntries.findIndex(
+          (entry) =>
+            (payload.orderCode && entry.orderCode && entry.orderCode.toUpperCase() === payload.orderCode.toUpperCase()) ||
+            (parsed.vault_item &&
+              typeof parsed.vault_item === 'object' &&
+              entry.itemId === String((parsed.vault_item as Record<string, unknown>).itemId || ''))
+        );
+        if (matchIdx !== -1) {
+          const prev = existingEntries[matchIdx];
+          const activeItems = payload.items.filter((it) => !it.cancelled && !it.refunded);
+          const nextStatus =
+            activeItems.length > 0 && activeItems.every((it) => it.arrived)
+              ? 'delivered'
+              : activeItems.some((it) => it.ordered || it.shipped)
+                ? 'ordered'
+                : prev.status;
+          existingEntries[matchIdx] = {
+            ...prev,
+            itemsSummary,
+            ...(payload.vaultNote !== undefined ? { note: payload.vaultNote } : {}),
+            status: nextStatus,
+            updatedAtMs: Date.now(),
+            updatedBy: req.adminUsername || 'admin',
+          };
+          writeVaultEntries(existingEntries);
+        } else if (parsed.vault_item) {
+          const sanitizedCloudVault = sanitizeCloudVaultItem(parsed.vault_item);
+          if (sanitizedCloudVault) {
+            writeVaultEntries([sanitizedCloudVault, ...existingEntries]);
+          }
+        }
+      } catch {
+        // Never fail a successful Sheet update if local cache write errors
+      }
+
+      res.json({
+        ok: true,
+        storageMode: 'apps_script',
+        sheetTab: resolvedTab,
+        availableTabs,
+        order: updatedOrder,
+        orders,
+        vaultSynced: Boolean(parsed.vault_synced),
+        message: String(
+          parsed.message || `Đã cập nhật đơn hàng trên tab "${resolvedTab}" và đồng bộ KhoAdmin.`
+        ),
+      });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: 'Không thể kết nối Google Apps Script khi lưu chỉnh sửa đơn hàng.',
+      });
+    }
   });
 
   return app;

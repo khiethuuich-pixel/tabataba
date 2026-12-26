@@ -8,7 +8,8 @@ import { OrderGuideModal } from './components/OrderGuideModal';
 import { OrderTrackingStep } from './components/OrderTrackingStep';
 import { PaymentStep } from './components/PaymentStep';
 import { RulesStep } from './components/RulesStep';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, type ModalTab } from './components/SettingsModal';
+import type { AdminOrderFocusTarget } from './components/AdminOrdersPanel';
 import { TopBar } from './components/TopBar';
 import {
   claimAdminAccount,
@@ -231,6 +232,9 @@ export default function App() {
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const [orderHistory, setOrderHistory] = useState<SubmittedOrder[]>(initial.orderHistory);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<ModalTab | undefined>(undefined);
+  const [adminOrderFocus, setAdminOrderFocus] = useState<AdminOrderFocusTarget | null>(null);
+  const [trackerRefreshNonce, setTrackerRefreshNonce] = useState(0);
   const [orderGuideOpen, setOrderGuideOpen] = useState(false);
   const [hasSeenOrderGuide, setHasSeenOrderGuide] = useState(isAutostart);
   const [toast, setToast] = useState<string | null>(null);
@@ -1354,11 +1358,25 @@ export default function App() {
             isStoreClosed={effectiveStoreClosed}
             isAdmin={isAdmin}
             localOrderHistory={orderHistory}
+            refreshNonce={trackerRefreshNonce}
             onBackToOrder={() => {
               setStep(canAccessStep3 ? 3 : 1);
               scrollToPageTop();
             }}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => {
+              setSettingsInitialTab(undefined);
+              setAdminOrderFocus(null);
+              setSettingsOpen(true);
+            }}
+            onEditOrderAsAdmin={(order) => {
+              setAdminOrderFocus({
+                sheetTab: order.sheetTab || effectiveSheetTab,
+                customerName: order.customerName,
+                phoneLast3: order.phoneLast3,
+              });
+              setSettingsInitialTab('orders');
+              setSettingsOpen(true);
+            }}
           />
         ) : effectiveStoreClosed ? (
           <ClosedStoreScreen
@@ -1507,6 +1525,11 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsInitialTab}
+        initialOrderFocus={adminOrderFocus}
+        onConsumeOrderFocus={() => setAdminOrderFocus(null)}
+        onOrderUpdated={() => setTrackerRefreshNonce((n) => n + 1)}
+        allCatalogProducts={allStoreProducts}
         settings={effectiveSettings}
         ruleDeck={ruleDeck}
         productsCount={products.length}
@@ -1540,7 +1563,11 @@ export default function App() {
         onSignOutAdmin={handleSignOutAdmin}
         onSessionExpired={handleAdminSessionExpired}
         onSaveStoreSchedule={handleSaveStoreSchedule}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsInitialTab(undefined);
+          setAdminOrderFocus(null);
+        }}
         onSaveSettings={(next) => {
           if (!isAdmin) {
             showToast('Chỉ Admin sau khi đăng nhập mới có thể sửa cài đặt.');

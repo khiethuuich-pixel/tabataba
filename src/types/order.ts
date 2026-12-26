@@ -14,6 +14,7 @@ export interface TrackedOrderProduct {
   textureNote: string;
   qty: number;
   unitPrice?: number;
+  shopNote?: string;
   stage: TrackedOrderStage;
   paid: boolean;
   ordered: boolean;
@@ -30,7 +31,10 @@ export interface TrackedOrderRecord {
   maskedCustomerLabel: string;
   sheetTab: string;
   totalQty: number;
+  excludedQty?: number;
   totalAmount?: number;
+  originalTotalAmount?: number;
+  shopNote?: string;
   stage: TrackedOrderStage;
   paid: boolean;
   ordered: boolean;
@@ -48,6 +52,70 @@ export interface OrderTrackingResponse {
   updatedAtMs: number;
   orders: TrackedOrderRecord[];
   message?: string;
+}
+
+export interface AdminEditableOrderItem {
+  productName: string;
+  textureNote: string;
+  qty: number;
+  unitPrice: number;
+  paid: boolean;
+  ordered: boolean;
+  shipped: boolean;
+  arrived: boolean;
+  cancelled: boolean;
+  refunded: boolean;
+  shopNote: string;
+}
+
+export interface AdminEditableOrderRecord {
+  id: string;
+  sheetTab: string;
+  startRow: number;
+  rowCount: number;
+  orderCode: string;
+  customerLabel: string;
+  customerName: string;
+  phoneLast3: string;
+  totalAmount: number;
+  totalActiveQty: number;
+  totalActiveAmount: number;
+  excludedQty: number;
+  billUrl: string;
+  auditNote: string;
+  shopNote: string;
+  vaultNote: string;
+  vaultItemId?: string;
+  trackedId?: string;
+  originalFirstItem?: string;
+  hasOverlay?: boolean;
+  items: AdminEditableOrderItem[];
+}
+
+export interface AdminOrdersListResponse {
+  ok: boolean;
+  editSupported: boolean;
+  storageMode?: 'apps_script' | 'redis_overlay' | 'local_overlay' | 'unavailable';
+  source: 'apps_script' | 'public_tracker' | 'unavailable';
+  sheetTab: string;
+  availableTabs: string[];
+  orders: AdminEditableOrderRecord[];
+  message?: string;
+}
+
+export interface AdminOrderUpdatePayload {
+  sheetTab: string;
+  startRow: number;
+  originalRowCount: number;
+  orderCode: string;
+  expectedCustomerLabel: string;
+  trackedId?: string;
+  originalFirstItem?: string;
+  totalAmountOverride?: number | null;
+  shopNote: string;
+  vaultNote?: string;
+  items: AdminEditableOrderItem[];
+  gasUrl?: string;
 }
 
 export type PaymentGateMode = 'strict_manual';

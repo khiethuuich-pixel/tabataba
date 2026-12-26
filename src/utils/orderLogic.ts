@@ -1362,18 +1362,35 @@ export function resolveTrackedProductImage(
 export function resolveTrackedOrderTotalAmount(
   order: {
     totalAmount?: number;
-    items: Array<{ productName: string; textureNote: string; qty: number; unitPrice?: number }>;
+    excludedQty?: number;
+    items: Array<{
+      productName: string;
+      textureNote: string;
+      qty: number;
+      unitPrice?: number;
+      cancelled?: boolean;
+      refunded?: boolean;
+    }>;
   },
   activeProducts: ProductItem[],
   brandLibrary: SavedBrandCatalog[] = []
 ): number {
-  const direct = Number(order.totalAmount || 0);
-  if (Number.isFinite(direct) && direct > 0) {
-    return Math.round(direct);
+  const items = Array.isArray(order.items) ? order.items : [];
+  const activeItems = items.filter((item) => !item.cancelled && !item.refunded);
+  if (items.length > 0 && activeItems.length === 0) {
+    return 0;
+  }
+
+  const hasExcluded = activeItems.length < items.length || Number(order.excludedQty || 0) > 0;
+  if (!hasExcluded) {
+    const direct = Number(order.totalAmount || 0);
+    if (Number.isFinite(direct) && direct > 0) {
+      return Math.round(direct);
+    }
   }
 
   let total = 0;
-  for (const item of order.items || []) {
+  for (const item of activeItems) {
     const qty = Number.isFinite(item.qty) && item.qty > 0 ? Math.round(item.qty) : 1;
     const directUnit = Number(item.unitPrice || 0);
     if (Number.isFinite(directUnit) && directUnit > 0) {

@@ -424,7 +424,8 @@ var HEADERS = [
   'Đã huỷ',
   'Đã hoàn tiền',
   'Hình Bill CK',
-  'Link Bill & Đối chiếu'
+  'Link Bill & Đối chiếu',
+  'Ghi chú shop'
 ];
 
 var VAULT_HEADERS = [
@@ -743,7 +744,7 @@ function isValidVaultKey(providedKey) {
 
 var SUMMARY_ROW_LABEL = 'TỔNG SỐ MÓN ORDER';
 var REFUND_SECTION_LABEL = 'HOÀN TIỀN TỪ HÃNG / NGÂN HÀNG';
-var ORDER_COL_WIDTHS = [240, 220, 200, 82, 100, 120, 88, 96, 118, 88, 110, 80, 96, 165, 230];
+var ORDER_COL_WIDTHS = [240, 220, 200, 82, 100, 120, 88, 96, 118, 88, 110, 80, 96, 165, 230, 240];
 
 function isSummaryOrFooterRow(colAVal) {
   var s = String(colAVal || '').trim().toUpperCase();
@@ -837,6 +838,45 @@ function styleOrderDataRows(sheet, startRow, numRows) {
   sheet.getRange(startRow, 7, numRows, 7).setHorizontalAlignment('center');
   sheet.getRange(startRow, 14, numRows, 1).setHorizontalAlignment('center');
   sheet.getRange(startRow, 15, numRows, 1).setWrap(true).setHorizontalAlignment('left');
+  if (colCount >= 16) {
+    sheet.getRange(startRow, 16, numRows, 1).setWrap(true).setHorizontalAlignment('left');
+  }
+}
+
+function isShopNoteHeaderText(raw) {
+  var norm = String(raw || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+    .trim();
+  if (!norm) return false;
+  return norm.indexOf('ghi chu') !== -1 || norm.indexOf('note') !== -1;
+}
+
+function ensureShopNoteHeader(sheet, headerRow) {
+  var hRow = headerRow || findOrderHeaderRow(sheet);
+  if (sheet.getMaxColumns() < 16) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), 16 - sheet.getMaxColumns());
+  }
+  var cell = sheet.getRange(hRow, 16);
+  var currentText = String(cell.getValue() || '').trim();
+  if (!currentText) {
+    cell
+      .setValue('Ghi chú shop')
+      .setBackground('#D43F6B')
+      .setFontColor('#FFFFFF')
+      .setFontFamily('Arial')
+      .setFontSize(10)
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setWrap(true)
+      .setBorder(true, true, true, true, true, true, '#B52B55', SpreadsheetApp.BorderStyle.SOLID);
+  }
+  if (sheet.getColumnWidth(16) < 240) {
+    sheet.setColumnWidth(16, 240);
+  }
 }
 
 function styleSummaryAndRefundSection(sheet, summaryRow) {
@@ -2044,6 +2084,76 @@ function toTrackerBool(val) {
   return s === 'true' || s === '1' || s === 'yes' || s === 'x' || s === '✓';
 }
 
+function sanitizePublicShopNoteGas(raw) {
+  var input = String(raw || '')
+    .replace(/\\r\\n?/g, '\\n')
+    .replace(/https?:\\/\\/drive\\.google\\.com\\/\\S+/gi, '')
+    .replace(/https?:\\/\\/\\S+/gi, '')
+    .replace(/\\d[\\d .-]{7,15}\\d/g, function (match) {
+      var digits = match.replace(/\\D/g, '');
+      return digits.length >= 9 ? '***' + digits.slice(-3) : match;
+    });
+  var parts = input.split('\\n');
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var line = parts[i].replace(/[ \\t]+/g, ' ').trim();
+    if (line) out.push(line);
+  }
+  return out.join('\\n').slice(0, 400);
+}
+
+function toTrackerAmountGas(val) {
+  if (typeof val === 'number') {
+    return isFinite(val) && val > 0 ? Math.round(val) : 0;
+  }
+  var s = String(val || '').trim().toLowerCase();
+  if (!s || s === 'true' || s === 'false') return 0;
+  var cleaned = s.replace(/[₫đ\\s]|vnd/gi, '');
+  if (/^\\d{1,3}([.,]\\d{3})+$/.test(cleaned)) {
+    var n = Number(cleaned.replace(/[.,]/g, ''));
+    return isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }
+  var rawNum = Number(cleaned.replace(/,/g, '.'));
+  return isFinite(rawNum) && rawNum > 0 ? Math.round(rawNum) : 0;
+}
+
+function finalizeTrackerOrderGas(order) {
+  var items = order.items || [];
+  var activeItems = [];
+  var excludedQty = 0;
+  var activeQty = 0;
+  var activeSubtotal = 0;
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (it.cancelled || it.refunded) {
+      excludedQty += it.qty;
+    } else {
+      activeItems.push(it);
+      activeQty += it.qty;
+      if (it.unitPrice > 0) activeSubtotal += it.unitPrice * it.qty;
+    }
+  }
+  var flagSrc = activeItems.length > 0 ? activeItems : items;
+  order.paid = flagSrc.some(function (x) { return x.paid; });
+  order.ordered = flagSrc.some(function (x) { return x.ordered; });
+  order.shipped = flagSrc.some(function (x) { return x.shipped; });
+  order.arrived = flagSrc.some(function (x) { return x.arrived; });
+  order.cancelled = items.length > 0 && items.every(function (x) { return x.cancelled; });
+  order.refunded = items.length > 0 && items.every(function (x) { return x.refunded; });
+  order.totalQty = activeQty;
+  if (excludedQty > 0) {
+    order.excludedQty = excludedQty;
+    if (order._sheetTotal > 0) {
+      order.originalTotalAmount = order._sheetTotal;
+    }
+    order.totalAmount = activeItems.length === 0 ? 0 : activeSubtotal;
+  } else {
+    order.totalAmount = order._sheetTotal > 0 ? order._sheetTotal : activeSubtotal;
+  }
+  delete order._sheetTotal;
+  return order;
+}
+
 function buildPublicOrderTrackerResponse(ss, requestedTab) {
   var tabName = String(requestedTab || 'ORDER').trim();
   if (!tabName || tabName.toLowerCase() === VAULT_TAB_NAME.toLowerCase()) {
@@ -2067,31 +2177,23 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
       ok: true,
       version: SCRIPT_VERSION,
       tracker_supported: true,
+      shop_note_supported: true,
       sheet_tab: tabName,
       orders: []
     });
   }
 
   var lastRow = sheet.getLastRow();
-  var maxCol = Math.min(13, Math.max(6, sheet.getLastColumn()));
-  var values = sheet.getRange(dataStartRow, 1, lastRow - dataStartRow + 1, maxCol).getValues();
+  var lastCol = sheet.getLastColumn();
+  var numRows = lastRow - dataStartRow + 1;
+  var maxCol = Math.min(13, Math.max(6, lastCol));
+  var values = sheet.getRange(dataStartRow, 1, numRows, maxCol).getValues();
+  // Read column P (16) ONLY if header is a shop note column; never read N (14) or O (15)
+  var hasShopNoteCol = lastCol >= 16 && isShopNoteHeaderText(sheet.getRange(headerRow, 16).getValue());
+  var shopNotesCol = hasShopNoteCol ? sheet.getRange(dataStartRow, 16, numRows, 1).getValues() : null;
+
   var orders = [];
   var current = null;
-
-  function toTrackerAmount(val) {
-    if (typeof val === 'number') {
-      return isFinite(val) && val > 0 ? Math.round(val) : 0;
-    }
-    var s = String(val || '').trim().toLowerCase();
-    if (!s || s === 'true' || s === 'false') return 0;
-    var cleaned = s.replace(/[₫đ\s]|vnd/gi, '');
-    if (/^\d{1,3}([.,]\d{3})+$/.test(cleaned)) {
-      var n = Number(cleaned.replace(/[.,]/g, ''));
-      return isFinite(n) && n > 0 ? Math.round(n) : 0;
-    }
-    var rawNum = Number(cleaned.replace(/,/g, '.'));
-    return isFinite(rawNum) && rawNum > 0 ? Math.round(rawNum) : 0;
-  }
 
   for (var i = 0; i < values.length; i++) {
     var r = values[i];
@@ -2100,12 +2202,13 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
     var productName = String(r[1] || '').trim().slice(0, 160);
     var textureNote = String(r[2] || '').trim().slice(0, 120);
     var qty = Math.max(1, Math.round(Number(r[3]) || 1));
-    var unitPrice = toTrackerAmount(r[4]);
+    var unitPrice = toTrackerAmountGas(r[4]);
+    var rowShopNote = shopNotesCol ? sanitizePublicShopNoteGas(shopNotesCol[i][0]) : '';
     if (!colA && !productName) continue;
 
     var colF = String(r[5] || '').trim().toLowerCase();
     var isLegacy12 = colF === 'true' || colF === 'false';
-    var colFTotal = isLegacy12 ? 0 : toTrackerAmount(r[5]);
+    var colFTotal = isLegacy12 ? 0 : toTrackerAmountGas(r[5]);
     var flags = isLegacy12
       ? {
           paid: toTrackerBool(r[5]),
@@ -2132,8 +2235,8 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
         phoneLast3: idInfo.phoneLast3,
         maskedCustomerLabel: idInfo.maskedCustomerLabel,
         sheetTab: tabName,
-        totalAmount: colFTotal,
-        _itemsSubtotal: 0,
+        _sheetTotal: colFTotal,
+        shopNote: rowShopNote,
         paid: flags.paid,
         ordered: flags.ordered,
         shipped: flags.shipped,
@@ -2143,12 +2246,12 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
         items: []
       };
       orders.push(current);
-    } else if (current && colFTotal > 0 && !current.totalAmount) {
-      current.totalAmount = colFTotal;
+    } else if (current && colFTotal > 0 && !current._sheetTotal) {
+      current._sheetTotal = colFTotal;
     }
 
     if (!current || !productName) continue;
-    current.items.push({
+    var itemObj = {
       productName: productName,
       textureNote: textureNote,
       qty: qty,
@@ -2159,24 +2262,17 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
       arrived: flags.arrived,
       cancelled: flags.cancelled,
       refunded: flags.refunded
-    });
-    if (unitPrice > 0) {
-      current._itemsSubtotal += unitPrice * qty;
+    };
+    if (!colA && rowShopNote) {
+      itemObj.shopNote = rowShopNote;
     }
-    current.paid = current.paid || flags.paid;
-    current.ordered = current.ordered || flags.ordered;
-    current.shipped = current.shipped || flags.shipped;
-    current.arrived = current.arrived || flags.arrived;
+    current.items.push(itemObj);
   }
 
   var nonEmpty = [];
   for (var j = orders.length - 1; j >= 0; j--) {
     if (orders[j].items.length > 0) {
-      if (!orders[j].totalAmount && orders[j]._itemsSubtotal > 0) {
-        orders[j].totalAmount = orders[j]._itemsSubtotal;
-      }
-      delete orders[j]._itemsSubtotal;
-      nonEmpty.push(orders[j]);
+      nonEmpty.push(finalizeTrackerOrderGas(orders[j]));
       if (nonEmpty.length >= 300) break;
     }
   }
@@ -2185,9 +2281,538 @@ function buildPublicOrderTrackerResponse(ss, requestedTab) {
     ok: true,
     version: SCRIPT_VERSION,
     tracker_supported: true,
+    shop_note_supported: true,
     sheet_tab: tabName,
     orders: nonEmpty
   });
+}
+
+function listNonVaultTabNames(ss) {
+  var names = [];
+  var allTabs = ss.getSheets();
+  for (var i = 0; i < allTabs.length; i++) {
+    var name = allTabs[i].getName();
+    if (name !== VAULT_TAB_NAME) names.push(name);
+  }
+  return names;
+}
+
+function readVaultIndexForAdminOrders(ss) {
+  var byOrderCode = {};
+  var byItemId = {};
+  var vaultSheet = getOrCreateVaultTab(ss);
+  var lastRow = vaultSheet.getLastRow();
+  if (lastRow < 2) return { byOrderCode: byOrderCode, byItemId: byItemId };
+  var rows = vaultSheet.getRange(2, 1, lastRow - 1, VAULT_HEADERS.length).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var obj = rowToVaultObject(rows[i]);
+    obj._rowNum = i + 2;
+    if (obj.itemId) byItemId[obj.itemId] = obj;
+    if (obj.orderCode) byOrderCode[obj.orderCode.toUpperCase()] = obj;
+  }
+  return { byOrderCode: byOrderCode, byItemId: byItemId };
+}
+
+function readAdminOrdersFromSheet(ss, requestedTab) {
+  var availableTabs = listNonVaultTabNames(ss);
+  var tabName = String(requestedTab || 'ORDER').trim();
+  if (!tabName || tabName.toLowerCase() === VAULT_TAB_NAME.toLowerCase()) {
+    tabName = availableTabs[0] || 'ORDER';
+  }
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet && availableTabs.length > 0) {
+    tabName = availableTabs[0];
+    sheet = ss.getSheetByName(tabName);
+  }
+  if (!sheet) {
+    return { tabName: tabName, availableTabs: availableTabs, orders: [] };
+  }
+  var headerRow = findOrderHeaderRow(sheet);
+  var dataStartRow = headerRow + 1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < dataStartRow) {
+    return { tabName: tabName, availableTabs: availableTabs, orders: [] };
+  }
+
+  var lastCol = sheet.getLastColumn();
+  var numRows = lastRow - dataStartRow + 1;
+  var maxCol = Math.min(13, Math.max(6, lastCol));
+  var values = sheet.getRange(dataStartRow, 1, numRows, maxCol).getValues();
+  var colOVals = lastCol >= 15 ? sheet.getRange(dataStartRow, 15, numRows, 1).getValues() : null;
+  var colOFormulas = lastCol >= 15 ? sheet.getRange(dataStartRow, 15, numRows, 1).getFormulas() : null;
+  var colORich = lastCol >= 15 ? sheet.getRange(dataStartRow, 15, numRows, 1).getRichTextValues() : null;
+  var hasShopNoteCol = lastCol >= 16 && isShopNoteHeaderText(sheet.getRange(headerRow, 16).getValue());
+  var colPVals = hasShopNoteCol ? sheet.getRange(dataStartRow, 16, numRows, 1).getValues() : null;
+  var vaultIndex = readVaultIndexForAdminOrders(ss);
+  var sheetId = sheet.getSheetId();
+
+  var orders = [];
+  var current = null;
+
+  for (var i = 0; i < values.length; i++) {
+    var rowNum = dataStartRow + i;
+    var r = values[i];
+    var colA = String(r[0] || '').trim();
+    if (isSummaryOrFooterRow(colA)) break;
+    var productName = String(r[1] || '').trim();
+    var textureNote = String(r[2] || '').trim();
+    var qty = Math.max(1, Math.round(Number(r[3]) || 1));
+    var unitPrice = toTrackerAmountGas(r[4]);
+    var rowShopNote = colPVals ? String(colPVals[i][0] || '').trim().slice(0, 400) : '';
+    if (!colA && !productName) continue;
+
+    var colF = String(r[5] || '').trim().toLowerCase();
+    var isLegacy12 = colF === 'true' || colF === 'false';
+    var colFTotal = isLegacy12 ? 0 : toTrackerAmountGas(r[5]);
+    var flags = isLegacy12
+      ? {
+          paid: toTrackerBool(r[5]),
+          ordered: toTrackerBool(r[6]),
+          shipped: toTrackerBool(r[7]),
+          arrived: toTrackerBool(r[8]),
+          cancelled: toTrackerBool(r[10]),
+          refunded: toTrackerBool(r[11])
+        }
+      : {
+          paid: toTrackerBool(r[6]),
+          ordered: toTrackerBool(r[7]),
+          shipped: toTrackerBool(r[8]),
+          arrived: toTrackerBool(r[9]),
+          cancelled: toTrackerBool(r[11]),
+          refunded: toTrackerBool(r[12])
+        };
+
+    if (colA) {
+      var idInfo = maskCustomerForTracker(colA);
+      var auditText = colOVals ? String(colOVals[i][0] || '').trim() : '';
+      var formulaO = colOFormulas && colOFormulas[i] ? String(colOFormulas[i][0] || '').trim() : '';
+      var richUrl =
+        colORich && colORich[i] && colORich[i][0] && typeof colORich[i][0].getLinkUrl === 'function'
+          ? String(colORich[i][0].getLinkUrl() || '').trim()
+          : '';
+      var urlMatch = (richUrl + ' ' + formulaO + ' ' + auditText).match(/https:\\/\\/drive\\.google\\.com\\/[^"\\s)]+/i);
+      var billUrl = richUrl || (urlMatch ? urlMatch[0] : '');
+      var codeMatch = (colA + ' ' + auditText + ' ' + formulaO).match(/BT\\d{4}-[A-Z0-9]{4,12}/i);
+      var orderCode = codeMatch ? codeMatch[0].toUpperCase() : '';
+      var fallbackId = 'sheet_' + sheetId + '_r' + rowNum;
+      var matchedVault =
+        (orderCode && vaultIndex.byOrderCode[orderCode]) ||
+        vaultIndex.byItemId[fallbackId] ||
+        null;
+
+      current = {
+        id: 'adm_' + rowNum + '_' + (idInfo.phoneLast3 || 'x'),
+        sheetTab: tabName,
+        startRow: rowNum,
+        rowCount: 0,
+        orderCode: orderCode,
+        customerLabel: colA,
+        customerName: idInfo.customerName,
+        phoneLast3: idInfo.phoneLast3,
+        totalAmount: colFTotal,
+        billUrl: billUrl,
+        auditNote: auditText.slice(0, 240),
+        shopNote: rowShopNote,
+        vaultNote: matchedVault ? String(matchedVault.note || '') : '',
+        vaultItemId: matchedVault ? String(matchedVault.itemId || '') : '',
+        items: []
+      };
+      orders.push(current);
+    } else if (current && colFTotal > 0 && !current.totalAmount) {
+      current.totalAmount = colFTotal;
+    }
+
+    if (!current) continue;
+    current.rowCount = rowNum - current.startRow + 1;
+    if (productName) {
+      current.items.push({
+        productName: productName.slice(0, 160),
+        textureNote: textureNote.slice(0, 160),
+        qty: qty,
+        unitPrice: unitPrice,
+        paid: flags.paid,
+        ordered: flags.ordered,
+        shipped: flags.shipped,
+        arrived: flags.arrived,
+        cancelled: flags.cancelled,
+        refunded: flags.refunded,
+        shopNote: colA ? '' : rowShopNote
+      });
+    }
+  }
+
+  var nonEmpty = [];
+  for (var j = orders.length - 1; j >= 0; j--) {
+    if (orders[j].items.length > 0) {
+      nonEmpty.push(orders[j]);
+      if (nonEmpty.length >= 300) break;
+    }
+  }
+  return { tabName: tabName, availableTabs: availableTabs, orders: nonEmpty };
+}
+
+function findTargetOrderRowBlock(sheet, headerRow, summaryRow, expectedStartRow, orderCode, expectedCustomerLabel) {
+  var dataStartRow = headerRow + 1;
+  var endRow = summaryRow > dataStartRow ? summaryRow - 1 : sheet.getLastRow();
+  if (endRow < dataStartRow) return null;
+  var numRows = endRow - dataStartRow + 1;
+  var colA = sheet.getRange(dataStartRow, 1, numRows, 1).getValues();
+  var colO = sheet.getLastColumn() >= 15 ? sheet.getRange(dataStartRow, 15, numRows, 1).getValues() : null;
+  var targetCode = String(orderCode || '').trim().toUpperCase();
+  var targetLabel = String(expectedCustomerLabel || '').trim();
+
+  function measureBlock(idx) {
+    var count = 1;
+    while (idx + count < colA.length) {
+      var nextA = String(colA[idx + count][0] || '').trim();
+      if (nextA || isSummaryOrFooterRow(nextA)) break;
+      count++;
+    }
+    return {
+      startRow: dataStartRow + idx,
+      rowCount: count,
+      customerLabel: String(colA[idx][0] || '').trim()
+    };
+  }
+
+  // 1. Check expected startRow first
+  var expIdx = expectedStartRow - dataStartRow;
+  if (expIdx >= 0 && expIdx < colA.length) {
+    var expA = String(colA[expIdx][0] || '').trim();
+    var expO = colO ? String(colO[expIdx][0] || '').trim() : '';
+    if (expA) {
+      var codeHit = targetCode && (expA.toUpperCase().indexOf(targetCode) !== -1 || expO.toUpperCase().indexOf(targetCode) !== -1);
+      var labelHit = targetLabel && expA === targetLabel;
+      if (codeHit || labelHit || (!targetCode && !targetLabel)) {
+        return measureBlock(expIdx);
+      }
+    }
+  }
+
+  // 2. Fallback scan by orderCode (preferred) if rows shifted
+  if (targetCode) {
+    for (var i = 0; i < colA.length; i++) {
+      var aVal = String(colA[i][0] || '').trim();
+      if (!aVal || isSummaryOrFooterRow(aVal)) continue;
+      var oVal = colO ? String(colO[i][0] || '').trim() : '';
+      if (aVal.toUpperCase().indexOf(targetCode) !== -1 || oVal.toUpperCase().indexOf(targetCode) !== -1) {
+        return measureBlock(i);
+      }
+    }
+  }
+
+  // 3. Fallback scan by exact customerLabel
+  if (targetLabel) {
+    for (var k = 0; k < colA.length; k++) {
+      var ak = String(colA[k][0] || '').trim();
+      if (!ak || isSummaryOrFooterRow(ak)) continue;
+      if (ak === targetLabel) {
+        return measureBlock(k);
+      }
+    }
+  }
+
+  return null;
+}
+
+function syncUpdatedOrderToVault(ss, sheet, oldStartRow, customerLabel, orderCode, items, shopNote, vaultNote, hasVaultNote) {
+  var vaultSheet = getOrCreateVaultTab(ss);
+  var lastRow = vaultSheet.getLastRow();
+  var sheetId = sheet.getSheetId();
+  var targetCode = String(orderCode || '').trim().toUpperCase();
+  var fallbackId = 'sheet_' + sheetId + '_r' + oldStartRow;
+
+  var summaryLines = [];
+  var allArrived = items.length > 0;
+  var anyOrderedOrShipped = false;
+  var activeAmount = 0;
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var tags = [];
+    if (it.cancelled) tags.push('ĐÃ HUỶ');
+    if (it.refunded) tags.push('ĐÃ HOÀN TIỀN');
+    if (!it.cancelled && !it.refunded) {
+      if (!it.arrived) allArrived = false;
+      if (it.ordered || it.shipped) anyOrderedOrShipped = true;
+      activeAmount += (it.unitPrice || 0) * it.qty;
+    }
+    var tagStr = tags.length > 0 ? ' [' + tags.join(' / ') + ']' : '';
+    var texStr = it.textureNote ? ' (' + it.textureNote + ')' : '';
+    var priceStr = it.unitPrice > 0 ? ' — ' + formatVndBasic(it.unitPrice) : '';
+    var noteStr = it.shopNote ? ' | Note: ' + it.shopNote : '';
+    summaryLines.push('• ' + it.productName + texStr + ' × ' + it.qty + priceStr + tagStr + noteStr);
+  }
+  if (shopNote) {
+    summaryLines.push('Ghi chú shop: ' + shopNote);
+  }
+  var itemsSummary = summaryLines.join('\\n').slice(0, 1500);
+  var nextStatus = allArrived && items.some(function (x) { return !x.cancelled && !x.refunded; })
+    ? 'delivered'
+    : anyOrderedOrShipped
+      ? 'ordered'
+      : 'verified';
+
+  if (lastRow >= 2) {
+    var rows = vaultSheet.getRange(2, 1, lastRow - 1, VAULT_HEADERS.length).getValues();
+    for (var r = 0; r < rows.length; r++) {
+      var rItemId = String(rows[r][0] || '').trim();
+      var rCode = String(rows[r][5] || '').trim().toUpperCase();
+      if ((targetCode && rCode === targetCode) || rItemId === fallbackId) {
+        var existing = rowToVaultObject(rows[r]);
+        var existingDriveId = String(rows[r][13] || '').trim();
+        existing.itemsSummary = itemsSummary;
+        if (hasVaultNote) {
+          existing.note = String(vaultNote || '').trim().slice(0, 1500);
+        }
+        existing.status = nextStatus;
+        existing.updatedAtMs = Date.now();
+        vaultSheet.getRange(r + 2, 1, 1, VAULT_HEADERS.length).setValues([vaultObjectToRow(existing, existingDriveId)]);
+        return existing;
+      }
+    }
+  }
+
+  // Only create a new KhoAdmin row if there is no existing row and Admin added notes or has an orderCode
+  if (targetCode || shopNote || (hasVaultNote && String(vaultNote || '').trim())) {
+    var nameClean = String(customerLabel || '').replace(/\\[.*?\\]/g, '').trim();
+    var phoneMatch = nameClean.match(/\\(([^)]+)\\)/);
+    var customerContact = phoneMatch ? phoneMatch[1].trim() : '';
+    var customerName = nameClean.replace(/\\([^)]*\\)/g, '').trim() || nameClean || 'Khách hàng';
+    var newId = targetCode ? 'ord_' + targetCode.replace(/[^A-Za-z0-9_-]/g, '') : fallbackId;
+    var now = Date.now();
+    var created = {
+      itemId: newId,
+      category: 'order_bill',
+      title: ((targetCode ? targetCode + ' · ' : '') + customerName).slice(0, 140),
+      customerName: customerName.slice(0, 120),
+      customerContact: customerContact.slice(0, 120),
+      orderCode: targetCode,
+      amountVnd: Math.max(0, Math.round(activeAmount)),
+      txRef: '',
+      itemsSummary: itemsSummary,
+      note: hasVaultNote ? String(vaultNote || '').trim().slice(0, 1500) : '',
+      status: nextStatus,
+      imageUrl: '',
+      billDriveUrl: '',
+      hasServerImage: false,
+      createdAtMs: now,
+      updatedAtMs: now
+    };
+    vaultSheet.appendRow(vaultObjectToRow(created, ''));
+    return created;
+  }
+
+  return null;
+}
+
+function handleAdminOrdersAction(action, data) {
+  if (!isValidVaultKey(data.vault_key)) {
+    return jsonResponse({
+      ok: false,
+      code: 'UNAUTHORIZED_VAULT_KEY',
+      order_edit_supported: true,
+      shop_note_supported: true,
+      message: 'Khóa bảo mật Google Drive không khớp. Hãy copy lại Mã Apps Script v4 trong tab Admin và bấm Deploy phiên bản mới.'
+    });
+  }
+
+  var runningEmail = getRunningOwnerEmail();
+  if (runningEmail && !isExpectedOwnerEmail(runningEmail)) {
+    return jsonResponse({
+      ok: false,
+      code: 'OWNER_MISMATCH',
+      order_edit_supported: true,
+      shop_note_supported: true,
+      message: 'Apps Script đang chạy bằng ' + runningEmail + ', chưa phải ' + EXPECTED_OWNER_EMAIL + '.'
+    });
+  }
+
+  var ss = getTargetSpreadsheet();
+
+  if (action === 'admin_orders_list') {
+    var listed = readAdminOrdersFromSheet(ss, data.sheet_tab);
+    return jsonResponse({
+      ok: true,
+      version: SCRIPT_VERSION,
+      order_edit_supported: true,
+      shop_note_supported: true,
+      sheet_tab: listed.tabName,
+      available_tabs: listed.availableTabs,
+      orders: listed.orders
+    });
+  }
+
+  if (action === 'admin_order_update') {
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+      return jsonResponse({
+        ok: false,
+        order_edit_supported: true,
+        shop_note_supported: true,
+        message: 'Google Sheet đang bận xử lý thao tác khác. Vui lòng thử lại sau vài giây.'
+      });
+    }
+    try {
+      var tabName = String(data.sheet_tab || '').trim();
+      if (!tabName || tabName.toLowerCase() === VAULT_TAB_NAME.toLowerCase()) {
+        return jsonResponse({ ok: false, order_edit_supported: true, message: 'Tên tab không hợp lệ.' });
+      }
+      var sheet = ss.getSheetByName(tabName);
+      if (!sheet) {
+        return jsonResponse({ ok: false, order_edit_supported: true, message: 'Không tìm thấy tab "' + tabName + '" trên Google Sheet.' });
+      }
+
+      var headerRow = findOrderHeaderRow(sheet);
+      var summaryRow = findSummaryRow(sheet, headerRow);
+      var block = findTargetOrderRowBlock(
+        sheet,
+        headerRow,
+        summaryRow,
+        Math.round(Number(data.start_row) || 4),
+        data.order_code,
+        data.expected_customer_label
+      );
+      if (!block) {
+        return jsonResponse({
+          ok: false,
+          code: 'ORDER_NOT_FOUND',
+          order_edit_supported: true,
+          message: 'Không tìm thấy đúng đơn hàng trên tab "' + tabName + '" (có thể dòng đã bị sửa/xoá thủ công). Hãy bấm Tải lại danh sách rồi thử lại.'
+        });
+      }
+
+      var rawItems = Array.isArray(data.items) ? data.items.slice(0, 50) : [];
+      if (!rawItems.length) {
+        return jsonResponse({ ok: false, order_edit_supported: true, message: 'Đơn hàng cần ít nhất 1 dòng sản phẩm.' });
+      }
+      var items = rawItems.map(function (it) {
+        return {
+          productName: String(it.productName || '').trim().slice(0, 160),
+          textureNote: String(it.textureNote || '').trim().slice(0, 160),
+          qty: Math.max(1, Math.min(999, Math.round(Number(it.qty) || 1))),
+          unitPrice: toTrackerAmountGas(it.unitPrice),
+          paid: toTrackerBool(it.paid),
+          ordered: toTrackerBool(it.ordered),
+          shipped: toTrackerBool(it.shipped),
+          arrived: toTrackerBool(it.arrived),
+          cancelled: toTrackerBool(it.cancelled),
+          refunded: toTrackerBool(it.refunded),
+          shopNote: String(it.shopNote || '').replace(/\\r\\n?/g, '\\n').trim().slice(0, 400)
+        };
+      });
+
+      // Ensure col P exists without shifting cols A..O
+      ensureShopNoteHeader(sheet, headerRow);
+
+      var targetStartRow = block.startRow;
+      var oldRowCount = block.rowCount;
+      var newRowCount = items.length;
+      var delta = newRowCount - oldRowCount;
+
+      if (delta > 0) {
+        sheet.insertRowsAfter(targetStartRow + oldRowCount - 1, delta);
+        if (summaryRow !== -1) summaryRow += delta;
+      } else if (delta < 0) {
+        sheet.deleteRows(targetStartRow + newRowCount, -delta);
+        if (summaryRow !== -1) summaryRow += delta;
+      }
+
+      var activeQty = 0;
+      var activeSubtotal = 0;
+      var activeCount = 0;
+      for (var m = 0; m < items.length; m++) {
+        if (!items[m].cancelled && !items[m].refunded) {
+          activeCount++;
+          activeQty += items[m].qty;
+          activeSubtotal += items[m].unitPrice * items[m].qty;
+        }
+      }
+      var hasOverride = data.total_amount_override !== undefined && data.total_amount_override !== null && data.total_amount_override !== '';
+      var colFTotal = hasOverride ? Math.max(0, Math.round(Number(data.total_amount_override) || 0)) : activeSubtotal;
+      var colFTotalLabel = activeCount === 0 && !hasOverride ? '0' : (colFTotal > 0 ? formatVndBasic(colFTotal).replace('đ', '') : '');
+
+      var rowsAM = [];
+      var rowsP = [];
+      var mainShopNote = String(data.shop_note || '').replace(/\\r\\n?/g, '\\n').trim().slice(0, 400);
+      for (var idx = 0; idx < items.length; idx++) {
+        var rowItem = items[idx];
+        var priceLabel = rowItem.unitPrice > 0 ? formatVndBasic(rowItem.unitPrice).replace('đ', '') : '';
+        rowsAM.push([
+          idx === 0 ? block.customerLabel : '',
+          rowItem.productName,
+          rowItem.textureNote,
+          rowItem.qty,
+          priceLabel,
+          idx === 0 ? colFTotalLabel : '',
+          rowItem.paid,
+          rowItem.ordered,
+          rowItem.shipped,
+          rowItem.arrived,
+          idx === 0 ? activeQty : '',
+          rowItem.cancelled,
+          rowItem.refunded
+        ]);
+        rowsP.push([idx === 0 ? mainShopNote : rowItem.shopNote]);
+      }
+
+      // Rewrite cols A..M and col P ONLY — keep cols N (bill image) and O (bill link) untouched!
+      sheet.getRange(targetStartRow, 1, newRowCount, 13).setValues(rowsAM);
+      sheet.getRange(targetStartRow, 7, newRowCount, 4).insertCheckboxes();
+      sheet.getRange(targetStartRow, 12, newRowCount, 2).insertCheckboxes();
+      sheet.getRange(targetStartRow, 7, newRowCount, 4).setValues(
+        items.map(function (it) { return [it.paid, it.ordered, it.shipped, it.arrived]; })
+      );
+      sheet.getRange(targetStartRow, 12, newRowCount, 2).setValues(
+        items.map(function (it) { return [it.cancelled, it.refunded]; })
+      );
+      sheet.getRange(targetStartRow, 16, newRowCount, 1).setValues(rowsP);
+      styleOrderDataRows(sheet, targetStartRow, newRowCount);
+
+      if (summaryRow !== -1) {
+        styleSummaryAndRefundSection(sheet, summaryRow);
+      }
+
+      var hasVaultNote = data.vault_note !== undefined;
+      var updatedVault = syncUpdatedOrderToVault(
+        ss,
+        sheet,
+        targetStartRow,
+        block.customerLabel,
+        data.order_code,
+        items,
+        mainShopNote,
+        data.vault_note,
+        hasVaultNote
+      );
+
+      var refreshed = readAdminOrdersFromSheet(ss, tabName);
+      var updatedOrder = null;
+      for (var u = 0; u < refreshed.orders.length; u++) {
+        if (refreshed.orders[u].startRow === targetStartRow) {
+          updatedOrder = refreshed.orders[u];
+          break;
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        version: SCRIPT_VERSION,
+        order_edit_supported: true,
+        shop_note_supported: true,
+        vault_synced: Boolean(updatedVault),
+        vault_item: updatedVault,
+        order: updatedOrder,
+        sheet_tab: refreshed.tabName,
+        available_tabs: refreshed.availableTabs,
+        orders: refreshed.orders,
+        message: 'Đã cập nhật đơn hàng trên tab "' + tabName + '" (dòng ' + targetStartRow + ')' + (updatedVault ? ' và đồng bộ KhoAdmin.' : '.')
+      });
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  return jsonResponse({ ok: false, order_edit_supported: true, message: 'Hành động quản lý đơn không hợp lệ.' });
 }
 
 function readJsonPropSafe(props, key) {
@@ -2304,6 +2929,10 @@ function doPost(e) {
       return handleBrandLibraryAction(action, data);
     }
 
+    if (action === 'admin_orders_list' || action === 'admin_order_update') {
+      return handleAdminOrdersAction(action, data);
+    }
+
     // Chỉ chấp nhận đơn đã được xác thực bill chuyển khoản đủ 100%
     if (!data.daThanhToanDu || Number(data.paid_amount || 0) < Number(data.order_subtotal || 0)) {
       return jsonResponse({
@@ -2410,6 +3039,8 @@ function doPost(e) {
       version: SCRIPT_VERSION,
       vault_supported: true,
       tracker_supported: true,
+      shop_note_supported: true,
+      order_edit_supported: true,
       store_state_supported: true,
       sheet_layout: 'v2_formatted',
       order_code: data.order_code || '',
@@ -2487,6 +3118,8 @@ function doGet(e) {
     bill_image_supported: true,
     vault_supported: true,
     tracker_supported: true,
+    shop_note_supported: true,
+    order_edit_supported: true,
     store_state_supported: true,
     brand_library_supported: true,
     brand_library_drive_folder: BRAND_LIBRARY_DRIVE_FOLDER_NAME,

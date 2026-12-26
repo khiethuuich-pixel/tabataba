@@ -5,12 +5,14 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  MessageSquareText,
   Package,
   PackageCheck,
   RefreshCw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  SquarePen,
   Tag,
   Truck,
   X,
@@ -45,8 +47,10 @@ interface OrderTrackingStepProps {
   isStoreClosed: boolean;
   isAdmin: boolean;
   localOrderHistory: SubmittedOrder[];
+  refreshNonce?: number;
   onBackToOrder: () => void;
   onOpenSettings: () => void;
+  onEditOrderAsAdmin?: (order: TrackedOrderRecord) => void;
 }
 
 type FilterStage = 'all' | 'paid' | 'ordered' | 'shipped' | 'arrived' | 'cancelled';
@@ -221,8 +225,10 @@ export function OrderTrackingStep({
   isStoreClosed,
   isAdmin,
   localOrderHistory,
+  refreshNonce = 0,
   onBackToOrder,
   onOpenSettings,
+  onEditOrderAsAdmin,
 }: OrderTrackingStepProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -276,8 +282,8 @@ export function OrderTrackingStep({
   );
 
   useEffect(() => {
-    void loadTrackedOrders(false);
-  }, [loadTrackedOrders]);
+    void loadTrackedOrders(refreshNonce > 0);
+  }, [loadTrackedOrders, refreshNonce]);
 
   const isLiveFromSheet = Boolean(trackingState?.ok && trackingState.source !== 'unavailable');
 
@@ -369,8 +375,9 @@ export function OrderTrackingStep({
           order.customerName,
           order.phoneLast3,
           order.maskedCustomerLabel,
+          order.shopNote || '',
           ...orderBrands,
-          ...order.items.map((it) => `${it.productName} ${it.textureNote}`),
+          ...order.items.map((it) => `${it.productName} ${it.textureNote} ${it.shopNote || ''}`),
         ].join(' ')
       );
 
@@ -678,7 +685,9 @@ export function OrderTrackingStep({
           {filteredOrders.map((order) => {
             const stageMeta = getStageDisplay(order.stage);
             const StageIcon = stageMeta.Icon;
-            const isTerminated = order.cancelled || order.refunded;
+            const isTerminated = order.cancelled || order.refunded || (order.totalQty === 0 && (order.excludedQty || 0) > 0);
+            const excludedQty = order.excludedQty || 0;
+            const hasExcluded = excludedQty > 0;
             const paidTotalVnd = resolveTrackedOrderTotalAmount(order, products, brandLibrary);
             const orderBrands = orderBrandsMap.get(order.id) || [];
 
@@ -711,8 +720,16 @@ export function OrderTrackingStep({
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#7A554A] tabular-nums">
                       <p>
-                        Tổng <strong className="text-[#3B2118]">{order.totalQty}</strong> sản phẩm · Tab{' '}
-                        <strong className="text-[#3B2118]">{order.sheetTab}</strong>
+                        Tổng <strong className="text-[#3B2118]">{order.totalQty}</strong> sản phẩm
+                        {hasExcluded ? (
+                          <span
+                            data-testid="tracked-order-excluded-qty"
+                            className="ml-1.5 font-semibold text-[#B91C1C]"
+                          >
+                            (đã trừ {excludedQty} món huỷ/hoàn)
+                          </span>
+                        ) : null}{' '}
+                        · Tab <strong className="text-[#3B2118]">{order.sheetTab}</strong>
                       </p>
                       {orderBrands.map((brand) => {
                         const isHighlighted = brandFilter === brand;
@@ -734,13 +751,46 @@ export function OrderTrackingStep({
                     </div>
                   </div>
 
-                  <div
-                    className={`self-start sm:self-center inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold border rounded-xl shrink-0 ${stageMeta.badgeClass}`}
-                  >
-                    <StageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{stageMeta.label}</span>
+                  <div className="self-start sm:self-center flex flex-wrap items-center gap-2 shrink-0">
+                    {isAdmin && isLiveFromSheet && onEditOrderAsAdmin && (
+                      <button
+                        type="button"
+                        data-testid="tracker-admin-edit-btn"
+                        onClick={() => onEditOrderAsAdmin(order)}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#3B2118] bg-white hover:bg-[#FFEFF4] border border-[#F5C5D4] rounded-xl transition-colors cursor-pointer"
+                      >
+                        <SquarePen className="w-3.5 h-3.5 text-[#D43F6B]" aria-hidden="true" />
+                        <span>Sửa / Note đơn</span>
+                      </button>
+                    )}
+                    <div
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-bold border rounded-xl shrink-0 ${stageMeta.badgeClass}`}
+                    >
+                      <StageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{stageMeta.label}</span>
+                    </div>
                   </div>
                 </div>
+
+                {/* Prominent Shop Note Callout (Col P "Ghi chú shop") */}
+                {order.shopNote && (
+                  <div
+                    data-testid="tracked-order-shop-note"
+                    className="px-4 sm:px-6 py-3 bg-[#FFF9E8] border-b border-[#F2DC9B] flex items-start gap-2.5"
+                  >
+                    <div className="w-7 h-7 rounded-xl bg-[#FDE8B1] text-[#8A5A12] inline-flex items-center justify-center shrink-0 mt-0.5">
+                      <MessageSquareText className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#8A5A12]">
+                        Ghi chú từ shop
+                      </p>
+                      <p className="text-xs sm:text-sm font-semibold text-[#4A2E14] whitespace-pre-line break-words leading-relaxed">
+                        {order.shopNote}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Progress Milestones (for active non-cancelled orders) */}
                 {!isTerminated && (
@@ -784,7 +834,8 @@ export function OrderTrackingStep({
                   <ul className="divide-y divide-[#FCE8EF]">
                     {order.items.map((item, idx) => {
                       const itemKey = `${order.id}_${idx}`;
-                      const itemDifferentStage = item.stage !== order.stage;
+                      const isItemExcluded = Boolean(item.cancelled || item.refunded);
+                      const itemDifferentStage = isItemExcluded || item.stage !== order.stage;
                       const itemStageMeta = itemDifferentStage ? getStageDisplay(item.stage) : null;
                       const resolvedImage = resolveTrackedProductImage(
                         item.productName,
@@ -801,7 +852,10 @@ export function OrderTrackingStep({
                       return (
                         <li
                           key={itemKey}
-                          className="py-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-start sm:items-center"
+                          data-testid={isItemExcluded ? 'tracked-item-excluded' : 'tracked-item-active'}
+                          className={`py-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-start sm:items-center ${
+                            isItemExcluded ? 'opacity-65' : ''
+                          }`}
                         >
                           <div className="sm:col-span-6 flex items-center gap-3 min-w-0">
                             {hasValidImage ? (
@@ -841,7 +895,11 @@ export function OrderTrackingStep({
 
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="text-sm font-bold text-[#3B2118] break-words leading-snug">
+                                <p
+                                  className={`text-sm font-bold text-[#3B2118] break-words leading-snug ${
+                                    isItemExcluded ? 'line-through decoration-[#B91C1C]/70' : ''
+                                  }`}
+                                >
                                   {item.productName}
                                 </p>
                                 {itemBrand && (
@@ -861,7 +919,11 @@ export function OrderTrackingStep({
                                   {item.textureNote || 'Theo mẫu gốc'}
                                 </span>
                                 <span aria-hidden="true" className="text-[#E2B5C3]">·</span>
-                                <span className="font-mono tabular-nums font-bold text-[#D43F6B]">
+                                <span
+                                  className={`font-mono tabular-nums font-bold ${
+                                    isItemExcluded ? 'text-[#8A635A] line-through' : 'text-[#D43F6B]'
+                                  }`}
+                                >
                                   SL: ×{item.qty}
                                 </span>
                               </div>
@@ -870,7 +932,17 @@ export function OrderTrackingStep({
                                   className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold border rounded-lg ${itemStageMeta.badgeClass}`}
                                 >
                                   {itemStageMeta.label}
+                                  {isItemExcluded ? ' (không cộng tổng)' : ''}
                                 </span>
+                              )}
+                              {item.shopNote && (
+                                <p
+                                  data-testid="tracked-item-shop-note"
+                                  className="mt-1.5 inline-flex items-start gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-[#6B4A1E] bg-[#FFF9E8] border border-[#F2DC9B] rounded-lg whitespace-pre-line break-words"
+                                >
+                                  <MessageSquareText className="w-3.5 h-3.5 text-[#B57B22] shrink-0 mt-0.5" aria-hidden="true" />
+                                  <span>{item.shopNote}</span>
+                                </p>
                               )}
                             </div>
                           </div>
@@ -882,7 +954,11 @@ export function OrderTrackingStep({
                           </div>
 
                           <div className="hidden sm:flex sm:col-span-2 sm:justify-end">
-                            <span className="font-mono tabular-nums text-sm font-bold text-[#D43F6B]">
+                            <span
+                              className={`font-mono tabular-nums text-sm font-bold ${
+                                isItemExcluded ? 'text-[#8A635A] line-through' : 'text-[#D43F6B]'
+                              }`}
+                            >
                               × {item.qty}
                             </span>
                           </div>
@@ -892,18 +968,33 @@ export function OrderTrackingStep({
                   </ul>
                 </div>
 
-                {/* Total Transferred Amount Row */}
-                {paidTotalVnd > 0 && (
+                {/* Total Amount Row (active items only) */}
+                {(paidTotalVnd > 0 || (hasExcluded && order.totalQty === 0)) && (
                   <div
                     data-testid="tracked-order-paid-total"
-                    className="px-4 sm:px-6 py-3 bg-[#FFF8FA] border-t border-dashed border-[#F5CBD8] flex items-center justify-between gap-3"
+                    className="px-4 sm:px-6 py-3 bg-[#FFF8FA] border-t border-dashed border-[#F5CBD8] flex flex-wrap items-center justify-between gap-3"
                   >
-                    <span className="text-xs sm:text-sm font-bold text-[#6A483E]">
-                      Tổng tiền đã chuyển
-                    </span>
+                    <div className="space-y-0.5">
+                      <span className="text-xs sm:text-sm font-bold text-[#6A483E]">
+                        {hasExcluded && order.totalQty === 0
+                          ? 'Tổng tiền hiệu lực (đã huỷ / hoàn toàn bộ)'
+                          : hasExcluded
+                            ? 'Tổng tiền hiệu lực'
+                            : 'Tổng tiền đã chuyển'}
+                      </span>
+                      {hasExcluded && order.originalTotalAmount && order.originalTotalAmount !== paidTotalVnd ? (
+                        <p className="text-[11px] text-[#8A635A] font-mono tabular-nums">
+                          Ban đầu: {formatVnd(order.originalTotalAmount)}
+                        </p>
+                      ) : null}
+                    </div>
                     <span
                       className={`font-mono tabular-nums text-sm sm:text-base font-bold ${
-                        order.paid ? 'text-[#18804E]' : 'text-[#D43F6B]'
+                        hasExcluded && order.totalQty === 0
+                          ? 'text-[#6B7280]'
+                          : order.paid
+                            ? 'text-[#18804E]'
+                            : 'text-[#D43F6B]'
                       }`}
                     >
                       {formatVnd(paidTotalVnd)}

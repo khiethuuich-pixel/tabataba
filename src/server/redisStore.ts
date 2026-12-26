@@ -217,3 +217,51 @@ export async function saveStoreStateToRedis(
     };
   }
 }
+
+export const ORDER_OVERRIDES_REDIS_KEY = 'buri:admin:orderOverrides';
+
+export async function readOrderOverridesFromRedis(
+  config: RedisRestConfig,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: boolean; overrides: unknown[] }> {
+  try {
+    const res = await execRedisCommand(config, ['GET', ORDER_OVERRIDES_REDIS_KEY], fetchImpl);
+    if (!res.ok) return { ok: false, overrides: [] };
+    if (typeof res.result !== 'string' || !res.result.trim()) {
+      return { ok: true, overrides: [] };
+    }
+    const parsed = JSON.parse(res.result);
+    return { ok: true, overrides: Array.isArray(parsed) ? parsed : [] };
+  } catch {
+    return { ok: false, overrides: [] };
+  }
+}
+
+export async function saveOrderOverridesToRedis(
+  config: RedisRestConfig,
+  overrides: unknown[],
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await execRedisCommand(
+      config,
+      ['SET', ORDER_OVERRIDES_REDIS_KEY, JSON.stringify(overrides.slice(0, 500))],
+      fetchImpl
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: 'Không thể lưu thay đổi đơn hàng lên Vercel Redis lúc này.',
+      };
+    }
+    return {
+      ok: true,
+      message: 'Đã lưu vĩnh viễn trên web (Vercel Redis) mà không cần deploy lại Apps Script!',
+    };
+  } catch {
+    return {
+      ok: false,
+      message: 'Kết nối Vercel Redis bị gián đoạn khi lưu thay đổi đơn hàng.',
+    };
+  }
+}

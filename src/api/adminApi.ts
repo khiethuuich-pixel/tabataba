@@ -620,3 +620,99 @@ export async function fetchAdminVaultImageBlobUrl(
   }
 }
 
+export async function fetchAdminOrdersViaApi(
+  token: string,
+  sheetTab: string,
+  gasUrl?: string
+): Promise<import('../types/order').AdminOrdersListResponse> {
+  const params = new URLSearchParams();
+  if (sheetTab.trim()) params.set('sheetTab', sheetTab.trim());
+  if (gasUrl?.trim()) params.set('gasUrl', gasUrl.trim());
+  const res = await fetch(`/api/admin/orders?${params.toString()}`, {
+    cache: 'no-store',
+    headers: authHeaders(token),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok) {
+    throw new AdminApiError(
+      String(data.error || data.message || 'Không thể tải danh sách đơn hàng từ Google Sheet.'),
+      res.status
+    );
+  }
+  const parseOrderStorageMode = (
+    raw: unknown
+  ): 'apps_script' | 'redis_overlay' | 'local_overlay' | 'unavailable' | undefined => {
+    if (
+      raw === 'apps_script' ||
+      raw === 'redis_overlay' ||
+      raw === 'local_overlay' ||
+      raw === 'unavailable'
+    ) {
+      return raw;
+    }
+    return undefined;
+  };
+  const storageMode = parseOrderStorageMode(data.storageMode);
+  return {
+    ok: Boolean(data.ok),
+    editSupported: Boolean(data.editSupported),
+    ...(storageMode ? { storageMode } : {}),
+    source:
+      data.source === 'apps_script' || data.source === 'public_tracker' ? data.source : 'unavailable',
+    sheetTab: typeof data.sheetTab === 'string' ? data.sheetTab : sheetTab,
+    availableTabs: Array.isArray(data.availableTabs)
+      ? data.availableTabs.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : [],
+    orders: Array.isArray(data.orders)
+      ? (data.orders as import('../types/order').AdminEditableOrderRecord[])
+      : [],
+    ...(typeof data.message === 'string' && data.message.trim() ? { message: data.message } : {}),
+  };
+}
+
+export async function updateAdminOrderViaApi(
+  token: string,
+  payload: import('../types/order').AdminOrderUpdatePayload
+): Promise<{
+  ok: boolean;
+  storageMode?: 'apps_script' | 'redis_overlay' | 'local_overlay';
+  order: import('../types/order').AdminEditableOrderRecord | null;
+  orders: import('../types/order').AdminEditableOrderRecord[];
+  availableTabs: string[];
+  sheetTab: string;
+  vaultSynced: boolean;
+  message: string;
+}> {
+  const res = await fetch('/api/admin/orders', {
+    method: 'PUT',
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe(res);
+  if (!res.ok || data.ok === false) {
+    throw new AdminApiError(
+      String(data.error || data.message || 'Không thể lưu chỉnh sửa đơn hàng lên Google Sheet.'),
+      res.status
+    );
+  }
+  const storageMode =
+    data.storageMode === 'apps_script' ||
+    data.storageMode === 'redis_overlay' ||
+    data.storageMode === 'local_overlay'
+      ? data.storageMode
+      : undefined;
+  return {
+    ok: true,
+    ...(storageMode ? { storageMode } : {}),
+    order: (data.order as import('../types/order').AdminEditableOrderRecord | null) || null,
+    orders: Array.isArray(data.orders)
+      ? (data.orders as import('../types/order').AdminEditableOrderRecord[])
+      : [],
+    availableTabs: Array.isArray(data.availableTabs)
+      ? data.availableTabs.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+      : [],
+    sheetTab: typeof data.sheetTab === 'string' ? data.sheetTab : payload.sheetTab,
+    vaultSynced: Boolean(data.vaultSynced),
+    message: typeof data.message === 'string' ? data.message : 'Đã cập nhật đơn hàng thành công.',
+  };
+}

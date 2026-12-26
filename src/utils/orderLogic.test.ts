@@ -1177,6 +1177,38 @@ test('buildTrackedOrderBrandFilterOptions keeps stable pills, counts multi-brand
   assert.equal(noUnknown.some((o) => o.key === UNASSIGNED_BRAND_FILTER), false);
 });
 
+test('resolveTrackedOrderTotalAmount excludes cancelled and refunded items even when totalAmount is stale', () => {
+  const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
+
+  // Partial cancellation ignores stale totalAmount=258000 and sums only active rows
+  const partialTotal = resolveTrackedOrderTotalAmount(
+    {
+      totalAmount: 258000,
+      items: [
+        { productName: 'D13 - Tiramisu nguyên bản mini', textureNote: 'DODO', qty: 1, unitPrice: 111000, cancelled: true },
+        { productName: 'T02 - Thỏ siêu mini', textureNote: '0707TOYCLUB', qty: 1, unitPrice: 36000 },
+        { productName: 'D49 - Tiramisu dâu mini', textureNote: 'DODO', qty: 1, unitPrice: 111000, refunded: true },
+      ],
+    },
+    allProducts,
+    BUILT_IN_BRAND_LIBRARY
+  );
+  assert.equal(partialTotal, 36000);
+
+  // Full cancellation/refund returns 0
+  const allExcluded = resolveTrackedOrderTotalAmount(
+    {
+      totalAmount: 142000,
+      items: [
+        { productName: 'D16 - Daifuku chuột', textureNote: 'DODO', qty: 1, unitPrice: 142000, cancelled: true },
+      ],
+    },
+    allProducts,
+    BUILT_IN_BRAND_LIBRARY
+  );
+  assert.equal(allExcluded, 0);
+});
+
 
 
 
