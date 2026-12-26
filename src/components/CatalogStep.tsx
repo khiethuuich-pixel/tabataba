@@ -1027,7 +1027,19 @@ export function CatalogStep({
                   </div>
                 ) : (
                   <p className="text-xs sm:text-sm text-[#5C3B31] leading-relaxed">
-                    <strong>Mô tả / Chất:</strong> {getProductTexture(previewProduct)}
+                    <strong>Mô tả / Chất:</strong>{' '}
+                    {(() => {
+                      const texture = getProductTexture(previewProduct);
+                      if (
+                        previewProduct.brandName &&
+                        previewProduct.group &&
+                        previewProduct.group !== previewProduct.brandName &&
+                        !texture.toLowerCase().includes(previewProduct.group.toLowerCase())
+                      ) {
+                        return `${previewProduct.group} · ${texture}`;
+                      }
+                      return texture;
+                    })()}
                   </p>
                 )}
 

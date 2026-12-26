@@ -423,24 +423,40 @@ test('new brand catalogs (Lộ Lạc Lạc, 0707TOYCLUB, Do bop cua ban Q, DODO)
   const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
   assert.equal(allProducts.length, 21 + 6 + 14 + 91 + 58);
 
-  // Spot-check verbatim PDF prices, weights, and variant labels
+  // Spot-check verbatim PDF prices, weights, textures, and variant labels
   const l01 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L01');
+  const l05 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L05');
   const l06 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L06');
   const l16 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L16');
   const l21 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L21');
   assert.equal(l01?.name, 'Mèo bưởi hồng');
   assert.equal(l01?.price, 177000);
+  assert.equal(l01?.group, 'Bùn kem sữa');
+  assert.equal(l01?.textureNote, 'Bản nướng · Không lực cản · Hợp tay yếu');
   assert.equal(formatProductWeightLabel(l01!), '210g ±10g');
+  assert.equal(l05?.name, 'Thanh mèo chanh phủ đường');
+  assert.equal(l05?.group, 'Bùn kẹo sữa');
+  assert.equal(l05?.textureNote, 'Bản nướng · Lực cản vừa · Tay trung bình');
   assert.equal(l06?.name, 'Daifuku chanh vàng phủ đường');
   assert.equal(l06?.price, 194000);
+  assert.equal(l06?.group, 'Bùn kẹo sữa');
   assert.equal(l16?.name, 'Toast nĩa chocolate dâu');
   assert.equal(l16?.price, 198000);
+  assert.equal(l16?.group, 'Bùn kem sữa');
   assert.equal(l21?.name, 'Kẹo sữa nho thỏ phủ đường');
   assert.equal(l21?.price, 155000);
+  assert.equal(l21?.group, 'Bùn kem sữa');
   assert.equal(formatProductWeightLabel(l21!), '170g ±10g');
 
-  // Lộ Lạc Lạc has a single texture group so its filter bar stays hidden
-  assert.equal(getBrandTextureFilters(LO_LAC_LAC_CATALOG).length, 1);
+  // Lộ Lạc Lạc now has 2 texture groups (14 Bùn kem sữa, 7 Bùn kẹo sữa)
+  assert.deepEqual(getBrandTextureFilters(LO_LAC_LAC_CATALOG), [
+    { label: 'Bùn kem sữa', count: 14, kind: 'group' },
+    { label: 'Bùn kẹo sữa', count: 7, kind: 'group' },
+  ]);
+  assert.deepEqual(
+    LO_LAC_LAC_CATALOG.filter((p) => p.group === 'Bùn kẹo sữa').map((p) => p.id),
+    ['L05', 'L06', 'L08', 'L12', 'L13', 'L14', 'L17']
+  );
 
   const t02 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T02');
   assert.equal(t02?.name, 'Thỏ siêu mini');
@@ -499,13 +515,18 @@ test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly acr
   });
   assert.equal(rows.length, 4);
   assert.equal(rows[0][1], 'L01 - Mèo bưởi hồng');
-  assert.equal(rows[0][2], 'Lộ Lạc Lạc · Bùn kem sữa');
+  assert.equal(rows[0][2], 'Lộ Lạc Lạc · Bùn kem sữa · Bản nướng · Không lực cản · Hợp tay yếu');
   assert.equal(rows[2][1], 'Q05 - Soda dâu (Bản phủ trong)');
   assert.ok(String(rows[3][2]).includes('DODO'));
 
   // Tracked image lookup resolves L/T/Q/D codes directly
   assert.equal(
-    resolveTrackedProductImage('L01 - Mèo bưởi hồng', 'Lộ Lạc Lạc · Bùn kem sữa', allProducts, BUILT_IN_BRAND_LIBRARY),
+    resolveTrackedProductImage(
+      'L01 - Mèo bưởi hồng',
+      'Lộ Lạc Lạc · Bùn kem sữa · Bản nướng · Không lực cản · Hợp tay yếu',
+      allProducts,
+      BUILT_IN_BRAND_LIBRARY
+    ),
     './assets/products/l01.jpg'
   );
   assert.equal(

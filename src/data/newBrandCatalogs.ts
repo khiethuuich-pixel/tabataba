@@ -420,43 +420,56 @@ export const DODO_CATALOG: ProductItem[] = DODO_RAW.map(
   }
 );
 
-type LoLacLacRawTuple = [code: string, name: string, weight: number, price: number];
+type LoLacLacTextureGroup = 'Bùn kem sữa' | 'Bùn kẹo sữa';
+
+type LoLacLacRawTuple = [
+  code: string,
+  name: string,
+  weight: number,
+  price: number,
+  group: LoLacLacTextureGroup,
+];
+
+const LO_LAC_LAC_TEXTURE_NOTES: Record<LoLacLacTextureGroup, string> = {
+  'Bùn kem sữa': 'Bản nướng · Không lực cản · Hợp tay yếu',
+  'Bùn kẹo sữa': 'Bản nướng · Lực cản vừa · Tay trung bình',
+};
 
 const LO_LAC_LAC_RAW: LoLacLacRawTuple[] = [
-  ['L01', 'Mèo bưởi hồng', 210, 177000],
-  ['L02', 'Mèo chanh vàng', 210, 177000],
-  ['L03', 'Mèo chanh xanh', 210, 177000],
-  ['L04', 'Mèo muối biển', 210, 177000],
-  ['L05', 'Thanh mèo chanh phủ đường', 183, 166000],
-  ['L06', 'Daifuku chanh vàng phủ đường', 215, 194000],
-  ['L07', 'Bánh sữa chanh phủ đường', 208, 188000],
-  ['L08', 'Daifuku chanh xanh phủ đường', 215, 194000],
-  ['L09', 'Mochi bạc hà', 180, 162000],
-  ['L10', 'Bánh sữa vuông chân mèo bạc hà', 218, 193000],
-  ['L11', 'Pudding thạch bạc hà', 180, 162000],
-  ['L12', 'Toast muỗng dâu', 207, 188000],
-  ['L13', 'Toast mèo kim cương', 177, 162000],
-  ['L14', 'Bánh kem tim dâu', 180, 163000],
-  ['L15', 'Đĩa mèo', 175, 160000],
-  ['L16', 'Toast nĩa chocolate dâu', 220, 198000],
-  ['L17', 'Hộp kính dango', 210, 189000],
-  ['L18', 'Kem tay mèo - màu be', 180, 164000],
-  ['L19', 'Kem tay mèo - màu hồng', 180, 164000],
-  ['L20', 'Kẹo sữa nho thỏ', 170, 155000],
-  ['L21', 'Kẹo sữa nho thỏ phủ đường', 170, 155000],
+  ['L01', 'Mèo bưởi hồng', 210, 177000, 'Bùn kem sữa'],
+  ['L02', 'Mèo chanh vàng', 210, 177000, 'Bùn kem sữa'],
+  ['L03', 'Mèo chanh xanh', 210, 177000, 'Bùn kem sữa'],
+  ['L04', 'Mèo muối biển', 210, 177000, 'Bùn kem sữa'],
+  ['L05', 'Thanh mèo chanh phủ đường', 183, 166000, 'Bùn kẹo sữa'],
+  ['L06', 'Daifuku chanh vàng phủ đường', 215, 194000, 'Bùn kẹo sữa'],
+  ['L07', 'Bánh sữa chanh phủ đường', 208, 188000, 'Bùn kem sữa'],
+  ['L08', 'Daifuku chanh xanh phủ đường', 215, 194000, 'Bùn kẹo sữa'],
+  ['L09', 'Mochi bạc hà', 180, 162000, 'Bùn kem sữa'],
+  ['L10', 'Bánh sữa vuông chân mèo bạc hà', 218, 193000, 'Bùn kem sữa'],
+  ['L11', 'Pudding thạch bạc hà', 180, 162000, 'Bùn kem sữa'],
+  ['L12', 'Toast muỗng dâu', 207, 188000, 'Bùn kẹo sữa'],
+  ['L13', 'Toast mèo kim cương', 177, 162000, 'Bùn kẹo sữa'],
+  ['L14', 'Bánh kem tim dâu', 180, 163000, 'Bùn kẹo sữa'],
+  ['L15', 'Đĩa mèo', 175, 160000, 'Bùn kem sữa'],
+  ['L16', 'Toast nĩa chocolate dâu', 220, 198000, 'Bùn kem sữa'],
+  ['L17', 'Hộp kính dango', 210, 189000, 'Bùn kẹo sữa'],
+  ['L18', 'Kem tay mèo - màu be', 180, 164000, 'Bùn kem sữa'],
+  ['L19', 'Kem tay mèo - màu hồng', 180, 164000, 'Bùn kem sữa'],
+  ['L20', 'Kẹo sữa nho thỏ', 170, 155000, 'Bùn kem sữa'],
+  ['L21', 'Kẹo sữa nho thỏ phủ đường', 170, 155000, 'Bùn kem sữa'],
 ];
 
 export const LO_LAC_LAC_CATALOG: ProductItem[] = LO_LAC_LAC_RAW.map(
-  ([code, name, weight, price]) => ({
+  ([code, name, weight, price, group]) => ({
     id: code,
     code,
     name,
     brandName: 'Lộ Lạc Lạc',
-    group: 'Bùn kem sữa',
+    group,
     weight,
     weightLabel: `${weight}g ±10g`,
     price,
-    textureNote: 'Bùn kem sữa',
+    textureNote: LO_LAC_LAC_TEXTURE_NOTES[group],
     imageUrl: `./assets/products/${code.toLowerCase()}.jpg`,
     inStock: true,
   })
@@ -468,7 +481,7 @@ export const NEW_BRAND_STOREFRONT_PAGES: StorefrontBrandPage[] = [
     brandName: 'Lộ Lạc Lạc',
     sheetTab: 'Lộ Lạc Lạc',
     catalogDate: '26.12.2026',
-    subtitle: 'Chất bùn kem sữa · Khối lượng theo hãng.',
+    subtitle: 'Bùn kẹo sữa: lực tay trung bình · Bùn kem sữa: hợp mọi lực tay.',
     products: LO_LAC_LAC_CATALOG,
   },
   {

@@ -149,9 +149,16 @@ export const GROUP_META_MAP: Record<string, GroupMeta> = {
   'Bùn kem sữa': {
     name: 'Bùn kem sữa',
     order: 20,
-    textureDescription: 'Bùn kem sữa',
+    textureDescription: 'Bản nướng · Không lực cản · Hợp tay yếu',
     imageSrc: './assets/products/l01.jpg',
     surfaceTint: '#FFF4F7',
+  },
+  'Bùn kẹo sữa': {
+    name: 'Bùn kẹo sữa',
+    order: 21,
+    textureDescription: 'Bản nướng · Lực cản vừa · Tay trung bình',
+    imageSrc: './assets/products/l05.jpg',
+    surfaceTint: '#FFF8EE',
   },
 };
 
