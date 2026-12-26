@@ -14,6 +14,7 @@ import {
 } from '../data/catalog';
 import {
   buildStorefrontBrandPages,
+  buildTrackedOrderBrandFilterOptions,
   buildVietQrEmvPayload,
   buildVietQrUrl,
   calculateCartSummary,
@@ -21,6 +22,7 @@ import {
   canNavigateToRulePage,
   canUnlockAgreement,
   collectAllStorefrontProducts,
+  collectBrandFilterNames,
   countCoreRulesRead,
   createOrderCode,
   evaluateBrandAvailability,
@@ -49,10 +51,13 @@ import {
   pruneHiddenBrandItemsFromCart,
   resolveEffectiveSheetTab,
   resolveStepAccess,
+  resolveTrackedItemBrand,
+  resolveTrackedOrderBrands,
   resolveTrackedOrderTotalAmount,
   resolveTrackedProductImage,
   resolveVisibleBatchLabel,
   slugifyBrandId,
+  UNASSIGNED_BRAND_FILTER,
   validateCustomerInfo,
 } from './orderLogic';
 
@@ -926,6 +931,132 @@ test('pruneHiddenBrandItemsFromCart and findUnavailableCartItems block hidden, u
   assert.equal(unavailable.find((u) => u.productId === 'T01')?.reason, 'scheduled_upcoming');
   assert.equal(unavailable.find((u) => u.productId === 'M04')?.reason, 'expired');
 });
+
+test('resolveTrackedItemBrand and resolveTrackedOrderBrands identify all built-in, custom, and multi-brand rows accurately', () => {
+  const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
+  const customBrandLibrary = [
+    ...BUILT_IN_BRAND_LIBRARY,
+    {
+      brandId: 'brand_pangyaya_2',
+      brandName: 'Pangyaya đợt 2',
+      sheetTab: 'Pangyaya',
+      itemCount: 1,
+      products: [
+        {
+          id: 'P01',
+          code: 'P01',
+          name: 'Mochi đào',
+          group: 'Kem mềm',
+          weight: 100,
+          price: 99000,
+          inStock: true,
+        },
+      ],
+    },
+  ];
+
+  // Built-in brands collected cleanly in stable order
+  const names = collectBrandFilterNames(allProducts, customBrandLibrary);
+  assert.deepEqual(names, [
+    '0707TOYCLUB',
+    'Đồ bóp của bạn Q',
+    'DODO',
+    'Ăn Khoai Môn',
+    'Pangyaya đợt 2',
+  ]);
+
+  // Explicit brand segment in textureNote (formatOrderRowsForSheet format)
+  assert.equal(
+    resolveTrackedItemBrand('D13 - Tiramisu nguyên bản mini', 'DODO · Chọn chất: Kem mềm', allProducts, customBrandLibrary),
+    'DODO'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('Q03 - Hoa mộc tháng 10', 'Đồ bóp của bạn Q · Vỏ giòn', allProducts, customBrandLibrary),
+    'Đồ bóp của bạn Q'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('T02 - Thỏ siêu mini', '0707TOYCLUB', allProducts, customBrandLibrary),
+    '0707TOYCLUB'
+  );
+
+  // Missing brand name in textureNote falls back to exact catalog lookup (including Ăn Khoai Môn without product.brandName)
+  assert.equal(
+    resolveTrackedItemBrand('D13 - Tiramisu nguyên bản mini', 'Chọn chất: Kem mềm', allProducts, customBrandLibrary),
+    'DODO'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('T02 - Thỏ siêu mini', '', allProducts, customBrandLibrary),
+    '0707TOYCLUB'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('MẪU 04 - Bánh gạo nhỏ', 'Phô mai sữa dừa', allProducts, customBrandLibrary),
+    'Ăn Khoai Môn'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('MẪU 16 - Hộp sữa', '', allProducts, customBrandLibrary),
+    'Ăn Khoai Môn'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('P01 - Mochi đào', '', allProducts, customBrandLibrary),
+    'Pangyaya đợt 2'
+  );
+
+  // Accent-insensitive brand segment and legacy Ăn Khoai Môn group fallback
+  assert.equal(
+    resolveTrackedItemBrand('Mẫu cũ', 'do bop cua ban q · Vỏ sáp', allProducts, customBrandLibrary),
+    'Đồ bóp của bạn Q'
+  );
+  assert.equal(
+    resolveTrackedItemBrand('Mẫu cũ không còn trong menu', 'Sữa Hokkaido', allProducts, customBrandLibrary),
+    'Ăn Khoai Môn'
+  );
+
+  // Generic texture notes must NOT misattribute unknown items to DODO
+  assert.equal(
+    resolveTrackedItemBrand('Món lạ không tồn tại XYZ', 'Kem mềm', allProducts, customBrandLibrary),
+    ''
+  );
+
+  // Multi-brand order deduplicates brands while preserving order
+  assert.deepEqual(
+    resolveTrackedOrderBrands(
+      {
+        items: [
+          { productName: 'D13 - Tiramisu nguyên bản mini', textureNote: 'DODO · Chọn chất: Kem mềm' },
+          { productName: 'T02 - Thỏ siêu mini', textureNote: '0707TOYCLUB' },
+          { productName: 'D49 - Tiramisu dâu mini', textureNote: 'DODO · Chọn chất: Nougat' },
+        ],
+      },
+      allProducts,
+      customBrandLibrary
+    ),
+    ['DODO', '0707TOYCLUB']
+  );
+});
+
+test('buildTrackedOrderBrandFilterOptions keeps stable pills, counts multi-brand orders per brand, and shows Khác only when needed', () => {
+  const known = ['0707TOYCLUB', 'Đồ bóp của bạn Q', 'DODO', 'Ăn Khoai Môn'];
+  const allOrders = [{ id: 'o1' }, { id: 'o2' }, { id: 'o3' }];
+  const orderBrandsMap = new Map<string, string[]>([
+    ['o1', ['DODO', '0707TOYCLUB']],
+    ['o2', ['Ăn Khoai Môn']],
+    ['o3', []],
+  ]);
+
+  const options = buildTrackedOrderBrandFilterOptions(allOrders, [{ id: 'o1' }, { id: 'o3' }], orderBrandsMap, known);
+  assert.deepEqual(options, [
+    { key: '0707TOYCLUB', label: '0707TOYCLUB', count: 1 },
+    { key: 'Đồ bóp của bạn Q', label: 'Đồ bóp của bạn Q', count: 0 },
+    { key: 'DODO', label: 'DODO', count: 1 },
+    { key: 'Ăn Khoai Môn', label: 'Ăn Khoai Môn', count: 0 },
+    { key: UNASSIGNED_BRAND_FILTER, label: 'Khác', count: 1 },
+  ]);
+
+  // When every order matches a known brand, "Khác" is omitted
+  const noUnknown = buildTrackedOrderBrandFilterOptions([{ id: 'o1' }, { id: 'o2' }], [{ id: 'o1' }], orderBrandsMap, known);
+  assert.equal(noUnknown.some((o) => o.key === UNASSIGNED_BRAND_FILTER), false);
+});
+
 
 
 

@@ -1377,6 +1377,229 @@ export function resolveTrackedOrderTotalAmount(
   return total;
 }
 
+export const UNASSIGNED_BRAND_FILTER = '__other__';
+
+export interface TrackedOrderBrandFilterOption {
+  key: string;
+  label: string;
+  count: number;
+}
+
+const AN_KHOAI_MON_CANONICAL_GROUPS = new Set([
+  'pho mai sua dua',
+  'sua hokkaido',
+  'sua lanh ruou gao',
+  'sua bo',
+  'sua dam',
+]);
+
+function buildBrandLookup(activeProducts: ProductItem[], brandLibrary: SavedBrandCatalog[] = []) {
+  const knownBrands: Array<{ canonical: string; norm: string }> = [];
+  const seenNorms = new Set<string>();
+  const productBrandByKey = new Map<string, string>();
+  const productBrandById = new Map<string, string>();
+
+  const registerBrandName = (raw?: string) => {
+    const canonical = String(raw || '').trim();
+    if (!canonical) return;
+    const norm = normalizeMatchKey(canonical);
+    if (!norm || seenNorms.has(norm)) return;
+    seenNorms.add(norm);
+    knownBrands.push({ canonical, norm });
+  };
+
+  for (const brand of brandLibrary) {
+    const brandName = String(brand.brandName || '').trim();
+    registerBrandName(brandName);
+    if (!brandName) continue;
+    for (const p of brand.products || []) {
+      productBrandByKey.set(`${p.id}|${p.code}|${p.name}`, brandName);
+      if (p.id && !productBrandById.has(p.id)) {
+        productBrandById.set(p.id, brandName);
+      }
+    }
+  }
+
+  for (const p of activeProducts) {
+    registerBrandName(p.brandName);
+  }
+
+  const knownBrandsByLength = [...knownBrands].sort((a, b) => b.norm.length - a.norm.length);
+  const normToCanonical = new Map(knownBrands.map((b) => [b.norm, b.canonical]));
+
+  return {
+    knownBrands,
+    knownBrandsByLength,
+    normToCanonical,
+    productBrandByKey,
+    productBrandById,
+  };
+}
+
+/**
+ * Collects unique display brand names from the brand library and active products, preserving order.
+ */
+export function collectBrandFilterNames(
+  activeProducts: ProductItem[],
+  brandLibrary: SavedBrandCatalog[] = []
+): string[] {
+  return buildBrandLookup(activeProducts, brandLibrary).knownBrands.map((b) => b.canonical);
+}
+
+/**
+ * Resolves the canonical brand name of a single tracked Sheet row using:
+ * 1. Explicit brand segment inside textureNote (separated by "·", "|", or "/")
+ * 2. Exact catalog product match via resolveTrackedProduct (code / name / texture group)
+ * 3. Token-bounded brand name match inside textureNote or productName
+ * 4. Distinctive Ăn Khoai Môn milk/coconut group labels inside textureNote
+ */
+export function resolveTrackedItemBrand(
+  productName: string,
+  textureNote: string,
+  activeProducts: ProductItem[],
+  brandLibrary: SavedBrandCatalog[] = []
+): string {
+  const rawName = String(productName || '').trim();
+  const rawTexture = String(textureNote || '').trim();
+  if (!rawName && !rawTexture) return '';
+
+  const lookup = buildBrandLookup(activeProducts, brandLibrary);
+
+  // 1. Explicit brand segment inside textureNote (matches formatOrderRowsForSheet output)
+  if (rawTexture) {
+    const segments = rawTexture.split(/[·|/]+/);
+    for (const seg of segments) {
+      const normSeg = normalizeMatchKey(seg);
+      if (!normSeg) continue;
+      const hit = lookup.normToCanonical.get(normSeg);
+      if (hit) return hit;
+    }
+  }
+
+  // 2. Match tracked row back to its catalog product (covers items without brandName in textureNote)
+  if (rawName) {
+    const matched = resolveTrackedProduct(rawName, rawTexture, activeProducts, brandLibrary, false);
+    if (matched) {
+      const explicitBrand = String(matched.brandName || '').trim();
+      if (explicitBrand) {
+        return lookup.normToCanonical.get(normalizeMatchKey(explicitBrand)) || explicitBrand;
+      }
+      const mappedBrand =
+        lookup.productBrandByKey.get(`${matched.id}|${matched.code}|${matched.name}`) ||
+        lookup.productBrandById.get(matched.id);
+      if (mappedBrand) return mappedBrand;
+    }
+  }
+
+  // 3. Space-bounded substring fallback inside textureNote or productName (longest brand first)
+  const paddedTexture = rawTexture ? ` ${normalizeMatchKey(rawTexture)} ` : '';
+  const paddedName = rawName ? ` ${normalizeMatchKey(rawName)} ` : '';
+  for (const brand of lookup.knownBrandsByLength) {
+    if (brand.norm.length < 3) continue;
+    const needle = ` ${brand.norm} `;
+    if ((paddedTexture && paddedTexture.includes(needle)) || (paddedName && paddedName.includes(needle))) {
+      return brand.canonical;
+    }
+  }
+
+  // 4. Distinctive Ăn Khoai Môn groups when an older row only contains the group name
+  if (rawTexture) {
+    const normTexture = normalizeMatchKey(rawTexture);
+    for (const groupNorm of AN_KHOAI_MON_CANONICAL_GROUPS) {
+      if (normTexture.includes(groupNorm)) {
+        const canonical = lookup.normToCanonical.get('an khoai mon');
+        if (canonical) return canonical;
+      }
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Returns deduplicated canonical brand names referenced by the items in a tracked order.
+ */
+export function resolveTrackedOrderBrands(
+  order: { items: Array<{ productName: string; textureNote: string }> },
+  activeProducts: ProductItem[],
+  brandLibrary: SavedBrandCatalog[] = []
+): string[] {
+  const seen = new Set<string>();
+  const brands: string[] = [];
+  for (const item of order.items || []) {
+    const brand = resolveTrackedItemBrand(item.productName, item.textureNote, activeProducts, brandLibrary);
+    if (!brand) continue;
+    const key = normalizeMatchKey(brand);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    brands.push(brand);
+  }
+  return brands;
+}
+
+/**
+ * Builds stable brand filter pill options with per-brand order counts.
+ * Uses allOrders to keep pill order and visibility stable (including "Khác" only if needed),
+ * while counts reflect countedOrders (e.g. orders already narrowed by the selected status tab).
+ */
+export function buildTrackedOrderBrandFilterOptions(
+  allOrders: Array<{ id: string }>,
+  countedOrders: Array<{ id: string }>,
+  orderBrandsMap: Map<string, string[]>,
+  knownBrandNames: string[]
+): TrackedOrderBrandFilterOption[] {
+  const labelByKey = new Map<string, string>();
+  const orderedKeys: string[] = [];
+  const registerKey = (brandName: string) => {
+    const trimmed = brandName.trim();
+    if (!trimmed || labelByKey.has(trimmed)) return;
+    labelByKey.set(trimmed, trimmed);
+    orderedKeys.push(trimmed);
+  };
+
+  for (const name of knownBrandNames) {
+    registerKey(name);
+  }
+
+  let hasUnassigned = false;
+  for (const order of allOrders) {
+    const brands = orderBrandsMap.get(order.id) || [];
+    if (brands.length === 0) {
+      hasUnassigned = true;
+    } else {
+      for (const b of brands) registerKey(b);
+    }
+  }
+
+  const counts = new Map<string, number>();
+  for (const order of countedOrders) {
+    const brands = orderBrandsMap.get(order.id) || [];
+    if (brands.length === 0) {
+      counts.set(UNASSIGNED_BRAND_FILTER, (counts.get(UNASSIGNED_BRAND_FILTER) || 0) + 1);
+    } else {
+      for (const b of brands) {
+        counts.set(b, (counts.get(b) || 0) + 1);
+      }
+    }
+  }
+
+  const options: TrackedOrderBrandFilterOption[] = orderedKeys.map((key) => ({
+    key,
+    label: labelByKey.get(key) || key,
+    count: counts.get(key) || 0,
+  }));
+
+  if (hasUnassigned) {
+    options.push({
+      key: UNASSIGNED_BRAND_FILTER,
+      label: 'Khác',
+      count: counts.get(UNASSIGNED_BRAND_FILTER) || 0,
+    });
+  }
+
+  return options;
+}
+
 export function resolveStepAccess(params: {
   isAdmin: boolean;
   readRuleIndices: number[];

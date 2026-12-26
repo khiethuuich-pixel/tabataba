@@ -11,6 +11,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Tag,
   Truck,
   X,
   XCircle,
@@ -24,9 +25,14 @@ import type {
   TrackedOrderStage,
 } from '../types/order';
 import {
+  buildTrackedOrderBrandFilterOptions,
+  collectBrandFilterNames,
   formatVnd,
+  resolveTrackedItemBrand,
+  resolveTrackedOrderBrands,
   resolveTrackedOrderTotalAmount,
   resolveTrackedProductImage,
+  UNASSIGNED_BRAND_FILTER,
 } from '../utils/orderLogic';
 
 interface OrderTrackingStepProps {
@@ -73,6 +79,22 @@ function normalizeSearchText(input: string): string {
     .replace(/Đ/g, 'D')
     .toLowerCase()
     .trim();
+}
+
+function matchesStageFilter(order: TrackedOrderRecord, stage: FilterStage): boolean {
+  if (stage === 'all') return true;
+  if (stage === 'cancelled') {
+    return Boolean(
+      order.cancelled || order.refunded || order.stage === 'cancelled' || order.stage === 'refunded'
+    );
+  }
+  return order.stage === stage;
+}
+
+function matchesBrandFilter(orderBrands: string[], selectedBrand: string): boolean {
+  if (selectedBrand === 'all') return true;
+  if (selectedBrand === UNASSIGNED_BRAND_FILTER) return orderBrands.length === 0;
+  return orderBrands.includes(selectedBrand);
 }
 
 function maskLocalPhoneLast3(contact: string): string {
@@ -206,6 +228,7 @@ export function OrderTrackingStep({
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<FilterStage>('all');
+  const [brandFilter, setBrandFilter] = useState<string>('all');
   const [trackingState, setTrackingState] = useState<OrderTrackingResponse | null>(null);
   const [fetchError, setFetchError] = useState('');
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
@@ -268,17 +291,35 @@ export function OrderTrackingStep({
     return [];
   }, [isLiveFromSheet, trackingState, localOrderHistory, activeSheetTab]);
 
+  const knownBrandNames = useMemo(
+    () => collectBrandFilterNames(products, brandLibrary),
+    [products, brandLibrary]
+  );
+
+  const orderBrandsMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const order of displayOrders) {
+      map.set(order.id, resolveTrackedOrderBrands(order, products, brandLibrary));
+    }
+    return map;
+  }, [displayOrders, products, brandLibrary]);
+
+  const brandFilteredOrders = useMemo(
+    () => displayOrders.filter((order) => matchesBrandFilter(orderBrandsMap.get(order.id) || [], brandFilter)),
+    [displayOrders, orderBrandsMap, brandFilter]
+  );
+
   const stageCounts = useMemo(() => {
     const counts: Record<FilterStage, number> = {
-      all: displayOrders.length,
+      all: brandFilteredOrders.length,
       paid: 0,
       ordered: 0,
       shipped: 0,
       arrived: 0,
       cancelled: 0,
     };
-    for (const order of displayOrders) {
-      if (order.cancelled || order.refunded || order.stage === 'cancelled' || order.stage === 'refunded') {
+    for (const order of brandFilteredOrders) {
+      if (matchesStageFilter(order, 'cancelled')) {
         counts.cancelled += 1;
       } else if (order.stage === 'arrived') {
         counts.arrived += 1;
@@ -291,20 +332,35 @@ export function OrderTrackingStep({
       }
     }
     return counts;
-  }, [displayOrders]);
+  }, [brandFilteredOrders]);
+
+  const stageFilteredOrders = useMemo(
+    () => displayOrders.filter((order) => matchesStageFilter(order, stageFilter)),
+    [displayOrders, stageFilter]
+  );
+
+  const brandFilterOptions = useMemo(
+    () =>
+      buildTrackedOrderBrandFilterOptions(
+        displayOrders,
+        stageFilteredOrders,
+        orderBrandsMap,
+        knownBrandNames
+      ),
+    [displayOrders, stageFilteredOrders, orderBrandsMap, knownBrandNames]
+  );
+
+  const hasActiveFilter = Boolean(searchQuery || stageFilter !== 'all' || brandFilter !== 'all');
 
   const filteredOrders = useMemo(() => {
     const q = normalizeSearchText(searchQuery);
     const digitsOnly = searchQuery.replace(/\D/g, '');
 
     return displayOrders.filter((order) => {
-      if (stageFilter !== 'all') {
-        if (stageFilter === 'cancelled') {
-          if (!order.cancelled && !order.refunded) return false;
-        } else if (order.stage !== stageFilter) {
-          return false;
-        }
-      }
+      if (!matchesStageFilter(order, stageFilter)) return false;
+
+      const orderBrands = orderBrandsMap.get(order.id) || [];
+      if (!matchesBrandFilter(orderBrands, brandFilter)) return false;
 
       if (!q && !digitsOnly) return true;
 
@@ -313,6 +369,7 @@ export function OrderTrackingStep({
           order.customerName,
           order.phoneLast3,
           order.maskedCustomerLabel,
+          ...orderBrands,
           ...order.items.map((it) => `${it.productName} ${it.textureNote}`),
         ].join(' ')
       );
@@ -323,7 +380,7 @@ export function OrderTrackingStep({
       }
       return false;
     });
-  }, [displayOrders, searchQuery, stageFilter]);
+  }, [displayOrders, orderBrandsMap, searchQuery, stageFilter, brandFilter]);
 
   const resolvedTabLabel = trackingState?.sheetTab || activeSheetTab;
   const syncTimeLabel = trackingState?.updatedAtMs ? formatSyncTime(trackingState.updatedAtMs) : '';
@@ -388,8 +445,8 @@ export function OrderTrackingStep({
             data-testid="tracker-search-input"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm tên khách, 3 số cuối SĐT, sản phẩm hoặc chất..."
-            aria-label="Tìm đơn hàng theo tên, 3 số cuối số điện thoại, sản phẩm hoặc ghi chú chất"
+            placeholder="Tìm tên, 3 số cuối SĐT, hãng, món..."
+            aria-label="Tìm đơn hàng theo tên, 3 số cuối số điện thoại, hãng, sản phẩm hoặc ghi chú chất"
             className="w-full min-h-[48px] pl-10 pr-11 py-2.5 text-sm text-[#3B2118] placeholder:text-[#A4837A] bg-[#FFF8FA] border-2 border-[#F5CBD8] focus:border-[#D43F6B] focus:bg-white focus:outline-none rounded-2xl transition-colors"
           />
           {searchQuery && (
@@ -439,6 +496,70 @@ export function OrderTrackingStep({
           })}
         </div>
 
+        {/* Brand Filter Buttons */}
+        <div className="pt-3 border-t border-dashed border-[#F5CBD8] flex flex-col sm:flex-row sm:items-start gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#825B50] shrink-0 sm:min-h-[40px]">
+            <Tag className="w-3.5 h-3.5 text-[#9E1F4E] shrink-0" aria-hidden="true" />
+            <span>Hãng</span>
+          </span>
+          <div
+            role="group"
+            aria-label="Lọc theo hãng sản phẩm"
+            data-testid="tracker-brand-filter"
+            className="flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pb-0.5 flex-1 min-w-0"
+          >
+            <button
+              type="button"
+              data-testid="tracker-brand-pill-all"
+              aria-pressed={brandFilter === 'all'}
+              onClick={() => setBrandFilter('all')}
+              className={`min-h-[40px] px-3 sm:px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                brandFilter === 'all'
+                  ? 'bg-[#3B2118] text-white border-[#3B2118]'
+                  : 'bg-[#FAF5F0] text-[#5C3B31] border-[#E7D6CE] hover:bg-[#F3E8DF]'
+              }`}
+            >
+              <span>Tất cả hãng</span>
+              <span
+                className={`font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-md ${
+                  brandFilter === 'all' ? 'bg-white/20 text-white' : 'bg-white text-[#825B50]'
+                }`}
+              >
+                {stageFilteredOrders.length}
+              </span>
+            </button>
+            {brandFilterOptions.map((opt) => {
+              const active = brandFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  data-testid="tracker-brand-pill"
+                  data-brand={opt.key}
+                  aria-pressed={active}
+                  onClick={() => setBrandFilter((prev) => (prev === opt.key ? 'all' : opt.key))}
+                  className={`min-h-[40px] px-3 sm:px-3.5 py-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#3B2118] text-white border-[#3B2118]'
+                      : opt.count === 0
+                        ? 'bg-[#FCF9F6] text-[#9E7F74] border-[#ECE0DA] hover:bg-[#F5ECE6]'
+                        : 'bg-[#FAF5F0] text-[#5C3B31] border-[#E7D6CE] hover:bg-[#F3E8DF]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  <span
+                    className={`font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded-md ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-[#825B50]'
+                    }`}
+                  >
+                    {opt.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Quiet Metadata + Privacy Notice Row */}
         <div className="pt-2 border-t border-dashed border-[#F5CBD8] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A554A]">
           <p className="inline-flex items-center gap-1.5 font-semibold text-[#5C3B31]">
@@ -449,7 +570,9 @@ export function OrderTrackingStep({
             {isLiveFromSheet
               ? `Đồng bộ Google Sheet${syncTimeLabel ? ` · ${syncTimeLabel}` : ''} · ${filteredOrders.length}/${displayOrders.length} đơn`
               : localOrderHistory.length > 0
-                ? `Hiển thị ${filteredOrders.length} đơn gửi từ máy này`
+                ? hasActiveFilter
+                  ? `Hiển thị ${filteredOrders.length}/${displayOrders.length} đơn gửi từ máy này`
+                  : `Hiển thị ${filteredOrders.length} đơn gửi từ máy này`
                 : 'Chưa có dữ liệu từ Sheet'}
           </p>
         </div>
@@ -527,21 +650,22 @@ export function OrderTrackingStep({
             <Package className="w-6 h-6" aria-hidden="true" />
           </div>
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#3B2118]">
-            {searchQuery || stageFilter !== 'all'
+            {hasActiveFilter
               ? 'Không tìm thấy đơn phù hợp'
               : 'Chưa có đơn hàng nào trong tab này'}
           </h2>
           <p className="text-xs sm:text-sm text-[#7A554A] max-w-md mx-auto leading-relaxed">
-            {searchQuery || stageFilter !== 'all'
-              ? 'Thử nhập lại tên không dấu, 3 số cuối số điện thoại hoặc chọn bộ lọc "Tất cả" để xem toàn bộ danh sách.'
+            {hasActiveFilter
+              ? 'Thử nhập lại tên không dấu, 3 số cuối số điện thoại hoặc chọn "Tất cả" / "Tất cả hãng" để xem toàn bộ danh sách.'
               : `Tab "${resolvedTabLabel}" trên Google Sheet hiện chưa có đơn nào được ghi nhận hoặc đang chờ cập nhật kết nối.`}
           </p>
-          {(searchQuery || stageFilter !== 'all') && (
+          {hasActiveFilter && (
             <button
               type="button"
               onClick={() => {
                 setSearchQuery('');
                 setStageFilter('all');
+                setBrandFilter('all');
               }}
               className="mt-2 min-h-[44px] inline-flex items-center justify-center px-4 py-2 text-xs sm:text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] rounded-2xl transition-colors cursor-pointer"
             >
@@ -556,6 +680,7 @@ export function OrderTrackingStep({
             const StageIcon = stageMeta.Icon;
             const isTerminated = order.cancelled || order.refunded;
             const paidTotalVnd = resolveTrackedOrderTotalAmount(order, products, brandLibrary);
+            const orderBrands = orderBrandsMap.get(order.id) || [];
 
             return (
               <article
@@ -584,10 +709,29 @@ export function OrderTrackingStep({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-[#7A554A] tabular-nums">
-                      Tổng <strong className="text-[#3B2118]">{order.totalQty}</strong> sản phẩm · Tab{' '}
-                      <strong className="text-[#3B2118]">{order.sheetTab}</strong>
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#7A554A] tabular-nums">
+                      <p>
+                        Tổng <strong className="text-[#3B2118]">{order.totalQty}</strong> sản phẩm · Tab{' '}
+                        <strong className="text-[#3B2118]">{order.sheetTab}</strong>
+                      </p>
+                      {orderBrands.map((brand) => {
+                        const isHighlighted = brandFilter === brand;
+                        return (
+                          <span
+                            key={brand}
+                            data-testid="tracked-order-brand-tag"
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold rounded-lg border ${
+                              isHighlighted
+                                ? 'bg-[#3B2118] text-white border-[#3B2118]'
+                                : 'bg-[#FAF5F0] text-[#5C3B31] border-[#E7D6CE]'
+                            }`}
+                          >
+                            <Tag className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>{brand}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   <div
@@ -649,6 +793,10 @@ export function OrderTrackingStep({
                         brandLibrary
                       );
                       const hasValidImage = Boolean(resolvedImage && !failedImages[itemKey]);
+                      const itemBrand =
+                        orderBrands.length > 1
+                          ? resolveTrackedItemBrand(item.productName, item.textureNote, products, brandLibrary)
+                          : '';
 
                       return (
                         <li
@@ -692,9 +840,22 @@ export function OrderTrackingStep({
                             )}
 
                             <div className="min-w-0 flex-1">
-                              <p className="text-sm font-bold text-[#3B2118] break-words leading-snug">
-                                {item.productName}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-bold text-[#3B2118] break-words leading-snug">
+                                  {item.productName}
+                                </p>
+                                {itemBrand && (
+                                  <span
+                                    className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-bold rounded-md border whitespace-nowrap ${
+                                      brandFilter === itemBrand
+                                        ? 'bg-[#3B2118] text-white border-[#3B2118]'
+                                        : 'bg-[#FAF5F0] text-[#6A483E] border-[#E7D6CE]'
+                                    }`}
+                                  >
+                                    {itemBrand}
+                                  </span>
+                                )}
+                              </div>
                               <div className="sm:hidden mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                                 <span className="font-semibold text-[#6A483E]">
                                   {item.textureNote || 'Theo mẫu gốc'}
