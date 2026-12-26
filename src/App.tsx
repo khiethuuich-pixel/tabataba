@@ -69,7 +69,6 @@ import {
   DEFAULT_STORE_SCHEDULE,
   evaluateBrandAvailability,
   evaluateStoreSchedule,
-  filterVisibleStorefrontBrandPages,
   findUnavailableCartItems,
   formatCloseTimeVi,
   formatCountdownVi,
@@ -82,6 +81,7 @@ import {
   normalizeBrandControls,
   parseCartKey,
   pruneHiddenBrandItemsFromCart,
+  resolveCatalogBrandPages,
   resolveEffectiveSheetTab,
   resolveStepAccess,
   resolveVisibleBatchLabel,
@@ -295,9 +295,14 @@ export default function App() {
     [activeBrandId, products, settings.batchLabel, settings.sheetTab]
   );
 
-  const visibleBrandPages = useMemo(
-    () => filterVisibleStorefrontBrandPages(allManagedBrandPages, effectiveBrandControls),
-    [allManagedBrandPages, effectiveBrandControls]
+  const catalogBrandPages = useMemo(
+    () =>
+      resolveCatalogBrandPages({
+        allPages: allManagedBrandPages,
+        brandControls: effectiveBrandControls,
+        isAdmin,
+      }),
+    [allManagedBrandPages, effectiveBrandControls, isAdmin]
   );
 
   const visibleBatchLabel = useMemo(
@@ -324,11 +329,11 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (visibleBrandPages.length === 0) return;
-    if (!visibleBrandPages.some((bp) => bp.brandId === selectedBrandPageId)) {
-      setSelectedBrandPageId(visibleBrandPages[0].brandId);
+    if (catalogBrandPages.length === 0) return;
+    if (!catalogBrandPages.some((bp) => bp.brandId === selectedBrandPageId)) {
+      setSelectedBrandPageId(catalogBrandPages[0].brandId);
     }
-  }, [visibleBrandPages, selectedBrandPageId]);
+  }, [catalogBrandPages, selectedBrandPageId]);
 
   const scheduleStatus = useMemo(
     () => evaluateStoreSchedule(storeSchedule, nowMs),
@@ -1403,7 +1408,7 @@ export default function App() {
                 weightFeePerKg={settings.weightFeePerKg}
                 pageSize={settings.pageSize}
                 products={products}
-                brandPages={visibleBrandPages}
+                brandPages={catalogBrandPages}
                 brandControls={effectiveBrandControls}
                 nowMs={nowMs}
                 activeBrandPageId={selectedBrandPageId}

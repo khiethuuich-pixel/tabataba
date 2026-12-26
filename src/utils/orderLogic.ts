@@ -256,6 +256,17 @@ export function filterVisibleStorefrontBrandPages(
   });
 }
 
+export function resolveCatalogBrandPages(params: {
+  allPages: StorefrontBrandPage[];
+  brandControls?: Record<string, BrandAvailabilityConfig> | null;
+  isAdmin: boolean;
+}): StorefrontBrandPage[] {
+  if (params.isAdmin) {
+    return params.allPages;
+  }
+  return filterVisibleStorefrontBrandPages(params.allPages, params.brandControls);
+}
+
 export function resolveBrandPageForProductId(
   productId: string,
   allPages: StorefrontBrandPage[]

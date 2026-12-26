@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  EyeOff,
   Info,
   Lock,
   Minus,
@@ -265,6 +266,15 @@ export function CatalogStep({
                       ({selectedCount})
                     </span>
                   )}
+                  {bpStatus.reason === 'hidden' && (
+                    <span
+                      data-testid={`brand-tab-hidden-${bp.brandId}`}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#F3EBEE] text-[11px] font-semibold text-[#7A554A]"
+                    >
+                      <EyeOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Đang ẩn</span>
+                    </span>
+                  )}
                   {bpStatus.reason === 'scheduled_upcoming' && (
                     <span className="text-[11px] font-semibold text-[#9A5B13]">· Sắp mở</span>
                   )}
@@ -289,7 +299,24 @@ export function CatalogStep({
         </nav>
       )}
 
-      {/* Per-Brand Schedule Callout (Upcoming / Timed Countdown / Expired) */}
+      {/* Per-Brand Schedule Callout (Hidden Admin View / Upcoming / Timed Countdown / Expired) */}
+      {!onlySelected && activeBrandStatus.reason === 'hidden' && (
+        <div
+          data-testid="brand-hidden-admin-banner"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#F7F1F3] border border-[#E5D3D9] text-xs sm:text-sm font-bold text-[#5C3B31]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <EyeOff className="w-4 h-4 shrink-0 text-[#7A554A]" aria-hidden="true" />
+            <span>
+              Hãng {activeBrandPage.brandName} đang tắt với khách — chỉ Admin mới thấy để dò mẫu &amp; giá.
+            </span>
+          </span>
+          <span className="text-xs font-semibold text-[#7A554A]">
+            Đang khóa thêm vào giỏ · Khách không thấy tab này
+          </span>
+        </div>
+      )}
+
       {!onlySelected && activeBrandStatus.reason === 'timed_open' && (
         <div
           data-testid="brand-countdown-banner"
@@ -754,7 +781,11 @@ export function CatalogStep({
                           <>
                             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>
-                              {itemBrandStatus.reason === 'scheduled_upcoming' ? 'Sắp mở' : 'Đã đóng'}
+                              {itemBrandStatus.reason === 'scheduled_upcoming'
+                                ? 'Sắp mở'
+                                : itemBrandStatus.reason === 'hidden'
+                                  ? 'Đang ẩn'
+                                  : 'Đã đóng'}
                             </span>
                           </>
                         )}
@@ -1054,7 +1085,11 @@ export function CatalogStep({
                         <>
                           <Lock className="w-4 h-4" aria-hidden="true" />
                           <span>
-                            {previewBrandStatus.reason === 'scheduled_upcoming' ? 'Chưa đến giờ mở' : 'Hãng đã đóng'}
+                            {previewBrandStatus.reason === 'scheduled_upcoming'
+                              ? 'Chưa đến giờ mở'
+                              : previewBrandStatus.reason === 'hidden'
+                                ? 'Đang ẩn (chỉ xem)'
+                                : 'Hãng đã đóng'}
                           </span>
                         </>
                       )}

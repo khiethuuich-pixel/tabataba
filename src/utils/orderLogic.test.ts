@@ -50,6 +50,7 @@ import {
   parseCartKey,
   parseCatalogImport,
   pruneHiddenBrandItemsFromCart,
+  resolveCatalogBrandPages,
   resolveEffectiveSheetTab,
   resolveStepAccess,
   resolveTrackedItemBrand,
@@ -568,6 +569,57 @@ test('brandControls hide Lộ Lạc Lạc, Do bop cua ban Q, and DODO by default
     brand_dodo: { enabled: true },
   };
   assert.equal(filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, allOpenControls).length, 5);
+});
+
+test('resolveCatalogBrandPages shows all brands (including hidden ones) to Admin while keeping hidden brands invisible to guests', () => {
+  const normalized = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
+
+  const guestPages = resolveCatalogBrandPages({
+    allPages: STOREFRONT_BRAND_PAGES,
+    brandControls: normalized,
+    isAdmin: false,
+  });
+  assert.deepEqual(
+    guestPages.map((p) => p.brandId),
+    ['brand_0707toyclub', 'brand_an_khoai_mon']
+  );
+
+  const adminPages = resolveCatalogBrandPages({
+    allPages: STOREFRONT_BRAND_PAGES,
+    brandControls: normalized,
+    isAdmin: true,
+  });
+  assert.equal(adminPages.length, STOREFRONT_BRAND_PAGES.length);
+  assert.deepEqual(
+    adminPages.map((p) => p.brandId),
+    STOREFRONT_BRAND_PAGES.map((p) => p.brandId)
+  );
+  // Hidden brand stays locked from ordering even when visible to Admin
+  assert.equal(evaluateBrandAvailability(normalized.brand_lo_lac_lac).reason, 'hidden');
+  assert.equal(evaluateBrandAvailability(normalized.brand_lo_lac_lac).isOpen, false);
+  assert.equal(evaluateBrandAvailability(normalized.brand_dodo).isOpen, false);
+  assert.equal(evaluateBrandAvailability(normalized.brand_do_bop_cua_ban_q).isOpen, false);
+
+  // Even when every brand is turned off, Admin can still view all brands to check prices & models
+  const allHiddenControls = Object.fromEntries(
+    STOREFRONT_BRAND_PAGES.map((p) => [p.brandId, { enabled: false }])
+  );
+  assert.equal(
+    resolveCatalogBrandPages({
+      allPages: STOREFRONT_BRAND_PAGES,
+      brandControls: allHiddenControls,
+      isAdmin: false,
+    }).length,
+    0
+  );
+  assert.equal(
+    resolveCatalogBrandPages({
+      allPages: STOREFRONT_BRAND_PAGES,
+      brandControls: allHiddenControls,
+      isAdmin: true,
+    }).length,
+    STOREFRONT_BRAND_PAGES.length
+  );
 });
 
 test('evaluateBrandAvailability accurately handles hidden, always open, scheduled upcoming, timed open, and expired brands', () => {
