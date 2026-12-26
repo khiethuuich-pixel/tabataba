@@ -420,7 +420,57 @@ export const DODO_CATALOG: ProductItem[] = DODO_RAW.map(
   }
 );
 
+type LoLacLacRawTuple = [code: string, name: string, weight: number, price: number];
+
+const LO_LAC_LAC_RAW: LoLacLacRawTuple[] = [
+  ['L01', 'Mèo bưởi hồng', 210, 177000],
+  ['L02', 'Mèo chanh vàng', 210, 177000],
+  ['L03', 'Mèo chanh xanh', 210, 177000],
+  ['L04', 'Mèo muối biển', 210, 177000],
+  ['L05', 'Thanh mèo chanh phủ đường', 183, 166000],
+  ['L06', 'Daifuku chanh vàng phủ đường', 215, 194000],
+  ['L07', 'Bánh sữa chanh phủ đường', 208, 188000],
+  ['L08', 'Daifuku chanh xanh phủ đường', 215, 194000],
+  ['L09', 'Mochi bạc hà', 180, 162000],
+  ['L10', 'Bánh sữa vuông chân mèo bạc hà', 218, 193000],
+  ['L11', 'Pudding thạch bạc hà', 180, 162000],
+  ['L12', 'Toast muỗng dâu', 207, 188000],
+  ['L13', 'Toast mèo kim cương', 177, 162000],
+  ['L14', 'Bánh kem tim dâu', 180, 163000],
+  ['L15', 'Đĩa mèo', 175, 160000],
+  ['L16', 'Toast nĩa chocolate dâu', 220, 198000],
+  ['L17', 'Hộp kính dango', 210, 189000],
+  ['L18', 'Kem tay mèo - màu be', 180, 164000],
+  ['L19', 'Kem tay mèo - màu hồng', 180, 164000],
+  ['L20', 'Kẹo sữa nho thỏ', 170, 155000],
+  ['L21', 'Kẹo sữa nho thỏ phủ đường', 170, 155000],
+];
+
+export const LO_LAC_LAC_CATALOG: ProductItem[] = LO_LAC_LAC_RAW.map(
+  ([code, name, weight, price]) => ({
+    id: code,
+    code,
+    name,
+    brandName: 'Lộ Lạc Lạc',
+    group: 'Bùn kem sữa',
+    weight,
+    weightLabel: `${weight}g ±10g`,
+    price,
+    textureNote: 'Bùn kem sữa',
+    imageUrl: `./assets/products/${code.toLowerCase()}.jpg`,
+    inStock: true,
+  })
+);
+
 export const NEW_BRAND_STOREFRONT_PAGES: StorefrontBrandPage[] = [
+  {
+    brandId: 'brand_lo_lac_lac',
+    brandName: 'Lộ Lạc Lạc',
+    sheetTab: 'Lộ Lạc Lạc',
+    catalogDate: '26.12.2026',
+    subtitle: 'Chất bùn kem sữa · Khối lượng theo hãng.',
+    products: LO_LAC_LAC_CATALOG,
+  },
   {
     brandId: 'brand_0707toyclub',
     brandName: '0707TOYCLUB',

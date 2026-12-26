@@ -9,6 +9,7 @@ import {
   DEFAULT_SHOP_SETTINGS,
   DODO_CATALOG,
   DO_BOP_CUA_BAN_Q_CATALOG,
+  LO_LAC_LAC_CATALOG,
   STOREFRONT_BRAND_PAGES,
   TOYCLUB_0707_CATALOG,
 } from '../data/catalog';
@@ -410,17 +411,36 @@ test('groupRuleParts and isRulePageFullyRead require ticking every part on each 
   );
 });
 
-test('3 new brand catalogs (0707TOYCLUB, Do bop cua ban Q, DODO) ship all 111 products with verified local JPEG assets', () => {
+test('new brand catalogs (Lộ Lạc Lạc, 0707TOYCLUB, Do bop cua ban Q, DODO) ship all 132 products with verified local JPEG assets', () => {
+  assert.equal(LO_LAC_LAC_CATALOG.length, 21);
   assert.equal(TOYCLUB_0707_CATALOG.length, 6);
   assert.equal(DO_BOP_CUA_BAN_Q_CATALOG.length, 14);
   assert.equal(DODO_CATALOG.length, 91);
-  assert.equal(STOREFRONT_BRAND_PAGES.length, 4);
-  assert.equal(BUILT_IN_BRAND_LIBRARY.length, 4);
+  assert.equal(STOREFRONT_BRAND_PAGES.length, 5);
+  assert.equal(BUILT_IN_BRAND_LIBRARY.length, 5);
 
   const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
-  assert.equal(allProducts.length, 6 + 14 + 91 + 58);
+  assert.equal(allProducts.length, 21 + 6 + 14 + 91 + 58);
 
   // Spot-check verbatim PDF prices, weights, and variant labels
+  const l01 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L01');
+  const l06 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L06');
+  const l16 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L16');
+  const l21 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L21');
+  assert.equal(l01?.name, 'Mèo bưởi hồng');
+  assert.equal(l01?.price, 177000);
+  assert.equal(formatProductWeightLabel(l01!), '210g ±10g');
+  assert.equal(l06?.name, 'Daifuku chanh vàng phủ đường');
+  assert.equal(l06?.price, 194000);
+  assert.equal(l16?.name, 'Toast nĩa chocolate dâu');
+  assert.equal(l16?.price, 198000);
+  assert.equal(l21?.name, 'Kẹo sữa nho thỏ phủ đường');
+  assert.equal(l21?.price, 155000);
+  assert.equal(formatProductWeightLabel(l21!), '170g ±10g');
+
+  // Lộ Lạc Lạc has a single texture group so its filter bar stays hidden
+  assert.equal(getBrandTextureFilters(LO_LAC_LAC_CATALOG).length, 1);
+
   const t02 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T02');
   assert.equal(t02?.name, 'Thỏ siêu mini');
   assert.equal(t02?.price, 36000);
@@ -443,14 +463,19 @@ test('3 new brand catalogs (0707TOYCLUB, Do bop cua ban Q, DODO) ship all 111 pr
   assert.equal(d91?.price, 151000);
 
   // Verify every single extracted image asset exists in public/assets/products/
-  for (const product of [...TOYCLUB_0707_CATALOG, ...DO_BOP_CUA_BAN_Q_CATALOG, ...DODO_CATALOG]) {
+  for (const product of [
+    ...LO_LAC_LAC_CATALOG,
+    ...TOYCLUB_0707_CATALOG,
+    ...DO_BOP_CUA_BAN_Q_CATALOG,
+    ...DODO_CATALOG,
+  ]) {
     assert.ok(product.imageUrl?.startsWith('./assets/products/'), `Missing imageUrl for ${product.id}`);
     const diskPath = path.resolve('public', product.imageUrl!.replace(/^\.\//, ''));
     assert.equal(fs.existsSync(diskPath), true, `Missing product image on disk: ${diskPath}`);
   }
 });
 
-test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly across all 4 brand pages', () => {
+test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly across all 5 brand pages', () => {
   const pages = buildStorefrontBrandPages(
     STOREFRONT_BRAND_PAGES,
     'brand_an_khoai_mon',
@@ -458,24 +483,34 @@ test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly acr
     'Ăn Khoai Môn',
     'Ăn Khoai Môn'
   );
-  assert.equal(pages.length, 4);
+  assert.equal(pages.length, 5);
 
   const allProducts = collectAllStorefrontProducts(pages);
-  const summary = calculateCartSummary(allProducts, { T01: 1, Q05: 2, D01: 1 }, 25000);
-  assert.equal(summary.totalQty, 4);
-  assert.equal(summary.subtotalVnd, 170000 + 100000 * 2 + 115000);
-  assert.equal(summary.totalWeightGram, 180); // T01 (0g) + Q05 (0g) + D01 (180g)
+  const summary = calculateCartSummary(allProducts, { L01: 1, T01: 1, Q05: 2, D01: 1 }, 25000);
+  assert.equal(summary.totalQty, 5);
+  assert.equal(summary.subtotalVnd, 177000 + 170000 + 100000 * 2 + 115000);
+  assert.equal(summary.totalWeightGram, 210 + 180); // L01 (210g) + T01 (0g) + Q05 (0g) + D01 (180g)
 
   const rows = formatOrderRowsForSheet({
     orderCode: 'BT2112-ABCD',
     customer: { name: 'Lan', contact: '0901234567', note: '' },
     summary,
   });
-  assert.equal(rows.length, 3);
-  assert.equal(rows[1][1], 'Q05 - Soda dâu (Bản phủ trong)');
-  assert.ok(String(rows[2][2]).includes('DODO'));
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0][1], 'L01 - Mèo bưởi hồng');
+  assert.equal(rows[0][2], 'Lộ Lạc Lạc · Bùn kem sữa');
+  assert.equal(rows[2][1], 'Q05 - Soda dâu (Bản phủ trong)');
+  assert.ok(String(rows[3][2]).includes('DODO'));
 
-  // Tracked image lookup resolves T/Q/D codes directly
+  // Tracked image lookup resolves L/T/Q/D codes directly
+  assert.equal(
+    resolveTrackedProductImage('L01 - Mèo bưởi hồng', 'Lộ Lạc Lạc · Bùn kem sữa', allProducts, BUILT_IN_BRAND_LIBRARY),
+    './assets/products/l01.jpg'
+  );
+  assert.equal(
+    resolveTrackedProductImage('L21 - Kẹo sữa nho thỏ phủ đường', '', allProducts, BUILT_IN_BRAND_LIBRARY),
+    './assets/products/l21.jpg'
+  );
   assert.equal(
     resolveTrackedProductImage('T01 - Mèo hồng', '0707TOYCLUB', allProducts, BUILT_IN_BRAND_LIBRARY),
     './assets/products/t01.jpg'
@@ -490,8 +525,9 @@ test('multi-brand cart, Sheet rows, and tracked image lookup work seamlessly acr
   );
 });
 
-test('brandControls hide Do bop cua ban Q and DODO by default, keep 0707TOYCLUB and An Khoai Mon visible, and update visible batch label when a brand is hidden', () => {
+test('brandControls hide Do bop cua ban Q and DODO by default, keep Lộ Lạc Lạc, 0707TOYCLUB, and An Khoai Mon visible, and update visible batch label when a brand is hidden', () => {
   const normalized = normalizeBrandControls(undefined, DEFAULT_SHOP_SETTINGS.brandControls);
+  assert.equal(normalized.brand_lo_lac_lac?.enabled, true);
   assert.equal(normalized.brand_an_khoai_mon?.enabled, true);
   assert.equal(normalized.brand_do_bop_cua_ban_q?.enabled, false);
   assert.equal(normalized.brand_0707toyclub?.enabled, true);
@@ -500,7 +536,7 @@ test('brandControls hide Do bop cua ban Q and DODO by default, keep 0707TOYCLUB 
   const visiblePages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, normalized);
   assert.deepEqual(
     visiblePages.map((p) => p.brandId),
-    ['brand_0707toyclub', 'brand_an_khoai_mon']
+    ['brand_lo_lac_lac', 'brand_0707toyclub', 'brand_an_khoai_mon']
   );
 
   // Batch label stays "Ăn Khoai Môn" while it is visible by default
@@ -517,20 +553,20 @@ test('brandControls hide Do bop cua ban Q and DODO by default, keep 0707TOYCLUB 
   const hiddenPages = filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, hiddenControls);
   assert.deepEqual(
     hiddenPages.map((p) => p.brandId),
-    ['brand_0707toyclub']
+    ['brand_lo_lac_lac', 'brand_0707toyclub']
   );
   assert.equal(
     resolveVisibleBatchLabel('Ăn Khoai Môn', STOREFRONT_BRAND_PAGES, hiddenControls),
-    '0707TOYCLUB'
+    'Lộ Lạc Lạc · 0707TOYCLUB'
   );
 
-  // Turning Do bop cua ban Q and DODO ON restores all 4 brand pages
+  // Turning Do bop cua ban Q and DODO ON restores all 5 brand pages
   const allOpenControls = {
     ...normalized,
     brand_do_bop_cua_ban_q: { enabled: true },
     brand_dodo: { enabled: true },
   };
-  assert.equal(filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, allOpenControls).length, 4);
+  assert.equal(filterVisibleStorefrontBrandPages(STOREFRONT_BRAND_PAGES, allOpenControls).length, 5);
 });
 
 test('evaluateBrandAvailability accurately handles hidden, always open, scheduled upcoming, timed open, and expired brands', () => {
@@ -959,6 +995,7 @@ test('resolveTrackedItemBrand and resolveTrackedOrderBrands identify all built-i
   // Built-in brands collected cleanly in stable order
   const names = collectBrandFilterNames(allProducts, customBrandLibrary);
   assert.deepEqual(names, [
+    'Lộ Lạc Lạc',
     '0707TOYCLUB',
     'Đồ bóp của bạn Q',
     'DODO',
@@ -967,6 +1004,10 @@ test('resolveTrackedItemBrand and resolveTrackedOrderBrands identify all built-i
   ]);
 
   // Explicit brand segment in textureNote (formatOrderRowsForSheet format)
+  assert.equal(
+    resolveTrackedItemBrand('L01 - Mèo bưởi hồng', 'Lộ Lạc Lạc · Bùn kem sữa', allProducts, customBrandLibrary),
+    'Lộ Lạc Lạc'
+  );
   assert.equal(
     resolveTrackedItemBrand('D13 - Tiramisu nguyên bản mini', 'DODO · Chọn chất: Kem mềm', allProducts, customBrandLibrary),
     'DODO'
@@ -981,6 +1022,10 @@ test('resolveTrackedItemBrand and resolveTrackedOrderBrands identify all built-i
   );
 
   // Missing brand name in textureNote falls back to exact catalog lookup (including Ăn Khoai Môn without product.brandName)
+  assert.equal(
+    resolveTrackedItemBrand('L21 - Kẹo sữa nho thỏ phủ đường', '', allProducts, customBrandLibrary),
+    'Lộ Lạc Lạc'
+  );
   assert.equal(
     resolveTrackedItemBrand('D13 - Tiramisu nguyên bản mini', 'Chọn chất: Kem mềm', allProducts, customBrandLibrary),
     'DODO'

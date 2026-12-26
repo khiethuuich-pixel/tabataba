@@ -147,7 +147,7 @@ function normalizeMatchText(text: string): string {
 
 function extractPrefixedCode(text: string): string | null {
   const norm = normalizeMatchText(text);
-  const match = norm.match(/\b([tqd])\s*0*(\d{1,3})\b/);
+  const match = norm.match(/\b([tqdl])\s*0*(\d{1,3})\b/);
   if (!match) return null;
   const num = Number(match[2]);
   if (!Number.isFinite(num) || num <= 0) return null;
@@ -195,7 +195,7 @@ export function resolveBrandPageForOrderRow(
   const normNote = normalizeMatchText(textureNote);
   const normProduct = normalizeMatchText(productName);
 
-  // 1. Exact prefixed product code match (Txx, Qxx, Dxx)
+  // 1. Exact prefixed product code match (Txx, Qxx, Dxx, Lxx)
   const prefixedCode = extractPrefixedCode(productName);
   if (prefixedCode) {
     for (const bp of brandPages) {
@@ -235,7 +235,7 @@ export function resolveBrandPageForOrderRow(
 
   // 4. Exact product name match within any brand catalog
   if (normProduct) {
-    const strippedRow = normProduct.replace(/^(?:mau|m|t|q|d)\s*0*\d{1,3}\s*/, '').trim();
+    const strippedRow = normProduct.replace(/^(?:mau|m|t|q|d|l)\s*0*\d{1,3}\s*/, '').trim();
     if (strippedRow.length >= 3) {
       for (const bp of brandPages) {
         if (bp.products.some((p) => normalizeMatchText(p.name) === strippedRow)) {

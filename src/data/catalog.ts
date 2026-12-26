@@ -9,6 +9,7 @@ import type {
 import {
   DODO_CATALOG,
   DO_BOP_CUA_BAN_Q_CATALOG,
+  LO_LAC_LAC_CATALOG,
   NEW_BRAND_STOREFRONT_PAGES,
   TOYCLUB_0707_CATALOG,
 } from './newBrandCatalogs.ts';
@@ -16,6 +17,7 @@ import {
 export {
   DODO_CATALOG,
   DO_BOP_CUA_BAN_Q_CATALOG,
+  LO_LAC_LAC_CATALOG,
   NEW_BRAND_STOREFRONT_PAGES,
   TOYCLUB_0707_CATALOG,
 };
@@ -72,6 +74,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   weightFeePerKg: 25000,
   paymentMode: 'strict_manual',
   brandControls: {
+    brand_lo_lac_lac: { enabled: true },
     brand_0707toyclub: { enabled: true },
     brand_do_bop_cua_ban_q: { enabled: false },
     brand_dodo: { enabled: false },
@@ -142,6 +145,13 @@ export const GROUP_META_MAP: Record<string, GroupMeta> = {
     textureDescription: 'Kem mềm · Nougat, chỉ Kem mềm hoặc chất theo mô tả clip hãng',
     imageSrc: './assets/products/d23.jpg',
     surfaceTint: '#F6F7FF',
+  },
+  'Bùn kem sữa': {
+    name: 'Bùn kem sữa',
+    order: 20,
+    textureDescription: 'Bùn kem sữa',
+    imageSrc: './assets/products/l01.jpg',
+    surfaceTint: '#FFF4F7',
   },
 };
 
@@ -227,6 +237,15 @@ export const STOREFRONT_BRAND_PAGES: StorefrontBrandPage[] = [
 ];
 
 export const BUILT_IN_BRAND_LIBRARY: SavedBrandCatalog[] = [
+  {
+    brandId: 'brand_lo_lac_lac',
+    brandName: 'Lộ Lạc Lạc',
+    sheetTab: 'Lộ Lạc Lạc',
+    itemCount: LO_LAC_LAC_CATALOG.length,
+    products: LO_LAC_LAC_CATALOG,
+    updatedAtMs: 1798243200000,
+    isBuiltIn: true,
+  },
   {
     brandId: 'brand_0707toyclub',
     brandName: '0707TOYCLUB',

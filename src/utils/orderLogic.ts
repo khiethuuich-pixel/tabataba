@@ -1181,7 +1181,7 @@ function normalizeMatchKey(text: string): string {
 
 function extractPrefixedProductCode(text: string): string | null {
   const normalized = normalizeMatchKey(text);
-  const match = normalized.match(/\b([tqd])\s*0*(\d{1,3})\b/);
+  const match = normalized.match(/\b([tqdl])\s*0*(\d{1,3})\b/);
   if (!match) return null;
   const num = Number(match[2]);
   if (!Number.isFinite(num) || num <= 0) return null;
@@ -1230,12 +1230,12 @@ export function resolveTrackedProduct(
   if (pool.length === 0) return null;
 
   const normRowName = normalizeMatchKey(rawName);
-  const strippedRowName = normRowName.replace(/^(?:mau|m|t|q|d)\s*0*\d{1,3}\s*/, '').trim();
+  const strippedRowName = normRowName.replace(/^(?:mau|m|t|q|d|l)\s*0*\d{1,3}\s*/, '').trim();
   const normTexture = normalizeMatchKey(rawTexture);
   const prefixedCode = extractPrefixedProductCode(rawName);
   const rowCodeNum = extractProductCodeNumber(rawName);
 
-  // 1a. Exact prefixed code match (e.g. "T01 - Mèo hồng", "Q05 - Soda dâu", "D23 - Mochi sữa")
+  // 1a. Exact prefixed code match (e.g. "T01 - Mèo hồng", "Q05 - Soda dâu", "D23 - Mochi sữa", "L01 - Mèo bưởi hồng")
   if (prefixedCode) {
     const exactMatch = pool.find((p) => {
       const pCode = extractPrefixedProductCode(p.code) ?? extractPrefixedProductCode(p.id);

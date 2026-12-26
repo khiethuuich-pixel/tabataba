@@ -43,6 +43,20 @@ test('resolveBrandPageForOrderRow accurately maps T/Q/D/M codes and brand notes 
   );
   assert.equal(mPage?.brandId, 'brand_an_khoai_mon');
 
+  const lPage = resolveBrandPageForOrderRow(
+    'L01 - Mèo bưởi hồng',
+    'Lộ Lạc Lạc · Bùn kem sữa',
+    STOREFRONT_BRAND_PAGES
+  );
+  assert.equal(lPage?.brandId, 'brand_lo_lac_lac');
+
+  const lCodeOnlyPage = resolveBrandPageForOrderRow(
+    'L21 - Kẹo sữa nho thỏ phủ đường',
+    '',
+    STOREFRONT_BRAND_PAGES
+  );
+  assert.equal(lCodeOnlyPage?.brandId, 'brand_lo_lac_lac');
+
   assert.equal(
     resolveBrandPageForOrderRow('Món quà tặng riêng', 'Khác', STOREFRONT_BRAND_PAGES),
     null
@@ -54,8 +68,9 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q a
   const qRow = ['Nguyễn Trần Bảo Ngọc', 'Q03 - Hoa mộc tháng 10 (Túi cảm giác da)', 'Đồ bóp của bạn Q · Vỏ giòn', 1, '131.000'];
   const dRow = ['Khách A', 'D16 - Daifuku chuột', 'DODO · Chọn chất: Nougat', 1, '142.000'];
   const tRow = ['Khách T', 'T01 - Mèo hồng', '0707TOYCLUB', 1, '120.000'];
+  const lRow = ['Khách B', 'L01 - Mèo bưởi hồng', 'Lộ Lạc Lạc · Bùn kem sữa', 1, '177.000'];
 
-  // Default controls hide Đồ bóp của bạn Q and DODO, keep 0707TOYCLUB and Ăn Khoai Môn open
+  // Default controls hide Đồ bóp của bạn Q and DODO, keep Lộ Lạc Lạc, 0707TOYCLUB, and Ăn Khoai Môn open
   const qDefaultBlocked = validateOrderAvailability({
     rows: [qRow],
     schedule: null,
@@ -85,6 +100,14 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q a
     nowMs: now,
   });
   assert.equal(tDefaultAllowed.ok, true);
+
+  const lDefaultAllowed = validateOrderAvailability({
+    rows: [lRow],
+    schedule: null,
+    shopSettings: null,
+    nowMs: now,
+  });
+  assert.equal(lDefaultAllowed.ok, true);
 
   // Scheduled upcoming brand is blocked
   const upcomingBlocked = validateOrderAvailability({
