@@ -74,7 +74,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   brandControls: {
     brand_0707toyclub: { enabled: true },
     brand_do_bop_cua_ban_q: { enabled: false },
-    brand_dodo: { enabled: true },
+    brand_dodo: { enabled: false },
     brand_an_khoai_mon: { enabled: true },
   },
 };

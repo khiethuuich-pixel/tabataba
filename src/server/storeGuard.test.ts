@@ -49,12 +49,13 @@ test('resolveBrandPageForOrderRow accurately maps T/Q/D/M codes and brand notes 
   );
 });
 
-test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q, upcoming/expired brands, and closed store', () => {
+test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q and DODO, upcoming/expired brands, and closed store', () => {
   const now = 1_770_000_000_000;
   const qRow = ['Nguyễn Trần Bảo Ngọc', 'Q03 - Hoa mộc tháng 10 (Túi cảm giác da)', 'Đồ bóp của bạn Q · Vỏ giòn', 1, '131.000'];
   const dRow = ['Khách A', 'D16 - Daifuku chuột', 'DODO · Chọn chất: Nougat', 1, '142.000'];
+  const tRow = ['Khách T', 'T01 - Mèo hồng', '0707TOYCLUB', 1, '120.000'];
 
-  // Default controls hide Đồ bóp của bạn Q, keep 0707TOYCLUB, DODO, and Ăn Khoai Môn open
+  // Default controls hide Đồ bóp của bạn Q and DODO, keep 0707TOYCLUB and Ăn Khoai Môn open
   const qDefaultBlocked = validateOrderAvailability({
     rows: [qRow],
     schedule: null,
@@ -66,13 +67,24 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q, 
   assert.equal(qDefaultBlocked.brandId, 'brand_do_bop_cua_ban_q');
   assert.equal(qDefaultBlocked.reason, 'hidden');
 
-  const dDefaultAllowed = validateOrderAvailability({
+  const dDefaultBlocked = validateOrderAvailability({
     rows: [dRow],
     schedule: null,
     shopSettings: null,
     nowMs: now,
   });
-  assert.equal(dDefaultAllowed.ok, true);
+  assert.equal(dDefaultBlocked.ok, false);
+  assert.equal(dDefaultBlocked.code, 'BRAND_UNAVAILABLE');
+  assert.equal(dDefaultBlocked.brandId, 'brand_dodo');
+  assert.equal(dDefaultBlocked.reason, 'hidden');
+
+  const tDefaultAllowed = validateOrderAvailability({
+    rows: [tRow],
+    schedule: null,
+    shopSettings: null,
+    nowMs: now,
+  });
+  assert.equal(tDefaultAllowed.ok, true);
 
   // Scheduled upcoming brand is blocked
   const upcomingBlocked = validateOrderAvailability({
