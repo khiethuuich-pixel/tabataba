@@ -1,4 +1,4 @@
-import { Clock, Eye, Lock, PackageSearch, ShieldCheck } from 'lucide-react';
+import { Clock, Eye, Lock, PackageSearch, ShieldCheck, Unlock } from 'lucide-react';
 import { BURI_LOGO_IMAGE } from '../data/catalog';
 import type { StoreSchedule, StoreScheduleStatus } from '../types/order';
 import { DEFAULT_CLOSED_MESSAGE, formatCloseTimeVi } from '../utils/orderLogic';
@@ -7,6 +7,8 @@ interface ClosedStoreScreenProps {
   schedule: StoreSchedule;
   status: StoreScheduleStatus;
   isAdmin: boolean;
+  savingSchedule?: boolean;
+  onQuickOpenStore: () => void;
   onOpenOrderTracking: () => void;
   onOpenAdminSettings: () => void;
   onToggleAdminPreview: () => void;
@@ -16,6 +18,8 @@ export function ClosedStoreScreen({
   schedule,
   status,
   isAdmin,
+  savingSchedule = false,
+  onQuickOpenStore,
   onOpenOrderTracking,
   onOpenAdminSettings,
   onToggleAdminPreview,
@@ -85,14 +89,24 @@ export function ClosedStoreScreen({
                 <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Bạn đang đăng nhập với quyền Admin</span>
               </p>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="closed-screen-open-web-btn"
+                  disabled={savingSchedule}
+                  onClick={onQuickOpenStore}
+                  className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#18804E] hover:bg-[#14653E] shadow-[0_3px_0_#0F4D2F] active:translate-y-[1px] disabled:opacity-60 rounded-2xl transition-all cursor-pointer"
+                >
+                  <Unlock className="w-4 h-4" aria-hidden="true" />
+                  <span>{savingSchedule ? 'Đang mở web...' : 'Mở web ngay'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={onOpenAdminSettings}
                   className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-[#D43F6B] hover:bg-[#BE315B] shadow-[0_3px_0_#9E2448] active:translate-y-[1px] rounded-2xl transition-all cursor-pointer"
                 >
                   <Clock className="w-4 h-4" aria-hidden="true" />
-                  <span>Mở lại web / Hẹn giờ mới</span>
+                  <span>Hẹn giờ mở web</span>
                 </button>
                 <button
                   type="button"

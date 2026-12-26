@@ -128,6 +128,14 @@ function toDatetimeLocalValue(epochMs: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function formatDurationSummaryVi(days: number, hours: number, minutes: number): string {
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days} ngày`);
+  if (hours > 0) parts.push(`${hours} giờ`);
+  if (minutes > 0) parts.push(`${minutes} phút`);
+  return parts.join(' ');
+}
+
 export function SettingsModal({
   open,
   settings,
@@ -297,6 +305,7 @@ export function SettingsModal({
     durationMinutes
   );
   const hasValidDuration = durationDays > 0 || durationHours > 0 || durationMinutes > 0;
+  const durationSummary = formatDurationSummaryVi(durationDays, durationHours, durationMinutes);
 
   const handleApplyDurationTimer = async () => {
     if (!isAdmin) return;
@@ -804,14 +813,37 @@ export function SettingsModal({
                 </div>
 
                 {isAdmin && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {scheduleStatus.isOpen ? (
+                      <button
+                        type="button"
+                        data-testid="banner-close-web-btn"
+                        disabled={savingSchedule}
+                        onClick={() => void handleManualCloseNow()}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#C82838] bg-white hover:bg-[#FEE2E2] border border-[#F5C6C6] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <Power className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{savingSchedule ? 'Đang lưu...' : 'Đóng web ngay'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="banner-open-web-btn"
+                        disabled={savingSchedule}
+                        onClick={() => void handleOpenAlways()}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#18804E] hover:bg-[#14653E] shadow-[0_2px_0_#0F4D2F] active:translate-y-[1px] disabled:opacity-60 rounded-xl transition-all cursor-pointer"
+                      >
+                        <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{savingSchedule ? 'Đang mở...' : 'Mở web ngay'}</span>
+                      </button>
+                    )}
                     <span className="text-xs font-semibold truncate max-w-[180px]">
                       {adminDisplayLabel}
                     </span>
                     <button
                       type="button"
                       onClick={() => void onSignOutAdmin()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-white/80 hover:bg-white border border-current/20 rounded-xl cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-white/80 hover:bg-white border border-current/20 rounded-xl cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Thoát</span>
@@ -1151,27 +1183,76 @@ export function SettingsModal({
                     </div>
                   </div>
 
-                  {/* 4. Instant Close / Always Open Quick Controls */}
-                  <div className="pt-3 border-t border-dashed border-[#F5CBD8] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      disabled={savingSchedule}
-                      onClick={() => void handleManualCloseNow()}
-                      className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#C82838] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#F5C6C6] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <Power className="w-4 h-4" aria-hidden="true" />
-                      <span>Đóng web ngay lập tức</span>
-                    </button>
+                  {/* 4. Instant Open / Timed Open / Close Quick Controls */}
+                  <div className="pt-3 border-t border-dashed border-[#F5CBD8] space-y-2.5">
+                    <h3 className="text-sm font-bold text-[#3B2118]">
+                      4. Bật / tắt web nhanh
+                    </h3>
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5">
+                      <button
+                        type="button"
+                        data-testid="close-web-now-btn"
+                        disabled={savingSchedule || scheduleStatus.reason === 'manual_closed'}
+                        onClick={() => void handleManualCloseNow()}
+                        className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#C82838] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#F5C6C6] disabled:opacity-60 rounded-2xl transition-colors cursor-pointer"
+                      >
+                        <Power className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {scheduleStatus.reason === 'manual_closed'
+                            ? 'Web đang đóng'
+                            : 'Đóng web ngay lập tức'}
+                        </span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={savingSchedule}
-                      onClick={() => void handleOpenAlways()}
-                      className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#145C39] bg-[#EEF9F3] hover:bg-[#DCF4E7] border border-[#BFE6D0] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
-                    >
-                      <Unlock className="w-4 h-4" aria-hidden="true" />
-                      <span>Mở không giới hạn (tắt hẹn giờ)</span>
-                    </button>
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
+                        {scheduleStatus.reason !== 'timed_open' && hasValidDuration && (
+                          <button
+                            type="button"
+                            data-testid="open-web-timed-btn"
+                            disabled={savingSchedule}
+                            onClick={() => void handleApplyDurationTimer()}
+                            className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#D43F6B] bg-[#FFEFF4] hover:bg-[#FFE0EA] border border-[#F5C5D4] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
+                          >
+                            <Clock className="w-4 h-4" aria-hidden="true" />
+                            <span>{`Mở web (hẹn ${durationSummary})`}</span>
+                          </button>
+                        )}
+
+                        {scheduleStatus.reason === 'timed_open' ? (
+                          <button
+                            type="button"
+                            data-testid="open-always-btn"
+                            disabled={savingSchedule}
+                            onClick={() => void handleOpenAlways()}
+                            className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#145C39] bg-[#EEF9F3] hover:bg-[#DCF4E7] border border-[#BFE6D0] disabled:opacity-50 rounded-2xl transition-colors cursor-pointer"
+                          >
+                            <Unlock className="w-4 h-4" aria-hidden="true" />
+                            <span>Mở không giới hạn (tắt hẹn giờ)</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid="open-web-now-btn"
+                            disabled={savingSchedule || scheduleStatus.reason === 'always_open'}
+                            onClick={() => void handleOpenAlways()}
+                            className={`min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold rounded-2xl transition-all cursor-pointer disabled:opacity-60 ${
+                              scheduleStatus.isOpen
+                                ? 'text-[#145C39] bg-[#EEF9F3] border border-[#BFE6D0]'
+                                : 'text-white bg-[#18804E] hover:bg-[#14653E] shadow-[0_3px_0_#0F4D2F] active:translate-y-[1px]'
+                            }`}
+                          >
+                            <Unlock className="w-4 h-4" aria-hidden="true" />
+                            <span>
+                              {savingSchedule
+                                ? 'Đang mở web...'
+                                : scheduleStatus.reason === 'always_open'
+                                  ? 'Đang mở web'
+                                  : 'Mở web ngay'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}

@@ -66,6 +66,7 @@ import {
   canUnlockAgreement,
   collectAllStorefrontProducts,
   createOrderCode,
+  DEFAULT_CLOSED_MESSAGE,
   DEFAULT_STORE_SCHEDULE,
   evaluateBrandAvailability,
   evaluateStoreSchedule,
@@ -1229,6 +1230,9 @@ export default function App() {
   };
 
   const handleSaveStoreSchedule = async (next: StoreSchedule): Promise<boolean> => {
+    const prevStatus = evaluateStoreSchedule(storeSchedule, Date.now());
+    const wasClosed = !prevStatus.isOpen;
+    const wasTimedOpen = prevStatus.reason === 'timed_open';
     setSavingSchedule(true);
     const stampedAtMs = Date.now();
     const stampedNext: StoreSchedule = {
@@ -1267,6 +1271,10 @@ export default function App() {
         showToast(`Đã mở web! Tự động đóng lúc ${formatCloseTimeVi(finalizedSchedule.closeAtMs)}.`);
       } else if (finalizedSchedule.mode === 'manual_closed') {
         showToast('Đã đóng web ngay lập tức cho tất cả khách hàng.');
+      } else if (wasClosed) {
+        showToast('Đã mở web ngay lập tức cho tất cả khách hàng!');
+      } else if (wasTimedOpen) {
+        showToast('Đã chuyển sang mở web không giới hạn (tắt hẹn giờ).');
       } else {
         showToast('Đã lưu cài đặt giờ mở web!');
       }
@@ -1357,6 +1365,15 @@ export default function App() {
             schedule={storeSchedule}
             status={scheduleStatus}
             isAdmin={isAdmin}
+            savingSchedule={savingSchedule}
+            onQuickOpenStore={() => {
+              void handleSaveStoreSchedule({
+                mode: 'always_open',
+                closeAtMs: 0,
+                batchLabel: storeSchedule.batchLabel || settings.batchLabel,
+                closedMessage: storeSchedule.closedMessage || DEFAULT_CLOSED_MESSAGE,
+              });
+            }}
             onOpenOrderTracking={() => {
               setStep(5);
               scrollToPageTop();
