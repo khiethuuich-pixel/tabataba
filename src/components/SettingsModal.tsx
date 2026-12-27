@@ -545,7 +545,7 @@ export function SettingsModal({
     try {
       await navigator.clipboard.writeText(vaultKeyLine);
       setCopiedVaultKey(true);
-      onNotify('Đã copy dòng ADMIN_VAULT_KEY! Bạn chỉ cần dán thay dòng 12 trong Apps Script rồi bấm Deploy phiên bản mới.');
+      onNotify('Đã copy dòng ADMIN_VAULT_KEY! Bạn chỉ cần dán thay dòng 13 (var ADMIN_VAULT_KEY) trong Apps Script rồi vào Deploy → Manage deployments → Edit → chọn New version → Deploy.');
       setTimeout(() => setCopiedVaultKey(false), 2500);
     } catch {
       onNotify('Không thể copy tự động, hãy bấm "Copy Apps Script v4".');

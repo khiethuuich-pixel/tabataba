@@ -153,18 +153,21 @@ test('API persists brand controls via Vercel Redis across cold starts without ca
 
   let gasStateCalls = 0;
   let gasOrderWrites = 0;
-  const mockGasFetch: typeof fetch = async (_url, init) => {
+  let lastGasOrderUrl = '';
+  const mockGasFetch: typeof fetch = async (url, init) => {
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     if (body.action === 'store_state_get' || body.action === 'store_state_save') {
       gasStateCalls += 1;
       return new Response(JSON.stringify({ ok: false }), { status: 500 });
     }
+    lastGasOrderUrl = String(url);
     gasOrderWrites += 1;
     return new Response(JSON.stringify({ ok: true, rows_written: 1, message: 'OK' }), { status: 200 });
   };
 
   const redisConfig = { url: 'https://buri-test.upstash.io', token: 'tok-test' };
   const gasUrl = 'https://script.google.com/macros/s/AKfycbOldAppsScriptUnchanged/exec';
+  const updatedGasUrl = 'https://script.google.com/macros/s/AKfycbUpdatedRedisAppsScriptNew123/exec';
 
   const app1 = createApiApp({
     rootDir: tmpDir1,
@@ -184,7 +187,7 @@ test('API persists brand controls via Vercel Redis across cold starts without ca
     const statusJson = (await statusRes.json()) as { storeStateBackend: string };
     assert.equal(statusJson.storeStateBackend, 'redis');
 
-    // 2. Admin closes DODO and opens Đồ bóp của bạn Q -> persisted to Redis with ZERO GAS state calls
+    // 2. Admin closes DODO, opens Đồ bóp của bạn Q, and updates gasUrl -> persisted to Redis with ZERO GAS state calls
     const loginRes = await fetch(`${url1}/api/admin/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -196,6 +199,7 @@ test('API persists brand controls via Vercel Redis across cold starts without ca
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
+        gasUrl: updatedGasUrl,
         brandControls: {
           brand_0707toyclub: { enabled: true },
           brand_do_bop_cua_ban_q: { enabled: true },
@@ -296,6 +300,7 @@ test('API persists brand controls via Vercel Redis across cold starts without ca
     });
     assert.equal(qRes.status, 200);
     assert.equal(gasOrderWrites, 1);
+    assert.equal(lastGasOrderUrl, updatedGasUrl);
     assert.equal(gasStateCalls, 0);
   } finally {
     try {

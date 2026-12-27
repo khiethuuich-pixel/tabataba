@@ -1296,6 +1296,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     const effectiveState = await getEffectiveStoreState(effectiveGasUrl, {
       forceFresh: Boolean(redisConfig),
     });
+    const savedStateGasUrl = parseAllowedGasUrl(effectiveState.shopSettings?.gasUrl);
+    if (savedStateGasUrl && !LEGACY_RETIRED_GAS_URLS.has(savedStateGasUrl)) {
+      parsedUrl = new URL(savedStateGasUrl);
+    }
     const availabilityCheck = validateOrderAvailability({
       rows,
       schedule: effectiveState.schedule,
