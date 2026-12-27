@@ -1845,8 +1845,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     const ai = new GoogleGenAI({
       apiKey,
       httpOptions: {
-        timeout: 12_000,
-        retryOptions: { attempts: 1 },
         headers: { 'User-Agent': 'aistudio-build' },
       },
     });
@@ -1913,14 +1911,17 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
     for (const candidate of modelCandidates) {
       try {
-        const interaction = await ai.interactions.create({
-          model: candidate.model,
-          store: false,
-          ...(candidate.useLowThinking ? { generation_config: { thinking_level: 'low' as const } } : {}),
-          system_instruction: billSystemInstruction,
-          input: billInput,
-          response_format: billResponseFormat,
-        });
+        const interaction = await ai.interactions.create(
+          {
+            model: candidate.model,
+            store: false,
+            ...(candidate.useLowThinking ? { generation_config: { thinking_level: 'low' as const } } : {}),
+            system_instruction: billSystemInstruction,
+            input: billInput,
+            response_format: billResponseFormat,
+          },
+          { timeout: 12_000, maxRetries: 0 }
+        );
 
         const rawOutput = interaction.output_text?.trim() || '';
         const cleanJson = rawOutput
@@ -1950,6 +1951,8 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     if (!extracted) {
       const isTimeout =
         lastErrorName === 'AbortError' ||
+        lastErrorName === 'TimeoutError' ||
+        lastErrorName === 'APIConnectionTimeoutError' ||
         lastErrorStatus === 408 ||
         lastErrorStatus === 504 ||
         /abort|timeout/i.test(lastErrorMsg);
