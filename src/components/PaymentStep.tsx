@@ -285,6 +285,8 @@ export function PaymentStep({
     setSubmitError('');
     setBillAiChecking(true);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
     try {
       const { previewUrl, base64, thumbBase64, mimeType } = await compressImageForBillVerify(file);
       setBillPreviewUrl(previewUrl);
@@ -295,6 +297,7 @@ export function PaymentStep({
       const res = await fetch('/api/payments/verify-bill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           orderCode,
           expectedAmount: cartSummary.subtotalVnd,
@@ -308,7 +311,11 @@ export function PaymentStep({
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!data) {
         setBillAiVerified(false);
-        setBillAiMessage('Không thể kết nối máy chủ kiểm tra bill lúc này. Vui lòng thử lại.');
+        setBillAiMessage(
+          res.status === 504 || res.status === 408
+            ? 'Hệ thống AI kiểm tra bill đang phản hồi chậm. Vui lòng thử tải lại ảnh bill sau ít giây (mã đơn của bạn vẫn được giữ nguyên).'
+            : 'Không thể kết nối máy chủ kiểm tra bill lúc này. Vui lòng thử lại.'
+        );
         return;
       }
 
@@ -333,11 +340,17 @@ export function PaymentStep({
       } else {
         setPaymentProofToken('');
       }
-    } catch {
+    } catch (err) {
+      const isTimeout = err instanceof DOMException && err.name === 'AbortError';
       setBillAiVerified(false);
       setPaymentProofToken('');
-      setBillAiMessage('Không thể đọc ảnh bill lúc này. Vui lòng chụp lại màn hình bill rõ nét hơn.');
+      setBillAiMessage(
+        isTimeout
+          ? 'Hệ thống AI kiểm tra bill đang phản hồi chậm. Vui lòng thử tải lại ảnh bill sau ít giây (mã đơn và giỏ hàng vẫn được giữ nguyên).'
+          : 'Không thể đọc ảnh bill lúc này. Vui lòng chụp lại màn hình bill rõ nét hơn.'
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       setBillAiChecking(false);
     }
   };

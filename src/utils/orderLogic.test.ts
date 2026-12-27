@@ -24,6 +24,7 @@ import {
   canUnlockAgreement,
   collectAllStorefrontProducts,
   collectBrandFilterNames,
+  computeCartSignature,
   countCoreRulesRead,
   createOrderCode,
   evaluateBrandAvailability,
@@ -52,6 +53,7 @@ import {
   pruneHiddenBrandItemsFromCart,
   resolveCatalogBrandPages,
   resolveEffectiveSheetTab,
+  resolveRestoredOrderCode,
   resolveStepAccess,
   resolveTrackedItemBrand,
   resolveTrackedOrderBrands,
@@ -186,6 +188,56 @@ test('createOrderCode generates strictly unique, non-repeating codes even within
     seen.add(code);
   }
   assert.equal(seen.size, 500);
+});
+
+test('resolveRestoredOrderCode preserves orderCode across reloads when cart is unchanged and rotates when cart changes or expires', () => {
+  const now = 1_798_368_000_000;
+  const sig1 = computeCartSignature({ M03: 1, M02: 2 });
+  const sig2 = computeCartSignature({ M02: 2, M03: 1, M05: 0 });
+  assert.equal(sig1, 'M02:2|M03:1');
+  assert.equal(sig2, sig1);
+
+  const snapshot = {
+    orderCode: 'BT2712-ATXZUQQP',
+    cartSignature: sig1,
+    updatedAtMs: now - 60_000,
+  };
+
+  // Reload with identical cart restores the exact same orderCode
+  assert.equal(
+    resolveRestoredOrderCode({
+      snapshot,
+      cart: { M03: 1, M02: 2 },
+      nowMs: now,
+    }),
+    'BT2712-ATXZUQQP'
+  );
+
+  // Changed cart rotates to a brand-new orderCode
+  const changedCode = resolveRestoredOrderCode({
+    snapshot,
+    cart: { M02: 1 },
+    nowMs: now,
+  });
+  assert.notEqual(changedCode, 'BT2712-ATXZUQQP');
+  assert.match(changedCode, /^BT\d{4}-[A-Z2-9]{8}$/);
+
+  // Already-submitted orderCode in excludeCodes is never reused
+  const excludedCode = resolveRestoredOrderCode({
+    snapshot,
+    cart: { M03: 1, M02: 2 },
+    excludeCodes: ['BT2712-ATXZUQQP'],
+    nowMs: now,
+  });
+  assert.notEqual(excludedCode, 'BT2712-ATXZUQQP');
+
+  // Expired snapshot (>24h) rotates to a brand-new orderCode
+  const expiredCode = resolveRestoredOrderCode({
+    snapshot: { ...snapshot, updatedAtMs: now - 25 * 60 * 60 * 1000 },
+    cart: { M03: 1, M02: 2 },
+    nowMs: now,
+  });
+  assert.notEqual(expiredCode, 'BT2712-ATXZUQQP');
 });
 
 test('strict payment gate blocks fake/unverified uploads and underpayment, unlocks only on server-verified proof', () => {

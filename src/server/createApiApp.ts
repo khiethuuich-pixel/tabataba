@@ -1837,110 +1837,163 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
 
     const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
 
-    try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
+    const modelCandidates: Array<{ model: string; useLowThinking: boolean }> = [
+      { model: 'gemini-helium', useLowThinking: true },
+      { model: 'gemini-3.5-flash-lite', useLowThinking: false },
+    ];
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        store: false,
-        generation_config: { thinking_level: 'low' },
-        system_instruction:
-          'Bạn là chuyên gia kiểm duyệt chống gian lận hóa đơn (bill) chuyển khoản ngân hàng Việt Nam (VCB, MB, Techcombank, BIDV, VietinBank, ACB, TPBank, VPBank, MoMo, ZaloPay...). ' +
-          'Chỉ đánh dấu isBankTransferReceipt = true nếu ảnh THẬT SỰ là biên lai / màn hình kết quả giao dịch chuyển khoản ngân hàng hoặc ví điện tử. ' +
-          'Mọi ảnh không phải bill (ảnh meme, ảnh chụp sản phẩm, ảnh mã QR chưa chuyển tiền, ảnh văn bản/quẻ bói, màn hình nhập lệnh chưa bấm xác nhận, ảnh cắt ghép/mờ không đọc được số tiền) PHẢI trả về isBankTransferReceipt = false hoặc isSuccessfulStatus = false. ' +
-          'Trích xuất chính xác từng con số thực tế nhìn thấy trong ảnh, TUYỆT ĐỐI không tự suy diễn hay điền theo số tiền/mã đơn kỳ vọng.',
-        input: [
-          {
-            type: 'image',
-            mime_type: normalizedMime,
-            data: imageBase64,
-          },
-          {
-            type: 'text',
-            text:
-              'Hãy đọc và kiểm tra thật kỹ ảnh tải lên này. Trả về JSON gồm:\n' +
-              '- isBankTransferReceipt: true nếu đúng là biên lai chuyển khoản ngân hàng/ví điện tử, ngược lại false.\n' +
-              '- isSuccessfulStatus: true nếu bill thể hiện rõ giao dịch ĐÃ THÀNH CÔNG (Chuyển tiền thành công / Giao dịch thành công / Completed), false nếu đang chờ, lỗi, hoặc mới là màn hình xác nhận trước khi chuyển.\n' +
-              '- detectedAmountVnd: số tiền chuyển khoản thực tế nhìn thấy trên bill tính bằng VND (số nguyên, ví dụ 91000; nếu không thấy trả về 0).\n' +
-              '- detectedRecipientAccount: số tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
-              '- detectedRecipientName: tên chủ tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
-              '- detectedMemo: toàn bộ nội dung/lời nhắn chuyển khoản nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
-              '- detectedTxRef: mã giao dịch/FT/mã tham chiếu ngân hàng nếu có (chuỗi rỗng nếu không thấy).\n' +
-              '- rejectionReasonVi: nếu ảnh không hợp lệ, nêu rõ 1 câu tiếng Việt ngắn gọn lý do từ chối.',
-          },
-        ],
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              isBankTransferReceipt: { type: 'boolean' },
-              isSuccessfulStatus: { type: 'boolean' },
-              detectedAmountVnd: { type: 'number' },
-              detectedRecipientAccount: { type: 'string' },
-              detectedRecipientName: { type: 'string' },
-              detectedMemo: { type: 'string' },
-              detectedTxRef: { type: 'string' },
-              rejectionReasonVi: { type: 'string' },
-            },
-            required: [
-              'isBankTransferReceipt',
-              'isSuccessfulStatus',
-              'detectedAmountVnd',
-              'detectedRecipientAccount',
-              'detectedRecipientName',
-              'detectedMemo',
-              'detectedTxRef',
-              'rejectionReasonVi',
-            ],
-          },
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        timeout: 12_000,
+        retryOptions: { attempts: 1 },
+        headers: { 'User-Agent': 'aistudio-build' },
+      },
+    });
+
+    const billInput = [
+      {
+        type: 'image' as const,
+        mime_type: normalizedMime,
+        data: imageBase64,
+      },
+      {
+        type: 'text' as const,
+        text:
+          'Hãy đọc và kiểm tra thật kỹ ảnh tải lên này. Trả về JSON gồm:\n' +
+          '- isBankTransferReceipt: true nếu đúng là biên lai chuyển khoản ngân hàng/ví điện tử, ngược lại false.\n' +
+          '- isSuccessfulStatus: true nếu bill thể hiện rõ giao dịch ĐÃ THÀNH CÔNG (Chuyển tiền thành công / Giao dịch thành công / Completed), false nếu đang chờ, lỗi, hoặc mới là màn hình xác nhận trước khi chuyển.\n' +
+          '- detectedAmountVnd: số tiền chuyển khoản thực tế nhìn thấy trên bill tính bằng VND (số nguyên, ví dụ 91000; nếu không thấy trả về 0).\n' +
+          '- detectedRecipientAccount: số tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+          '- detectedRecipientName: tên chủ tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+          '- detectedMemo: toàn bộ nội dung/lời nhắn chuyển khoản nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+          '- detectedTxRef: mã giao dịch/FT/mã tham chiếu ngân hàng nếu có (chuỗi rỗng nếu không thấy).\n' +
+          '- rejectionReasonVi: nếu ảnh không hợp lệ, nêu rõ 1 câu tiếng Việt ngắn gọn lý do từ chối.',
+      },
+    ];
+
+    const billSystemInstruction =
+      'Bạn là chuyên gia kiểm duyệt chống gian lận hóa đơn (bill) chuyển khoản ngân hàng Việt Nam (VCB, MB, Techcombank, BIDV, VietinBank, ACB, TPBank, VPBank, MoMo, ZaloPay...). ' +
+      'Chỉ đánh dấu isBankTransferReceipt = true nếu ảnh THẬT SỰ là biên lai / màn hình kết quả giao dịch chuyển khoản ngân hàng hoặc ví điện tử. ' +
+      'Mọi ảnh không phải bill (ảnh meme, ảnh chụp sản phẩm, ảnh mã QR chưa chuyển tiền, ảnh văn bản/quẻ bói, màn hình nhập lệnh chưa bấm xác nhận, ảnh cắt ghép/mờ không đọc được số tiền) PHẢI trả về isBankTransferReceipt = false hoặc isSuccessfulStatus = false. ' +
+      'Trích xuất chính xác từng con số thực tế nhìn thấy trong ảnh, TUYỆT ĐỐI không tự suy diễn hay điền theo số tiền/mã đơn kỳ vọng.';
+
+    const billResponseFormat = {
+      type: 'text' as const,
+      mime_type: 'application/json' as const,
+      schema: {
+        type: 'object',
+        properties: {
+          isBankTransferReceipt: { type: 'boolean' },
+          isSuccessfulStatus: { type: 'boolean' },
+          detectedAmountVnd: { type: 'number' },
+          detectedRecipientAccount: { type: 'string' },
+          detectedRecipientName: { type: 'string' },
+          detectedMemo: { type: 'string' },
+          detectedTxRef: { type: 'string' },
+          rejectionReasonVi: { type: 'string' },
         },
-      });
+        required: [
+          'isBankTransferReceipt',
+          'isSuccessfulStatus',
+          'detectedAmountVnd',
+          'detectedRecipientAccount',
+          'detectedRecipientName',
+          'detectedMemo',
+          'detectedTxRef',
+          'rejectionReasonVi',
+        ],
+      },
+    };
 
-      const rawOutput = interaction.output_text?.trim() || '';
-      const extracted = JSON.parse(rawOutput) as ExtractedBillReceipt;
+    let extracted: ExtractedBillReceipt | null = null;
+    let lastErrorStatus = 0;
+    let lastErrorName = '';
+    let lastErrorMsg = '';
 
-      const evaluation = evaluateExtractedBillReceipt(extracted, {
-        orderCode,
-        expectedAmount,
-        expectedBankAccount,
-        expectedBankHolder,
-      });
+    for (const candidate of modelCandidates) {
+      try {
+        const interaction = await ai.interactions.create({
+          model: candidate.model,
+          store: false,
+          ...(candidate.useLowThinking ? { generation_config: { thinking_level: 'low' as const } } : {}),
+          system_instruction: billSystemInstruction,
+          input: billInput,
+          response_format: billResponseFormat,
+        });
 
-      const paymentProofToken = evaluation.verified
-        ? createPaymentProofToken(
-            {
-              orderCode,
-              expectedAmount,
-              verifiedAmount: evaluation.verifiedAmount,
-              method: 'ai_bill',
-              txRef: evaluation.txRef,
-              billImageSha256: computeBillImageHash(imageBase64),
-            },
-            sessionSecret
-          )
-        : '';
-
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({
-        verified: evaluation.verified,
-        reasonCode: evaluation.reasonCode,
-        verifiedAmount: evaluation.verifiedAmount,
-        txRef: evaluation.txRef,
-        paymentProofToken,
-        message: evaluation.message,
-      });
-    } catch {
-      res.status(502).json({
-        verified: false,
-        message:
-          'Không thể đọc ảnh bill lúc này. Vui lòng chọn ảnh chụp màn hình bill rõ nét hơn rồi thử lại nha.',
-      });
+        const rawOutput = interaction.output_text?.trim() || '';
+        const cleanJson = rawOutput
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        extracted = JSON.parse(cleanJson) as ExtractedBillReceipt;
+        break;
+      } catch (err) {
+        const errObj = err as { status?: number; statusCode?: number; name?: string; message?: string };
+        lastErrorStatus = Number(errObj?.status ?? errObj?.statusCode ?? 0) || 0;
+        lastErrorName = String(errObj?.name || 'Error');
+        lastErrorMsg = String(errObj?.message || err || '').slice(0, 240);
+        console.error('[verify-bill] model failed:', {
+          model: candidate.model,
+          status: lastErrorStatus,
+          name: lastErrorName,
+          message: lastErrorMsg,
+        });
+        if (lastErrorStatus === 401 || lastErrorStatus === 403) {
+          break;
+        }
+      }
     }
+
+    res.setHeader('Cache-Control', 'no-store');
+    if (!extracted) {
+      const isTimeout =
+        lastErrorName === 'AbortError' ||
+        lastErrorStatus === 408 ||
+        lastErrorStatus === 504 ||
+        /abort|timeout/i.test(lastErrorMsg);
+      const isRateLimited = lastErrorStatus === 429;
+      res.status(isTimeout ? 504 : isRateLimited ? 429 : 502).json({
+        verified: false,
+        message: isTimeout
+          ? 'Hệ thống AI kiểm tra bill đang phản hồi chậm. Vui lòng thử tải lại ảnh bill sau ít giây (mã đơn của bạn vẫn được giữ nguyên).'
+          : isRateLimited
+            ? 'Hệ thống AI kiểm tra bill đang quá tải tạm thời. Vui lòng đợi vài giây rồi thử lại nha (mã đơn của bạn vẫn được giữ nguyên).'
+            : 'Không thể đọc ảnh bill lúc này. Vui lòng chọn ảnh chụp màn hình bill rõ nét hơn rồi thử lại nha.',
+      });
+      return;
+    }
+
+    const evaluation = evaluateExtractedBillReceipt(extracted, {
+      orderCode,
+      expectedAmount,
+      expectedBankAccount,
+      expectedBankHolder,
+    });
+
+    const paymentProofToken = evaluation.verified
+      ? createPaymentProofToken(
+          {
+            orderCode,
+            expectedAmount,
+            verifiedAmount: evaluation.verifiedAmount,
+            method: 'ai_bill',
+            txRef: evaluation.txRef,
+            billImageSha256: computeBillImageHash(imageBase64),
+          },
+          sessionSecret
+        )
+      : '';
+
+    res.json({
+      verified: evaluation.verified,
+      reasonCode: evaluation.reasonCode,
+      verifiedAmount: evaluation.verifiedAmount,
+      txRef: evaluation.txRef,
+      paymentProofToken,
+      message: evaluation.message,
+    });
   });
 
   // ==================== ADMIN AUTH STATUS ====================

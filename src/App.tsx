@@ -66,6 +66,7 @@ import {
   canNavigateToRulePage,
   canUnlockAgreement,
   collectAllStorefrontProducts,
+  computeCartSignature,
   createOrderCode,
   DEFAULT_CLOSED_MESSAGE,
   DEFAULT_STORE_SCHEDULE,
@@ -85,13 +86,28 @@ import {
   pruneHiddenBrandItemsFromCart,
   resolveCatalogBrandPages,
   resolveEffectiveSheetTab,
+  resolveRestoredOrderCode,
   resolveStepAccess,
   resolveVisibleBatchLabel,
   slugifyBrandId,
   validateCustomerInfo,
+  type PendingOrderSnapshot,
 } from './utils/orderLogic';
 
 const STORAGE_KEY = 'buri_tabadi_storefront_v10';
+const PENDING_ORDER_STORAGE_KEY = 'buri_tabadi_pending_order_v1';
+
+function readPendingOrderSnapshot(): Partial<PendingOrderSnapshot> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_ORDER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<PendingOrderSnapshot>) : null;
+  } catch {
+    return null;
+  }
+}
 
 interface PersistedState {
   settings: ShopSettings;
@@ -223,11 +239,11 @@ export default function App() {
     isAutostart ? getAllRulePartIds(initial.ruleDeck) : []
   );
   const [orderCode, setOrderCode] = useState<string>(() =>
-    createOrderCode(
-      new Date(),
-      undefined,
-      initial.orderHistory.map((o) => o.orderCode)
-    )
+    resolveRestoredOrderCode({
+      snapshot: isAutostart ? null : readPendingOrderSnapshot(),
+      cart: initial.cart,
+      excludeCodes: initial.orderHistory.map((o) => o.orderCode),
+    })
   );
   const [submittedOrder, setSubmittedOrder] = useState<SubmittedOrder | null>(null);
   const [orderHistory, setOrderHistory] = useState<SubmittedOrder[]>(initial.orderHistory);
@@ -685,6 +701,25 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [settings, storeSchedule, products, ruleDeck, cart, orderHistory]);
+
+  useEffect(() => {
+    if (isAutostart) return;
+    try {
+      const cartSignature = computeCartSignature(cart);
+      if (submittedOrder || !cartSignature || !orderCode) {
+        window.localStorage.removeItem(PENDING_ORDER_STORAGE_KEY);
+        return;
+      }
+      const snapshot: PendingOrderSnapshot = {
+        orderCode,
+        cartSignature,
+        updatedAtMs: Date.now(),
+      };
+      window.localStorage.setItem(PENDING_ORDER_STORAGE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [isAutostart, orderCode, cart, submittedOrder]);
 
   useEffect(() => {
     document.body.dataset.step = String(step);

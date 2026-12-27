@@ -510,6 +510,57 @@ export function createOrderCode(
   return fallback;
 }
 
+export const PENDING_ORDER_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export interface PendingOrderSnapshot {
+  orderCode: string;
+  cartSignature: string;
+  updatedAtMs: number;
+}
+
+export function computeCartSignature(cart: Record<string, number>): string {
+  return Object.entries(cart)
+    .map(([key, rawQty]) => [key.trim(), Math.floor(Number(rawQty) || 0)] as const)
+    .filter(([key, qty]) => key.length > 0 && qty > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, qty]) => `${key}:${qty}`)
+    .join('|');
+}
+
+export function resolveRestoredOrderCode(params: {
+  snapshot: Partial<PendingOrderSnapshot> | null | undefined;
+  cart: Record<string, number>;
+  excludeCodes?: Iterable<string>;
+  nowMs?: number;
+  date?: Date;
+}): string {
+  const nowMs = params.nowMs ?? Date.now();
+  const signature = computeCartSignature(params.cart);
+  const savedCode = typeof params.snapshot?.orderCode === 'string' ? params.snapshot.orderCode.trim() : '';
+  const savedSig = typeof params.snapshot?.cartSignature === 'string' ? params.snapshot.cartSignature : '';
+  const savedTs = Number(params.snapshot?.updatedAtMs || 0);
+  const blocked = new Set<string>();
+  if (params.excludeCodes) {
+    for (const c of params.excludeCodes) {
+      if (c) blocked.add(c.trim().toUpperCase());
+    }
+  }
+  const freshEnough = Number.isFinite(savedTs) && savedTs > 0 && nowMs - savedTs < PENDING_ORDER_TTL_MS;
+  const validFormat = /^BT\d{4}-[A-Z2-9]{4,10}$/.test(savedCode);
+
+  if (
+    signature.length > 0 &&
+    savedSig === signature &&
+    freshEnough &&
+    validFormat &&
+    !blocked.has(savedCode.toUpperCase())
+  ) {
+    return savedCode;
+  }
+
+  return createOrderCode(params.date ?? new Date(nowMs), undefined, params.excludeCodes);
+}
+
 export function canUnlockAgreement(readRuleIndices: number[]): boolean {
   const set = new Set(readRuleIndices);
   return CORE_RULE_INDICES.every((idx) => set.has(idx));
