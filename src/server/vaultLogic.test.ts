@@ -495,8 +495,31 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('function buildBillDriveIndex()'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('backfillHistoricalOrdersToVault(ss, true)'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes("sheet_layout: 'v2_formatted'"));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('function unmergeIntersectingRanges('));
+  assert.ok(BURI_APPS_SCRIPT_CODE.includes('range.getMergedRanges()'));
   assert.ok(!BURI_APPS_SCRIPT_CODE.includes('.setFormula(\'=HYPERLINK('));
   assert.doesNotThrow(() => new Function(BURI_APPS_SCRIPT_CODE));
+
+  const runUnmerge = new Function(
+    `${BURI_APPS_SCRIPT_CODE}\nreturn unmergeIntersectingRanges;`
+  )() as (range: { getMergedRanges: () => Array<{ breakApart: () => void }>; breakApart: () => void }) => void;
+  let widerMergeBroken = false;
+  let partialBreakCalled = false;
+  runUnmerge({
+    getMergedRanges: () => [
+      {
+        breakApart: () => {
+          widerMergeBroken = true;
+        },
+      },
+    ],
+    breakApart: () => {
+      partialBreakCalled = true;
+      throw new Error('partial merge');
+    },
+  });
+  assert.equal(widerMergeBroken, true);
+  assert.equal(partialBreakCalled, false);
 
   const mockFetch = (async () =>
     new Response(

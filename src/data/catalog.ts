@@ -995,6 +995,20 @@ function rescueStrandedOrdersBelowFooter(sheet, summaryRow) {
   return summaryRow;
 }
 
+function unmergeIntersectingRanges(range) {
+  if (!range) return;
+  if (typeof range.getMergedRanges === 'function') {
+    var mergedRanges = range.getMergedRanges();
+    for (var i = 0; i < mergedRanges.length; i++) {
+      mergedRanges[i].breakApart();
+    }
+    return;
+  }
+  try {
+    range.breakApart();
+  } catch (e) {}
+}
+
 function ensureFormattedOrderTab(sheet) {
   var colCount = HEADERS.length;
   var tabName = sheet.getName();
@@ -1034,11 +1048,9 @@ function ensureFormattedOrderTab(sheet) {
   }
 
   // Định dạng Dòng 1: BURI TABADI - ORDER
-  try {
-    sheet.getRange(1, 1, 1, colCount).breakApart();
-  } catch (e1) {}
-  sheet
-    .getRange(1, 1, 1, colCount)
+  var row1Range = sheet.getRange(1, 1, 1, colCount);
+  unmergeIntersectingRanges(row1Range);
+  row1Range
     .merge()
     .setValue('BURI TABADI - ORDER')
     .setBackground('#F8CFD9')
@@ -1051,11 +1063,9 @@ function ensureFormattedOrderTab(sheet) {
   sheet.setRowHeight(1, 36);
 
   // Định dạng Dòng 2: Order: <Tên đợt/hãng>
-  try {
-    sheet.getRange(2, 1, 1, colCount).breakApart();
-  } catch (e2) {}
-  sheet
-    .getRange(2, 1, 1, colCount)
+  var row2Range = sheet.getRange(2, 1, 1, colCount);
+  unmergeIntersectingRanges(row2Range);
+  row2Range
     .merge()
     .setValue('Order: ' + tabName)
     .setBackground('#FFF0F5')
