@@ -1861,12 +1861,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           'Hãy đọc và kiểm tra thật kỹ ảnh tải lên này. Trả về JSON gồm:\n' +
           '- isBankTransferReceipt: true nếu đúng là biên lai chuyển khoản ngân hàng/ví điện tử, ngược lại false.\n' +
           '- isSuccessfulStatus: true nếu bill thể hiện rõ giao dịch ĐÃ THÀNH CÔNG (Chuyển tiền thành công / Giao dịch thành công / Completed), false nếu đang chờ, lỗi, hoặc mới là màn hình xác nhận trước khi chuyển.\n' +
-          '- detectedAmountVnd: số tiền chuyển khoản thực tế nhìn thấy trên bill tính bằng VND (số nguyên, ví dụ 91000; nếu không thấy trả về 0).\n' +
+          '- detectedAmountVnd: số tiền chuyển khoản thực tế nhìn thấy trên bill tính bằng VND dưới dạng số nguyên dương (ví dụ thấy "-131,000 VND" hoặc "131.000đ" thì trả về 131000; KHÔNG lấy phí giao dịch 0đ hay số dư còn lại; nếu không thấy trả về 0).\n' +
           '- detectedRecipientAccount: số tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
           '- detectedRecipientName: tên chủ tài khoản người nhận nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
-          '- detectedMemo: toàn bộ nội dung/lời nhắn chuyển khoản nhìn thấy trên bill (chuỗi rỗng nếu không thấy).\n' +
+          '- detectedMemo: chép NGUYÊN VĂN từng ký tự của toàn bộ nội dung/lời nhắn chuyển khoản nhìn thấy trên bill (nếu xuống dòng thì nối liền lại, tuyệt đối không bỏ sót ký tự nào; chuỗi rỗng nếu không thấy).\n' +
           '- detectedTxRef: mã giao dịch/FT/mã tham chiếu ngân hàng nếu có (chuỗi rỗng nếu không thấy).\n' +
-          '- rejectionReasonVi: nếu ảnh không hợp lệ, nêu rõ 1 câu tiếng Việt ngắn gọn lý do từ chối.',
+          '- rejectionReasonVi: nếu ảnh không hợp lệ, nêu rõ 1 câu tiếng Việt có dấu ngắn gọn lý do từ chối.',
       },
     ];
 
@@ -1874,7 +1874,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       'Bạn là chuyên gia kiểm duyệt chống gian lận hóa đơn (bill) chuyển khoản ngân hàng Việt Nam (VCB, MB, Techcombank, BIDV, VietinBank, ACB, TPBank, VPBank, MoMo, ZaloPay...). ' +
       'Chỉ đánh dấu isBankTransferReceipt = true nếu ảnh THẬT SỰ là biên lai / màn hình kết quả giao dịch chuyển khoản ngân hàng hoặc ví điện tử. ' +
       'Mọi ảnh không phải bill (ảnh meme, ảnh chụp sản phẩm, ảnh mã QR chưa chuyển tiền, ảnh văn bản/quẻ bói, màn hình nhập lệnh chưa bấm xác nhận, ảnh cắt ghép/mờ không đọc được số tiền) PHẢI trả về isBankTransferReceipt = false hoặc isSuccessfulStatus = false. ' +
-      'Trích xuất chính xác từng con số thực tế nhìn thấy trong ảnh, TUYỆT ĐỐI không tự suy diễn hay điền theo số tiền/mã đơn kỳ vọng.';
+      'Đọc cực kỳ cẩn thận từng ký tự trong nội dung chuyển khoản (đặc biệt chữ thường/hoa giống nhau như q/g/p/b/d, 0/O, 1/I/l, 2/Z, 5/S, 8/B). Trích xuất chính xác từng con số/ký tự thực tế nhìn thấy trong ảnh, TUYỆT ĐỐI không tự suy diễn hay điền theo số tiền/mã đơn kỳ vọng.';
 
     const billResponseFormat = {
       type: 'text' as const,
@@ -1905,6 +1905,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     };
 
     let extracted: ExtractedBillReceipt | null = null;
+    let usedModel = '';
     let lastErrorStatus = 0;
     let lastErrorName = '';
     let lastErrorMsg = '';
@@ -1929,6 +1930,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
           .replace(/\s*```$/i, '')
           .trim();
         extracted = JSON.parse(cleanJson) as ExtractedBillReceipt;
+        usedModel = candidate.model;
         break;
       } catch (err) {
         const errObj = err as { status?: number; statusCode?: number; name?: string; message?: string };
@@ -1974,6 +1976,21 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
       expectedBankAccount,
       expectedBankHolder,
     });
+
+    if (!evaluation.verified) {
+      console.warn('[verify-bill] rejected:', {
+        model: usedModel,
+        reasonCode: evaluation.reasonCode,
+        orderCode,
+        expectedAmount,
+        isBankTransferReceipt: extracted.isBankTransferReceipt,
+        isSuccessfulStatus: extracted.isSuccessfulStatus,
+        detectedAmountVnd: extracted.detectedAmountVnd,
+        detectedRecipientAccount: extracted.detectedRecipientAccount?.slice(0, 40),
+        detectedRecipientName: extracted.detectedRecipientName?.slice(0, 60),
+        detectedMemo: extracted.detectedMemo?.slice(0, 120),
+      });
+    }
 
     const paymentProofToken = evaluation.verified
       ? createPaymentProofToken(

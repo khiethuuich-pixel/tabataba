@@ -116,16 +116,19 @@ export function evaluateExtractedBillReceipt(
       expectedHolderNorm.includes(detectedHolderNorm));
 
   if (!accountMatches && !holderMatches) {
+    const readInfo = [extracted.detectedRecipientName?.trim(), extracted.detectedRecipientAccount?.trim()]
+      .filter(Boolean)
+      .join(' - ');
     return {
       verified: false,
       verifiedAmount: 0,
       txRef: '',
       reasonCode: 'wrong_recipient',
-      message: `Tài khoản người nhận trên bill không khớp thông tin Buri Tabadi (${expected.expectedBankHolder} - ${expected.expectedBankAccount}).`,
+      message: `Tài khoản người nhận trên bill không khớp thông tin Buri Tabadi (${expected.expectedBankHolder} - ${expected.expectedBankAccount}).${readInfo ? ` (AI đọc được: ${readInfo})` : ''}`,
     };
   }
 
-  const detectedAmount = Math.max(0, Math.round(Number(extracted.detectedAmountVnd) || 0));
+  const detectedAmount = Math.max(0, Math.round(Math.abs(Number(extracted.detectedAmountVnd) || 0)));
   const expectedAmount = Math.max(0, Math.round(Number(expected.expectedAmount) || 0));
 
   if (detectedAmount < expectedAmount) {
@@ -138,7 +141,7 @@ export function evaluateExtractedBillReceipt(
       message:
         detectedAmount > 0
           ? `Số tiền trên bill (${formatVndSimple(detectedAmount)}) chưa đủ tổng đơn ${formatVndSimple(expectedAmount)} (còn thiếu ${formatVndSimple(shortfall)}).`
-          : `Không đọc được số tiền chuyển khoản hợp lệ trên bill (cần đủ ${formatVndSimple(expectedAmount)}).`,
+          : `Không đọc được số tiền chuyển khoản hợp lệ trên bill (cần đúng ${formatVndSimple(expectedAmount)}).`,
     };
   }
 
@@ -154,14 +157,16 @@ export function evaluateExtractedBillReceipt(
   }
 
   const expectedCodeNorm = normalizeAsciiAlphaNum(expected.orderCode);
-  const detectedMemoNorm = normalizeAsciiAlphaNum(extracted.detectedMemo);
+  const detectedMemoTrimmed = (extracted.detectedMemo || '').trim();
+  const detectedMemoNorm = normalizeAsciiAlphaNum(detectedMemoTrimmed);
   if (!expectedCodeNorm || !detectedMemoNorm.includes(expectedCodeNorm)) {
+    const previewMemo = detectedMemoTrimmed ? detectedMemoTrimmed.slice(0, 120) : '(trống)';
     return {
       verified: false,
       verifiedAmount: detectedAmount,
       txRef: extracted.detectedTxRef?.trim() || '',
       reasonCode: 'missing_order_code',
-      message: `Không tìm thấy đúng mã đơn "${expected.orderCode}" trong nội dung chuyển khoản trên bill.`,
+      message: `Không tìm thấy đúng mã đơn "${expected.orderCode}" trong nội dung chuyển khoản trên bill. (AI đọc được: ${previewMemo})`,
     };
   }
 

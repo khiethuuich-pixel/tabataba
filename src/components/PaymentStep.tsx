@@ -246,7 +246,7 @@ export function PaymentStep({
             return canvas.toDataURL('image/jpeg', quality);
           };
 
-          const compressedUrl = renderJpeg(1280, 0.85);
+          const compressedUrl = renderJpeg(1600, 0.88);
           if (!compressedUrl) {
             const commaIdx = dataUrl.indexOf(',');
             resolve({
