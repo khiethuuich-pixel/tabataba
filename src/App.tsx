@@ -98,6 +98,7 @@ const STORAGE_KEY = 'buri_tabadi_storefront_v10';
 const PENDING_ORDER_STORAGE_KEY = 'buri_tabadi_pending_order_v1';
 const ADMIN_TRIGGER_TAPS = 10;
 const ADMIN_TRIGGER_WINDOW_MS = 4_000;
+const ADMIN_TRIGGER_NAVIGATE_DELAY_MS = 600;
 
 function readPendingOrderSnapshot(): Partial<PendingOrderSnapshot> | null {
   if (typeof window === 'undefined') return null;
@@ -739,30 +740,39 @@ export default function App() {
 
   const adminTapCountRef = useRef(0);
   const adminTapTimerRef = useRef<number | null>(null);
+  const adminOrderTrackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (adminTapTimerRef.current !== null) {
         window.clearTimeout(adminTapTimerRef.current);
       }
+      if (adminOrderTrackTimerRef.current !== null) {
+        window.clearTimeout(adminOrderTrackTimerRef.current);
+      }
     };
   }, []);
 
   const handleFooterAdminTap = () => {
-    if (isAdmin) {
-      setSettingsOpen(true);
-      return;
-    }
     if (adminTapTimerRef.current !== null) {
       window.clearTimeout(adminTapTimerRef.current);
+      adminTapTimerRef.current = null;
+    }
+    if (adminOrderTrackTimerRef.current !== null) {
+      window.clearTimeout(adminOrderTrackTimerRef.current);
+      adminOrderTrackTimerRef.current = null;
     }
     adminTapCountRef.current += 1;
     if (adminTapCountRef.current >= ADMIN_TRIGGER_TAPS) {
       adminTapCountRef.current = 0;
-      adminTapTimerRef.current = null;
       setSettingsOpen(true);
       return;
     }
+    adminOrderTrackTimerRef.current = window.setTimeout(() => {
+      adminOrderTrackTimerRef.current = null;
+      setStep(5);
+      scrollToPageTop();
+    }, ADMIN_TRIGGER_NAVIGATE_DELAY_MS);
     adminTapTimerRef.current = window.setTimeout(() => {
       adminTapCountRef.current = 0;
       adminTapTimerRef.current = null;
@@ -1618,7 +1628,7 @@ export default function App() {
         )}
       </div>
 
-      {/* Quiet Footer — Tap Buri Tabadi pig logo 10 times to open Admin Settings */}
+      {/* Quiet Footer — 1-9 taps jump to Order Tracking; 10 taps open Admin Settings (even for Admin) */}
       <footer
         className={`border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center flex items-center justify-center ${
           !effectiveStoreClosed && step === 3 ? 'pb-28 sm:pb-24' : ''
