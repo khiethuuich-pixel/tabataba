@@ -268,7 +268,7 @@ export interface CartSummary {
 
 export interface PaymentGateResult {
   unlocked: boolean;
-  status: 'idle' | 'underpaid' | 'missing_proof' | 'verified';
+  status: 'idle' | 'underpaid' | 'overpaid' | 'missing_proof' | 'verified';
   paidAmount: number;
   shortfallVnd: number;
   overpaidVnd: number;

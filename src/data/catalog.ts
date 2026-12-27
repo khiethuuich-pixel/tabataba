@@ -2933,11 +2933,15 @@ function doPost(e) {
       return handleAdminOrdersAction(action, data);
     }
 
-    // Chỉ chấp nhận đơn đã được xác thực bill chuyển khoản đủ 100%
-    if (!data.daThanhToanDu || Number(data.paid_amount || 0) < Number(data.order_subtotal || 0)) {
+    // Chỉ chấp nhận đơn đã được xác thực bill chuyển khoản khớp chính xác 100%
+    if (
+      !data.daThanhToanDu ||
+      Math.round(Number(data.order_subtotal || 0)) <= 0 ||
+      Math.round(Number(data.paid_amount || 0)) !== Math.round(Number(data.order_subtotal || 0))
+    ) {
       return jsonResponse({
         ok: false,
-        message: 'Từ chối ghi đơn: chưa xác nhận ảnh bill chuyển khoản đủ 100% giá trị đơn hàng.'
+        message: 'Từ chối ghi đơn: số tiền trên bill không khớp chính xác 100% giá trị đơn hàng.'
       });
     }
 

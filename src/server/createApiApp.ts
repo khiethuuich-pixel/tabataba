@@ -1282,12 +1282,12 @@ export function createApiApp(options: CreateApiAppOptions = {}): Express {
     if (
       orderPayload.daThanhToanDu !== true ||
       orderSubtotal <= 0 ||
-      proofCheck.payload.verifiedAmount < orderSubtotal ||
+      proofCheck.payload.verifiedAmount !== orderSubtotal ||
       rows.length === 0
     ) {
       res.status(400).json({
         ok: false,
-        message: 'Đơn hàng chưa đạt điều kiện chuyển khoản đủ 100% hoặc không có sản phẩm.',
+        message: 'Đơn hàng chưa khớp chính xác 100% số tiền chuyển khoản hoặc không có sản phẩm.',
       });
       return;
     }

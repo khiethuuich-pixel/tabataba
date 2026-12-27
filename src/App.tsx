@@ -615,6 +615,26 @@ export default function App() {
     [cartSummary.items, allManagedBrandPages, effectiveBrandControls, nowMs]
   );
 
+  const hasViewedPaymentRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (step === 4 && !submittedOrder) {
+      hasViewedPaymentRef.current = true;
+    }
+  }, [step, submittedOrder]);
+
+  const rotateOrderCode = useCallback(
+    (extraExcluded?: string) => {
+      setOrderCode((prevCode) => {
+        const used = orderHistory.map((o) => o.orderCode);
+        if (prevCode) used.push(prevCode);
+        if (extraExcluded) used.push(extraExcluded);
+        return createOrderCode(new Date(), undefined, used);
+      });
+    },
+    [orderHistory]
+  );
+
   useEffect(() => {
     const { nextCart, removedKeys, removedBrandNames } = pruneHiddenBrandItemsFromCart(
       cart,
@@ -622,11 +642,13 @@ export default function App() {
       effectiveBrandControls
     );
     if (removedKeys.length === 0) return;
+    hasViewedPaymentRef.current = false;
+    rotateOrderCode();
     setCart(nextCart);
     setToast(
       `Đã tự bỏ ${removedKeys.length} mục thuộc hãng ${removedBrandNames.join(', ')} vì hãng hiện chưa mở nhận order.`
     );
-  }, [cart, allManagedBrandPages, effectiveBrandControls]);
+  }, [cart, allManagedBrandPages, effectiveBrandControls, rotateOrderCode]);
 
   const customerValid = Object.keys(validateCustomerInfo(customer)).length === 0;
   const { canAccessStep2, canAccessStep3, canAccessStep4 } = resolveStepAccess({
@@ -786,6 +808,7 @@ export default function App() {
         return;
       }
       if (submittedOrder) {
+        hasViewedPaymentRef.current = false;
         setSubmittedOrder(null);
         setOrderCode(mintFreshOrderCode(submittedOrder.orderCode));
       }
@@ -824,8 +847,10 @@ export default function App() {
 
   const handleUpdateQty = (cartKey: string, nextQty: number) => {
     const currentQty = cart[cartKey] || 0;
+    const normalizedNextQty = Math.max(0, Math.floor(Number(nextQty) || 0));
+    if (normalizedNextQty === currentQty) return;
     const { productId } = parseCartKey(cartKey);
-    if (nextQty > currentQty) {
+    if (normalizedNextQty > currentQty) {
       const ownerBrand = allManagedBrandPages.find((bp) =>
         bp.products.some((p) => p.id === productId)
       );
@@ -843,16 +868,25 @@ export default function App() {
         }
       }
     }
+    const hadViewedPayment = hasViewedPaymentRef.current;
+    hasViewedPaymentRef.current = false;
     if (submittedOrder) {
       setSubmittedOrder(null);
-      setOrderCode(mintFreshOrderCode(submittedOrder.orderCode));
+      rotateOrderCode(submittedOrder.orderCode);
+    } else {
+      rotateOrderCode();
+      if (hadViewedPayment) {
+        showToast(
+          'Giỏ hàng vừa thay đổi — hệ thống đã tạo mã đơn mới. Nếu bạn đã chuyển khoản theo mã cũ, vui lòng nhắn Buri hỗ trợ nhé!'
+        );
+      }
     }
     setCart((prev) => {
       const copy = { ...prev };
-      if (nextQty <= 0) {
+      if (normalizedNextQty <= 0) {
         delete copy[cartKey];
       } else {
-        copy[cartKey] = nextQty;
+        copy[cartKey] = normalizedNextQty;
       }
       return copy;
     });
@@ -925,11 +959,25 @@ export default function App() {
   };
 
   const handleClearCart = () => {
+    const hadItems = Object.keys(cart).length > 0;
+    const hadViewedPayment = hasViewedPaymentRef.current;
+    hasViewedPaymentRef.current = false;
     setCart({});
-    showToast('Đã xóa toàn bộ mẫu trong giỏ.');
+    if (hadItems) {
+      rotateOrderCode(submittedOrder?.orderCode);
+    }
+    if (submittedOrder) {
+      setSubmittedOrder(null);
+    }
+    showToast(
+      hadItems && hadViewedPayment
+        ? 'Đã xóa giỏ và tạo mã đơn mới. Nếu bạn đã chuyển khoản theo mã cũ, vui lòng nhắn Buri hỗ trợ nhé!'
+        : 'Đã xóa toàn bộ mẫu trong giỏ.'
+    );
   };
 
   const handleOrderConfirmed = (order: SubmittedOrder) => {
+    hasViewedPaymentRef.current = false;
     setSubmittedOrder(order);
     setOrderHistory((prev) => [order, ...prev].slice(0, 30));
     setCart({});
@@ -938,6 +986,7 @@ export default function App() {
   };
 
   const handleStartNewOrder = () => {
+    hasViewedPaymentRef.current = false;
     const prevCode = submittedOrder?.orderCode;
     setSubmittedOrder(null);
     setCart({});

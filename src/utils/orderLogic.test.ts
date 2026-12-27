@@ -222,6 +222,30 @@ test('strict payment gate blocks fake/unverified uploads and underpayment, unloc
   assert.equal(missingProof.unlocked, false);
   assert.equal(missingProof.status, 'missing_proof');
 
+  const overpaidRejected = evaluatePaymentGate({
+    mode: 'strict_manual',
+    orderTotal: 131000,
+    hasBillFile: true,
+    billAiVerified: false,
+    billAiAmount: 187000,
+    hasProofToken: false,
+  });
+  assert.equal(overpaidRejected.unlocked, false);
+  assert.equal(overpaidRejected.status, 'overpaid');
+  assert.equal(overpaidRejected.overpaidVnd, 56000);
+
+  const overpaidEvenWithToken = evaluatePaymentGate({
+    mode: 'strict_manual',
+    orderTotal: 131000,
+    hasBillFile: true,
+    billAiVerified: true,
+    billAiAmount: 187000,
+    hasProofToken: true,
+  });
+  assert.equal(overpaidEvenWithToken.unlocked, false);
+  assert.equal(overpaidEvenWithToken.status, 'overpaid');
+  assert.equal(overpaidEvenWithToken.overpaidVnd, 56000);
+
   const verified = evaluatePaymentGate({
     mode: 'strict_manual',
     orderTotal: 283000,
@@ -233,6 +257,7 @@ test('strict payment gate blocks fake/unverified uploads and underpayment, unloc
   assert.equal(verified.unlocked, true);
   assert.equal(verified.status, 'verified');
   assert.equal(verified.shortfallVnd, 0);
+  assert.equal(verified.overpaidVnd, 0);
 });
 
 test('formatOrderRowsForSheet matches Buri Tabadi 13-column live sheet layout (A..M)', () => {

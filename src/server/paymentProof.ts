@@ -31,6 +31,7 @@ export interface BillEvaluationResult {
     | 'not_successful'
     | 'wrong_recipient'
     | 'underpaid'
+    | 'overpaid'
     | 'missing_order_code';
   message: string;
 }
@@ -141,6 +142,17 @@ export function evaluateExtractedBillReceipt(
     };
   }
 
+  if (detectedAmount > expectedAmount) {
+    const overpaid = detectedAmount - expectedAmount;
+    return {
+      verified: false,
+      verifiedAmount: detectedAmount,
+      txRef: extracted.detectedTxRef?.trim() || '',
+      reasonCode: 'overpaid',
+      message: `Số tiền trên bill (${formatVndSimple(detectedAmount)}) không khớp tổng đơn hiện tại ${formatVndSimple(expectedAmount)} (dư ${formatVndSimple(overpaid)}). Vui lòng không dùng lại bill cũ hoặc liên hệ shop nếu bạn đã chuyển nhầm.`,
+    };
+  }
+
   const expectedCodeNorm = normalizeAsciiAlphaNum(expected.orderCode);
   const detectedMemoNorm = normalizeAsciiAlphaNum(extracted.detectedMemo);
   if (!expectedCodeNorm || !detectedMemoNorm.includes(expectedCodeNorm)) {
@@ -159,7 +171,7 @@ export function evaluateExtractedBillReceipt(
     verifiedAmount: detectedAmount,
     txRef,
     reasonCode: 'ok',
-    message: `AI đã xác thực bill thành công: ${formatVndSimple(detectedAmount)} · đúng STK & mã đơn ${expected.orderCode}.`,
+    message: `AI đã xác thực bill thành công: ${formatVndSimple(detectedAmount)} · khớp chính xác tổng đơn, STK & mã đơn ${expected.orderCode}.`,
   };
 }
 
@@ -188,7 +200,7 @@ export function verifyPaymentProofToken(
   token: string,
   secret: Buffer,
   expectedOrderCode: string,
-  expectedMinAmount: number,
+  expectedAmount: number,
   providedBillImageBase64?: string
 ): { valid: true; payload: PaymentProofPayload } | { valid: false; error: string } {
   if (!token || typeof token !== 'string') {
@@ -231,8 +243,16 @@ export function verifyPaymentProofToken(
     if (normalizeAsciiAlphaNum(payload.orderCode) !== normalizeAsciiAlphaNum(expectedOrderCode)) {
       return { valid: false, error: 'Chứng nhận thanh toán không khớp với mã đơn hàng hiện tại.' };
     }
-    if (payload.verifiedAmount < Math.round(expectedMinAmount)) {
-      return { valid: false, error: 'Số tiền đã xác thực nhỏ hơn tổng giá trị đơn hàng hiện tại.' };
+    const targetAmount = Math.round(expectedAmount);
+    if (
+      targetAmount <= 0 ||
+      Math.round(payload.expectedAmount) !== targetAmount ||
+      Math.round(payload.verifiedAmount) !== targetAmount
+    ) {
+      return {
+        valid: false,
+        error: 'Số tiền đã xác thực không khớp chính xác với tổng giá trị đơn hàng hiện tại.',
+      };
     }
     if (payload.billImageSha256 && providedBillImageBase64) {
       const actualHash = computeBillImageHash(providedBillImageBase64);

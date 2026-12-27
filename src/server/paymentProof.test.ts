@@ -77,6 +77,22 @@ test('evaluateExtractedBillReceipt rejects wrong recipient, underpayment, and mi
   );
   assert.equal(wrongCode.verified, false);
   assert.equal(wrongCode.reasonCode, 'missing_order_code');
+
+  const overpaid = evaluateExtractedBillReceipt(
+    {
+      isBankTransferReceipt: true,
+      isSuccessfulStatus: true,
+      detectedAmountVnd: 187000,
+      detectedRecipientAccount: '9898902025',
+      detectedRecipientName: 'NGUYEN MY DUYEN',
+      detectedMemo: 'BT1912-2513',
+      detectedTxRef: 'FT123456',
+    },
+    { ...SHOP_EXPECTATION, expectedAmount: 131000 }
+  );
+  assert.equal(overpaid.verified, false);
+  assert.equal(overpaid.reasonCode, 'overpaid');
+  assert.equal(overpaid.verifiedAmount, 187000);
 });
 
 test('evaluateExtractedBillReceipt approves genuine completed bank receipt matching STK, amount, and order code', () => {
@@ -98,29 +114,32 @@ test('evaluateExtractedBillReceipt approves genuine completed bank receipt match
   assert.equal(ok.txRef, 'FT263530001234');
 });
 
-test('payment proof token binds strictly to orderCode and amount and rejects tampering', () => {
+test('payment proof token binds strictly to orderCode and exact amount and rejects tampering', () => {
   const secret = crypto.randomBytes(32);
   const token = createPaymentProofToken(
     {
       orderCode: 'BT1912-2513',
-      expectedAmount: 91000,
-      verifiedAmount: 91000,
+      expectedAmount: 187000,
+      verifiedAmount: 187000,
       method: 'ai_bill',
       txRef: 'FT263530001234',
     },
     secret
   );
 
-  const valid = verifyPaymentProofToken(token, secret, 'BT1912-2513', 91000);
+  const valid = verifyPaymentProofToken(token, secret, 'BT1912-2513', 187000);
   assert.equal(valid.valid, true);
 
-  const wrongOrder = verifyPaymentProofToken(token, secret, 'BT1912-9999', 91000);
+  const wrongOrder = verifyPaymentProofToken(token, secret, 'BT1912-9999', 187000);
   assert.equal(wrongOrder.valid, false);
 
   const higherTotal = verifyPaymentProofToken(token, secret, 'BT1912-2513', 200000);
   assert.equal(higherTotal.valid, false);
 
-  const tampered = verifyPaymentProofToken(`${token}x`, secret, 'BT1912-2513', 91000);
+  const lowerTotal = verifyPaymentProofToken(token, secret, 'BT1912-2513', 131000);
+  assert.equal(lowerTotal.valid, false);
+
+  const tampered = verifyPaymentProofToken(`${token}x`, secret, 'BT1912-2513', 187000);
   assert.equal(tampered.valid, false);
 });
 

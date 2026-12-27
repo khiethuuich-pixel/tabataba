@@ -978,6 +978,19 @@ export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGat
           `Số tiền trên bill (${formatVnd(aiAmount)}) chưa đủ tổng đơn (còn thiếu ${formatVnd(shortfall)}).`,
       };
     }
+    if (aiAmount > orderTotal) {
+      const overpaid = aiAmount - orderTotal;
+      return {
+        unlocked: false,
+        status: 'overpaid',
+        paidAmount: aiAmount,
+        shortfallVnd: 0,
+        overpaidVnd: overpaid,
+        message:
+          input.billAiMessage ||
+          `Số tiền trên bill (${formatVnd(aiAmount)}) lớn hơn tổng đơn ${formatVnd(orderTotal)} (dư ${formatVnd(overpaid)}). Vui lòng không dùng lại bill cũ hoặc liên hệ shop nếu bạn đã chuyển nhầm.`,
+      };
+    }
     return {
       unlocked: false,
       status: 'underpaid',
@@ -998,22 +1011,31 @@ export function evaluatePaymentGate(input: EvaluatePaymentGateInput): PaymentGat
       paidAmount: aiAmount,
       shortfallVnd: shortfall,
       overpaidVnd: 0,
-      message: `Số tiền trên bill chưa đủ: còn thiếu ${formatVnd(shortfall)}. Buri chỉ nhận chuyển khoản đủ 100% trước khi ghi vào Sheet.`,
+      message: `Số tiền trên bill chưa đủ: còn thiếu ${formatVnd(shortfall)}. Buri chỉ nhận chuyển khoản đúng 100% giá trị đơn hàng trước khi ghi vào Sheet.`,
     };
   }
 
-  const overpaidVnd = Math.max(0, aiAmount - orderTotal);
+  if (aiAmount > orderTotal) {
+    const overpaid = aiAmount - orderTotal;
+    return {
+      unlocked: false,
+      status: 'overpaid',
+      paidAmount: aiAmount,
+      shortfallVnd: 0,
+      overpaidVnd: overpaid,
+      message: `Số tiền trên bill (${formatVnd(aiAmount)}) không khớp tổng đơn ${formatVnd(orderTotal)} (dư ${formatVnd(overpaid)}). Vui lòng không dùng lại bill cũ hoặc liên hệ shop nếu bạn đã chuyển nhầm.`,
+    };
+  }
+
   return {
     unlocked: true,
     status: 'verified',
     paidAmount: aiAmount,
     shortfallVnd: 0,
-    overpaidVnd,
+    overpaidVnd: 0,
     message:
       input.billAiMessage ||
-      (overpaidVnd > 0
-        ? `Đã xác thực bill đủ tiền (${formatVnd(aiAmount)}, dư ${formatVnd(overpaidVnd)} so với tổng đơn). Cổng gửi đơn đã mở.`
-        : `Đã xác thực bill chuyển khoản đủ 100% (${formatVnd(aiAmount)}). Cổng gửi đơn vào Google Sheet đã mở.`),
+      `Đã xác thực bill chuyển khoản khớp chính xác (${formatVnd(aiAmount)}). Cổng gửi đơn vào Google Sheet đã mở.`,
   };
 }
 

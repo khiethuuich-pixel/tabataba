@@ -89,6 +89,9 @@ export function PaymentStep({
 
   // Invalidate any previously verified proof if order code or subtotal changes
   useEffect(() => {
+    setTransactionRef('');
+    setBillFileName('');
+    setBillPreviewUrl('');
     setBillAiVerified(false);
     setBillAiAmount(0);
     setBillAiMessage('');
@@ -874,7 +877,7 @@ export function PaymentStep({
                   <strong className="font-mono text-[#3B2118]">{settings.bankAccount}</strong> ({settings.bankHolder}).
                 </p>
                 <p>
-                  2. Số tiền tối thiểu <strong className="font-mono text-[#D43F6B]">{formatVnd(cartSummary.subtotalVnd)}</strong> và nội dung chứa đúng mã đơn{' '}
+                  2. Số tiền khớp chính xác <strong className="font-mono text-[#D43F6B]">{formatVnd(cartSummary.subtotalVnd)}</strong> và nội dung chứa đúng mã đơn{' '}
                   <strong className="font-mono text-[#3B2118]">{orderCode}</strong>.
                 </p>
               </div>
@@ -992,13 +995,13 @@ export function PaymentStep({
             {/* Gate Status Callout (Icon + Explicit Text — Never Hue-Only) */}
             <div
               data-testid="payment-gate-status"
-              role={gateResult.status === 'underpaid' || checkoutBlocked ? 'alert' : 'status'}
+              role={gateResult.status === 'underpaid' || gateResult.status === 'overpaid' || checkoutBlocked ? 'alert' : 'status'}
               className={`rounded-2xl px-4 py-3.5 text-xs sm:text-sm flex items-start gap-3 border ${
                 checkoutBlocked
                   ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
                   : gateResult.unlocked
                     ? 'bg-[#EEF9F3] border-[#BFE6D0] text-[#145C39]'
-                    : gateResult.status === 'underpaid'
+                    : gateResult.status === 'underpaid' || gateResult.status === 'overpaid'
                       ? 'bg-[#FEF2F2] border-[#F5C6C6] text-[#991B1B]'
                       : 'bg-[#FFF9E6] border-[#F2DC9B] text-[#6B4A1E]'
               }`}
@@ -1007,7 +1010,7 @@ export function PaymentStep({
                 <Lock className="w-4 h-4 text-[#C82838] shrink-0 mt-0.5" aria-hidden="true" />
               ) : gateResult.unlocked ? (
                 <ShieldCheck className="w-5 h-5 text-[#18804E] shrink-0 mt-0.5" aria-hidden="true" />
-              ) : gateResult.status === 'underpaid' ? (
+              ) : gateResult.status === 'underpaid' || gateResult.status === 'overpaid' ? (
                 <AlertTriangle className="w-5 h-5 text-[#C82838] shrink-0 mt-0.5" aria-hidden="true" />
               ) : (
                 <Lock className="w-4 h-4 text-[#B57B22] shrink-0 mt-0.5" aria-hidden="true" />
@@ -1020,11 +1023,13 @@ export function PaymentStep({
                       ? 'Đủ điều kiện ghi đơn vào Google Sheet'
                       : billAiChecking
                         ? 'Đang kiểm duyệt ảnh bill...'
-                        : gateResult.status === 'underpaid'
-                          ? billFileName && billAiAmount === 0
-                            ? 'Ảnh bill không hợp lệ — Bị từ chối'
-                            : `Chưa đủ tiền — Còn thiếu ${formatVnd(gateResult.shortfallVnd)}`
-                          : 'Cổng gửi đơn đang khóa'}
+                        : gateResult.status === 'overpaid'
+                          ? `Sai số tiền — Dư ${formatVnd(gateResult.overpaidVnd)}`
+                          : gateResult.status === 'underpaid'
+                            ? billFileName && billAiAmount === 0
+                              ? 'Ảnh bill không hợp lệ — Bị từ chối'
+                              : `Chưa đủ tiền — Còn thiếu ${formatVnd(gateResult.shortfallVnd)}`
+                            : 'Cổng gửi đơn đang khóa'}
                 </p>
                 <p className="leading-relaxed opacity-95">
                   {checkoutBlocked ? checkoutBlockedMessage : gateResult.message}

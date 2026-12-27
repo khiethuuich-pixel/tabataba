@@ -157,6 +157,11 @@ test('brandControls persist via Apps Script v4 across Vercel cold starts and POS
   assert.ok(BURI_APPS_SCRIPT_CODE.includes('store_state_supported: true'));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes("action === 'store_state_get'"));
   assert.ok(BURI_APPS_SCRIPT_CODE.includes("action === 'store_state_save'"));
+  assert.ok(
+    BURI_APPS_SCRIPT_CODE.includes(
+      'Math.round(Number(data.paid_amount || 0)) !== Math.round(Number(data.order_subtotal || 0))'
+    )
+  );
   assert.doesNotThrow(() => new Function(BURI_APPS_SCRIPT_CODE));
 
   const tmpDir1 = fs.mkdtempSync(path.join(os.tmpdir(), 'buri-state1-'));
@@ -337,6 +342,39 @@ test('brandControls persist via Apps Script v4 across Vercel cold starts and POS
       }),
     });
     assert.equal(dBlockedRes.status, 409);
+    assert.equal(orderWrites, 0);
+
+    // Overpaid bill proof (187k for 131k order) must be rejected with 403!
+    const overpaidProof = createPaymentProofToken(
+      {
+        orderCode: 'BT2512-Q03OVER',
+        expectedAmount: 187000,
+        verifiedAmount: 187000,
+        method: 'ai_bill',
+        txRef: 'REF-OVERPAID',
+      },
+      sessionSecret
+    );
+    const overpaidRes = await fetch(`${url2}/api/orders/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gasUrl,
+        paymentProofToken: overpaidProof,
+        payload: {
+          daThanhToanDu: true,
+          order_code: 'BT2512-Q03OVER',
+          sheet_tab: 'ORDER',
+          customer_name: 'Nguyễn Trần Bảo Ngọc',
+          customer_contact: '0900000511',
+          order_subtotal: 131000,
+          sheet_rows: [
+            ['Nguyễn Trần Bảo Ngọc', 'Q03 - Hoa mộc tháng 10 (Túi cảm giác da)', 'Đồ bóp của bạn Q · Vỏ giòn', 1, '131.000', '131.000'],
+          ],
+        },
+      }),
+    });
+    assert.equal(overpaidRes.status, 403);
     assert.equal(orderWrites, 0);
 
     // Ordering Q03 (now explicitly enabled via cloud) succeeds on fresh Server 2!
