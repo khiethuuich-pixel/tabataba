@@ -112,6 +112,27 @@ test('evaluateExtractedBillReceipt approves genuine completed bank receipt match
   assert.equal(ok.reasonCode, 'ok');
   assert.equal(ok.verifiedAmount, 91000);
   assert.equal(ok.txRef, 'FT263530001234');
+
+  // Modern MB Bank share-card has no "Nội dung" label, so AI may put memo into detectedTxRef
+  const mbCardOk = evaluateExtractedBillReceipt(
+    {
+      isBankTransferReceipt: true,
+      isSuccessfulStatus: true,
+      detectedAmountVnd: -106000,
+      detectedRecipientAccount: '9898902025',
+      detectedRecipientName: 'NGUYEN MY DUYEN',
+      detectedMemo: '',
+      detectedTxRef: 'BT2712JSQQRUR5',
+    },
+    {
+      ...SHOP_EXPECTATION,
+      orderCode: 'BT2712-JSQQRUR5',
+      expectedAmount: 106000,
+    }
+  );
+  assert.equal(mbCardOk.verified, true);
+  assert.equal(mbCardOk.reasonCode, 'ok');
+  assert.equal(mbCardOk.verifiedAmount, 106000);
 });
 
 test('payment proof token binds strictly to orderCode and exact amount and rejects tampering', () => {

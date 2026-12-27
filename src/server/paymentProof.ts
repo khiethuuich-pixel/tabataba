@@ -158,19 +158,20 @@ export function evaluateExtractedBillReceipt(
 
   const expectedCodeNorm = normalizeAsciiAlphaNum(expected.orderCode);
   const detectedMemoTrimmed = (extracted.detectedMemo || '').trim();
-  const detectedMemoNorm = normalizeAsciiAlphaNum(detectedMemoTrimmed);
-  if (!expectedCodeNorm || !detectedMemoNorm.includes(expectedCodeNorm)) {
-    const previewMemo = detectedMemoTrimmed ? detectedMemoTrimmed.slice(0, 120) : '(trống)';
+  const detectedTxRefTrimmed = (extracted.detectedTxRef || '').trim();
+  const combinedMemoNorm = normalizeAsciiAlphaNum(`${detectedMemoTrimmed} ${detectedTxRefTrimmed}`);
+  if (!expectedCodeNorm || !combinedMemoNorm.includes(expectedCodeNorm)) {
+    const previewText = [detectedMemoTrimmed, detectedTxRefTrimmed].filter(Boolean).join(' · ').slice(0, 120) || '(trống)';
     return {
       verified: false,
       verifiedAmount: detectedAmount,
-      txRef: extracted.detectedTxRef?.trim() || '',
+      txRef: detectedTxRefTrimmed,
       reasonCode: 'missing_order_code',
-      message: `Không tìm thấy đúng mã đơn "${expected.orderCode}" trong nội dung chuyển khoản trên bill. (AI đọc được: ${previewMemo})`,
+      message: `Không tìm thấy đúng mã đơn "${expected.orderCode}" trong nội dung chuyển khoản trên bill. (AI đọc được: ${previewText})`,
     };
   }
 
-  const txRef = (extracted.detectedTxRef || '').trim().slice(0, 80) || `AI-${expected.orderCode}`;
+  const txRef = detectedTxRefTrimmed.slice(0, 80) || `AI-${expected.orderCode}`;
   return {
     verified: true,
     verifiedAmount: detectedAmount,
