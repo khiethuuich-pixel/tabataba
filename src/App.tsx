@@ -96,6 +96,8 @@ import {
 
 const STORAGE_KEY = 'buri_tabadi_storefront_v10';
 const PENDING_ORDER_STORAGE_KEY = 'buri_tabadi_pending_order_v1';
+const ADMIN_TRIGGER_TAPS = 10;
+const ADMIN_TRIGGER_WINDOW_MS = 4_000;
 
 function readPendingOrderSnapshot(): Partial<PendingOrderSnapshot> | null {
   if (typeof window === 'undefined') return null;
@@ -734,6 +736,38 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  const adminTapCountRef = useRef(0);
+  const adminTapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (adminTapTimerRef.current !== null) {
+        window.clearTimeout(adminTapTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleFooterAdminTap = () => {
+    if (isAdmin) {
+      setSettingsOpen(true);
+      return;
+    }
+    if (adminTapTimerRef.current !== null) {
+      window.clearTimeout(adminTapTimerRef.current);
+    }
+    adminTapCountRef.current += 1;
+    if (adminTapCountRef.current >= ADMIN_TRIGGER_TAPS) {
+      adminTapCountRef.current = 0;
+      adminTapTimerRef.current = null;
+      setSettingsOpen(true);
+      return;
+    }
+    adminTapTimerRef.current = window.setTimeout(() => {
+      adminTapCountRef.current = 0;
+      adminTapTimerRef.current = null;
+    }, ADMIN_TRIGGER_WINDOW_MS);
+  };
 
   const forceJumpToPageTop = () => {
     if (document.activeElement instanceof HTMLElement) {
@@ -1584,7 +1618,7 @@ export default function App() {
         )}
       </div>
 
-      {/* Quiet Footer — Buri Tabadi logo quietly opens Admin Settings */}
+      {/* Quiet Footer — Tap Buri Tabadi pig logo 10 times to open Admin Settings */}
       <footer
         className={`border-t border-dashed border-[#F5CBD8] py-6 px-4 sm:px-6 text-center flex items-center justify-center ${
           !effectiveStoreClosed && step === 3 ? 'pb-28 sm:pb-24' : ''
@@ -1593,15 +1627,16 @@ export default function App() {
         <button
           type="button"
           data-testid="footer-admin-trigger"
-          onClick={() => setSettingsOpen(true)}
+          onClick={handleFooterAdminTap}
           aria-label={settings.brandName}
-          className="inline-flex items-center justify-center gap-2 rounded-full px-3 py-1.5 transition-opacity hover:opacity-85 active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
+          className="inline-flex items-center justify-center gap-2 rounded-full px-3 py-1.5 transition-opacity hover:opacity-85 active:scale-[0.98] cursor-pointer touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D43F6B]"
         >
           <img
             src={BURI_LOGO_IMAGE}
             alt="Logo Buri Tabadi"
+            draggable={false}
             referrerPolicy="no-referrer"
-            className="w-7 h-7 rounded-full object-cover ring-2 ring-[#F8A3B9] bg-[#FFE9F0]"
+            className="w-7 h-7 rounded-full object-cover ring-2 ring-[#F8A3B9] bg-[#FFE9F0] select-none pointer-events-none"
           />
           <span className="font-display text-base font-bold text-[#D43F6B]">{settings.brandName}</span>
         </button>
