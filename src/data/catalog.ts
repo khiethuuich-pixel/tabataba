@@ -729,7 +729,7 @@ function getOrCreateDriveFolder(folderName) {
 function isValidVaultKey(providedKey) {
   var expected = String(ADMIN_VAULT_KEY || '').trim();
   var actual = String(providedKey || '').trim();
-  if (!expected || expected === '__ADMIN_VAULT_KEY__' || expected.length < 16) {
+  if (!expected || expected.indexOf('__') === 0 || expected.length < 16) {
     return false;
   }
   if (actual.length !== expected.length) {

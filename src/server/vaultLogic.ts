@@ -305,7 +305,10 @@ export function renderAdminAppsScript(template: string, vaultKey: string): strin
   if (!/^[a-f0-9]{32,64}$/.test(vaultKey)) {
     throw new Error('Invalid vault key format');
   }
-  return template.replace(/__ADMIN_VAULT_KEY__/g, vaultKey);
+  return template.replace(
+    /var\s+ADMIN_VAULT_KEY\s*=\s*'__ADMIN_VAULT_KEY__';/,
+    `var ADMIN_VAULT_KEY = '${vaultKey}';`
+  );
 }
 
 export function isPersonalizedAppsScriptReady(script: string): boolean {

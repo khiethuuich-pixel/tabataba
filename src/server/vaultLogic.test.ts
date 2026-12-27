@@ -521,6 +521,22 @@ test('POST /api/orders/check-gas verifies Apps Script runs under hutiuxaobo@gmai
   assert.equal(widerMergeBroken, true);
   assert.equal(partialBreakCalled, false);
 
+  const { renderAdminAppsScript } = await import('./vaultLogic.ts');
+  const testVaultKey = 'a60e44089943e005d5e3e0268c26950d4fb1ec94';
+  const renderedScript = renderAdminAppsScript(BURI_APPS_SCRIPT_CODE, testVaultKey);
+  assert.equal(renderedScript.includes('__ADMIN_VAULT_KEY__'), false);
+  const runRenderedValidator = new Function(
+    `${renderedScript}\nreturn isValidVaultKey;`
+  )() as (providedKey: string) => boolean;
+  assert.equal(runRenderedValidator(testVaultKey), true);
+  assert.equal(runRenderedValidator('0'.repeat(40)), false);
+  assert.equal(runRenderedValidator(''), false);
+
+  const runTemplateValidator = new Function(
+    `${BURI_APPS_SCRIPT_CODE}\nreturn isValidVaultKey;`
+  )() as (providedKey: string) => boolean;
+  assert.equal(runTemplateValidator('__ADMIN_VAULT_KEY__'), false);
+
   const mockFetch = (async () =>
     new Response(
       JSON.stringify({
