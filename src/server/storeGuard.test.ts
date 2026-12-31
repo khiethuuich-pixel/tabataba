@@ -101,6 +101,17 @@ test('validateOrderAvailability blocks default-hidden Đồ bóp của bạn Q a
   });
   assert.equal(tDefaultAllowed.ok, true);
 
+  const t02SoldOutBlocked = validateOrderAvailability({
+    rows: [['Khách T', 'T02 - Thỏ siêu mini', '0707TOYCLUB', 1, '36.000']],
+    schedule: null,
+    shopSettings: null,
+    nowMs: now,
+  });
+  assert.equal(t02SoldOutBlocked.ok, false);
+  assert.equal(t02SoldOutBlocked.code, 'BRAND_UNAVAILABLE');
+  assert.equal(t02SoldOutBlocked.brandId, 'brand_0707toyclub');
+  assert.match(t02SoldOutBlocked.message || '', /đã bán hết/i);
+
   const lDefaultBlocked = validateOrderAvailability({
     rows: [lRow],
     schedule: null,

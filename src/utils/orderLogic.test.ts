@@ -489,16 +489,17 @@ test('groupRuleParts and isRulePageFullyRead require ticking every part on each 
   );
 });
 
-test('new brand catalogs (Lộ Lạc Lạc, 0707TOYCLUB, Do bop cua ban Q, DODO) ship all 132 products with verified local JPEG assets', () => {
+test('new brand catalogs (Lộ Lạc Lạc, 0707TOYCLUB, Do bop cua ban Q, DODO) ship all 161 products with verified local JPEG assets', () => {
   assert.equal(LO_LAC_LAC_CATALOG.length, 21);
-  assert.equal(TOYCLUB_0707_CATALOG.length, 6);
+  assert.equal(TOYCLUB_0707_CATALOG.length, 35);
+  assert.equal(TOYCLUB_0707_CATALOG.filter((p) => p.inStock !== false).length, 34);
   assert.equal(DO_BOP_CUA_BAN_Q_CATALOG.length, 14);
   assert.equal(DODO_CATALOG.length, 91);
   assert.equal(STOREFRONT_BRAND_PAGES.length, 5);
   assert.equal(BUILT_IN_BRAND_LIBRARY.length, 5);
 
   const allProducts = collectAllStorefrontProducts(STOREFRONT_BRAND_PAGES);
-  assert.equal(allProducts.length, 21 + 6 + 14 + 91 + 58);
+  assert.equal(allProducts.length, 21 + 35 + 14 + 91 + 58);
 
   // Spot-check verbatim PDF prices, weights, textures, and variant labels
   const l01 = LO_LAC_LAC_CATALOG.find((p) => p.id === 'L01');
@@ -535,13 +536,22 @@ test('new brand catalogs (Lộ Lạc Lạc, 0707TOYCLUB, Do bop cua ban Q, DODO)
     ['L05', 'L06', 'L08', 'L12', 'L13', 'L14', 'L17']
   );
 
+  // T02 is kept strictly for legacy order tracking with inStock: false (cannot be purchased)
   const t02 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T02');
   assert.equal(t02?.name, 'Thỏ siêu mini');
   assert.equal(t02?.price, 36000);
+  assert.equal(t02?.inStock, false);
   assert.equal(formatProductWeightLabel(t02!), 'Dưới 10g');
 
   const t01 = TOYCLUB_0707_CATALOG.find((p) => p.id === 'T01');
   assert.equal(formatProductWeightLabel(t01!), '');
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T07')?.price, 178000);
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T12')?.group, 'Cát không gian');
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T18')?.price, 183000);
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T25')?.group, 'Kem sữa bông siêu mềm');
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T31')?.price, 26000);
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T35')?.name, 'Đầu bé gái mini');
+  assert.equal(TOYCLUB_0707_CATALOG.find((p) => p.id === 'T35')?.price, 36000);
 
   const q01 = DO_BOP_CUA_BAN_Q_CATALOG.find((p) => p.id === 'Q01');
   assert.equal(q01?.packagingNote, 'Mùa đông sắc màu');
@@ -851,9 +861,24 @@ test('brand-aware texture filters reflect each brand catalog without inventing f
     ['Hạt perlite', 'Kem mượt', 'Nhân thuần', 'Vỏ giòn', 'Vỏ sáp']
   );
 
-  // 0707TOYCLUB catalog has no texture variants -> single group (filter bar stays hidden)
+  // 0707TOYCLUB catalog now groups its 34 in-stock items across 9 texture groups (excluding sold-out T02)
   const toyFilters = getBrandTextureFilters(TOYCLUB_0707_CATALOG);
-  assert.equal(toyFilters.length, 1);
+  assert.equal(toyFilters.length, 9);
+  assert.deepEqual(toyFilters, [
+    { label: 'Kem nếp · Bùn dính', count: 5, kind: 'group' },
+    { label: 'Cát không gian', count: 6, kind: 'group' },
+    { label: 'Phô mai cứng · Bùn kháng lực', count: 7, kind: 'group' },
+    { label: 'Kem sữa bông siêu mềm', count: 6, kind: 'group' },
+    { label: 'Kem nếp sữa', count: 2, kind: 'group' },
+    { label: 'Marshmallow', count: 2, kind: 'group' },
+    { label: 'Bùn gạo nếp', count: 1, kind: 'group' },
+    { label: 'Bản nướng', count: 1, kind: 'group' },
+    { label: 'Chưa ghi rõ / Khác', count: 4, kind: 'group' },
+  ]);
+  assert.equal(
+    toyFilters.reduce((sum, f) => sum + f.count, 0),
+    34
+  );
   assert.ok(TOYCLUB_0707_CATALOG.every((p) => !p.textureOptions || p.textureOptions.length === 0));
 });
 

@@ -294,6 +294,19 @@ export function findUnavailableCartItems(
   for (const line of items) {
     const ownerBrand = resolveBrandPageForProductId(line.product.id, allPages);
     if (!ownerBrand) continue;
+    const ownerProduct = ownerBrand.products.find((p) => p.id === line.product.id);
+    if (line.product.inStock === false || ownerProduct?.inStock === false) {
+      unavailable.push({
+        cartKey: line.cartKey,
+        productId: line.product.id,
+        productCode: line.product.code,
+        productName: line.product.name,
+        brandId: ownerBrand.brandId,
+        brandName: ownerBrand.brandName,
+        reason: 'hidden',
+      });
+      continue;
+    }
     const status = evaluateBrandAvailability(brandControls?.[ownerBrand.brandId], nowMs);
     if (!status.isOpen) {
       unavailable.push({
@@ -328,7 +341,8 @@ export function pruneHiddenBrandItemsFromCart(
     if (!qty || qty <= 0) continue;
     const { productId } = parseCartKey(cartKey);
     const ownerBrand = resolveBrandPageForProductId(productId, allPages);
-    if (ownerBrand && brandControls?.[ownerBrand.brandId]?.enabled === false) {
+    const ownerProduct = ownerBrand?.products.find((p) => p.id === productId);
+    if (ownerBrand && (brandControls?.[ownerBrand.brandId]?.enabled === false || ownerProduct?.inStock === false)) {
       removedKeys.push(cartKey);
       removedBrands.add(ownerBrand.brandName);
       continue;

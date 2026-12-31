@@ -308,6 +308,32 @@ export function validateOrderAvailability(params: {
         message: reasonMsg,
       };
     }
+
+    const rowProductName = String(row[1] || '').trim();
+    const rowPrefixedCode = extractPrefixedCode(rowProductName);
+    const rowMauNum = extractMauCodeNumber(rowProductName);
+    const normRowName = normalizeMatchText(rowProductName);
+    const matchedProduct = ownerBrand.products.find((p) => {
+      if (rowPrefixedCode) {
+        const pCode = extractPrefixedCode(p.code) || extractPrefixedCode(p.id);
+        return pCode === rowPrefixedCode;
+      }
+      if (rowMauNum !== null) {
+        const pNum = extractMauCodeNumber(p.code) || extractMauCodeNumber(p.id);
+        return pNum === rowMauNum;
+      }
+      return Boolean(normRowName && normRowName.includes(normalizeMatchText(p.name)));
+    });
+    if (matchedProduct?.inStock === false) {
+      return {
+        ok: false,
+        code: 'BRAND_UNAVAILABLE',
+        brandId: ownerBrand.brandId,
+        brandName: ownerBrand.brandName,
+        reason: 'hidden',
+        message: `Mẫu "${matchedProduct.code} - ${matchedProduct.name}" hiện đã bán hết. Vui lòng bỏ sản phẩm này khỏi giỏ hàng.`,
+      };
+    }
   }
 
   return { ok: true };

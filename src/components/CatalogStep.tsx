@@ -184,10 +184,12 @@ export function CatalogStep({
     cart,
   });
 
+  const activeProductCount = currentProducts.filter((p) => p.inStock !== false).length;
+
   // For small-to-medium brands (like Đồ bóp của bạn Q with 14 items), avoid splitting just 2 leftover items onto a second sub-page
   const effectivePageSize =
-    currentProducts.length <= 16 && !onlySelected && !searchQuery.trim()
-      ? Math.max(pageSize, currentProducts.length)
+    activeProductCount <= 16 && !onlySelected && !searchQuery.trim()
+      ? Math.max(pageSize, activeProductCount)
       : pageSize;
 
   const pagination = paginateItems(filteredProducts, page, effectivePageSize);
@@ -372,7 +374,7 @@ export function CatalogStep({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-dashed border-[#F5CBD8]">
         <div>
           <p className="text-xs sm:text-sm font-semibold text-[#825B50] flex items-center flex-wrap gap-2">
-            <span className="tabular-nums text-[#D43F6B] font-bold">{currentProducts.length} mẫu</span>
+            <span className="tabular-nums text-[#D43F6B] font-bold">{activeProductCount} mẫu</span>
             {hasMultipleGroups && (
               <>
                 <span aria-hidden="true">·</span>
@@ -434,7 +436,7 @@ export function CatalogStep({
                   : 'bg-[#FFEFF4] text-[#5C3B31] border-[#F5C5D4] hover:bg-[#FFE0EA] hover:text-[#3B2118]'
               }`}
             >
-              Tất cả ({currentProducts.length})
+              Tất cả ({activeProductCount})
             </button>
 
             {brandFilters.map((filterOpt) => {
@@ -545,7 +547,7 @@ export function CatalogStep({
         <div className="mt-10 bg-white border-2 border-[#F5CBD8] shadow-[0_4px_0_#FCE3EB] rounded-3xl p-10 text-center">
           <p className="font-display text-xl font-bold text-[#3B2118]">Chưa có mẫu nào khớp bộ lọc</p>
           <p className="mt-1.5 text-sm text-[#7A554A]">
-            Thử xóa từ khóa tìm kiếm, tắt lọc “Đã chọn” hoặc chuyển về tab “Tất cả” để xem đủ {currentProducts.length} mẫu của {activeBrandPage.brandName} nha.
+            Thử xóa từ khóa tìm kiếm, tắt lọc “Đã chọn” hoặc chuyển về tab “Tất cả” để xem đủ {activeProductCount} mẫu của {activeBrandPage.brandName} nha.
           </p>
           <button
             type="button"
